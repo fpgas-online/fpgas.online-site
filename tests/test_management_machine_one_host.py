@@ -222,6 +222,29 @@ def test_one_hosts_visitor_page_is_the_fleets():
     assert offers["300000000000000e"] == (False, "no visitor page", "")  # "Pi-SW2-p39" names no port
 
 
+@pytest.mark.django_db
+def test_a_host_not_offered_looks_up_no_visitor_page(django_assert_num_queries):
+    """_offer reads no page of a host that is not offered: its own pages are not looked up at all, nor a Tiny
+    Tapeout board's of a host its /fpgas/ page offers."""
+    failed = tt_machine("pi-sw2-p1", "5000000000000001", CHIP6)
+    BootEvent.objects.filter(machine=failed).update(detail={**BootEvent.objects.get(machine=failed).detail,
+                                                            "result": "fail"})
+    host = fpga.host_of(failed)
+    assert host.condition != "operational" and host.boards[0]["usb_serial"] == CHIP6
+    with django_assert_num_queries(0):
+        assert fpgas_page._visitor_pages(request(), host) == {}
+    acorn = seat("pi-sw2-p2", "5000000000000002", result="pass")
+    with CaptureQueriesContext(connection) as captured:
+        pages = fpgas_page._visitor_pages(request(), fpga.host_of(acorn))
+    assert pages == {("pi", "pi-sw2-p2"): "/fpgas/pi-sw2-p2.html"}
+    assert not any("ttsite_board" in q["sql"] for q in captured.captured_queries)
+
+
+def test_no_host_is_not_the_fleet():
+    """_visitor_pages(request) is the fleet's; a host that is None is a mistake, said, never the fleet's work."""
+    with pytest.raises(ValueError):
+        fpgas_page._visitor_pages(request(), None)
+
 def fleet_port_of(serial, req=None):
     """The switch port of machine `serial` as the dashboard's own data has it: its row picked out of every switch's."""
     with timezone.override(machine_page.localtime.zone()):
