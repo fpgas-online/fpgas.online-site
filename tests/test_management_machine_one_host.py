@@ -8,10 +8,13 @@ included (one device a port; the newest machine on a hostname; a board several P
 reported last); and that with 2 or 20 machines registered, one host's page and JSON make the same number of
 queries and read the same number of rows."""
 
+import json
 import re
 
 import pytest
-from django.test import RequestFactory
+from django.db import connection
+from django.test import Client, RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from fleet.models import BootEvent, GatewayRecord, Machine
 from management.views import fpgas as fpgas_page
@@ -237,3 +240,77 @@ def test_switches_that_cannot_be_read_say_so_for_one_machine_as_for_the_fleet(mo
     monkeypatch.setattr(page, "_reader", lambda: None)
     host, observed = fpga.host_of(m), fpga.seen_ports([m.pk]).get(m.pk)
     assert page.port_of(request(), host, observed) == {"problem": page.NOT_INSTALLED}
+
+
+def rows_read(captured):
+    """How many rows the captured SELECTs returned, each run again: a query that reads the whole fleet reads more rows
+    as the fleet grows, whatever the query count."""
+    total = 0
+    with connection.cursor() as cursor:
+        for query in captured:
+            sql = query["sql"]
+            if sql.lstrip().upper().startswith("SELECT"):
+                cursor.execute(sql)
+                total += len(cursor.fetchall())
+    return total
+
+
+def cost(serial, path):
+    client = Client(HTTP_HOST=WELLAND)
+    client.get(f"/fleet/{serial}/{path}")  # once first: what a process reads once (a resolver call) is not counted
+    with CaptureQueriesContext(connection) as captured:
+        response = client.get(f"/fleet/{serial}/{path}")
+    assert response.status_code == 200
+    return len(captured), rows_read(captured.captured_queries)
+
+
+# --- what one host costs --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("reader")
+@pytest.mark.parametrize("path", ["", "machine.json"])
+@pytest.mark.parametrize("which", [0, 1])  # an Acorn its /fpgas/ page offers; a TT ASIC its board's page offers
+def test_one_hosts_answer_costs_the_same_with_2_or_20_machines(path, which):
+    """The same queries, the same rows read, whether 2 or 20 machines are registered (the other 18 of every kind:
+    one on each port of its switch, failed, checking, stopped, Tiny Tapeout boards, one moved off its port)."""
+    serials = fleet(2)
+    small = cost(serials[which], path)
+    fleet(18, start=2)
+    assert Machine.objects.count() == 20
+    big = cost(serials[which], path)
+    assert big == small, f"{path or 'page'}: (queries, rows) {small} with 2 machines, {big} with 20"
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("reader")
+def test_the_page_and_the_json_are_what_the_fleet_wide_build_gives(monkeypatch):
+    """Every machine's page and machine.json, once by the one-machine paths and once with each of them swapped for
+    the fleet-wide build picked out for that machine (as _facts did before): the same, byte for byte (the JSON's
+    generated_at and every '3 s ago' apart)."""
+    crowded()
+    client = Client(HTTP_HOST=WELLAND)
+    serials = list(Machine.objects.values_list("serial", flat=True))
+
+    def answers():
+        out = {}
+        for serial in serials:
+            data = client.get(f"/fleet/{serial}/machine.json").json()
+            data.pop("generated_at")
+            data = json.loads(AGO.sub("ago", json.dumps(data)))  # a switch row's lease_ago too
+            html = client.get(f"/fleet/{serial}/").content.decode()
+            out[serial] = (AGO.sub("ago", html), data)  # "3 s ago": the clock moved on between the two
+        return out
+
+    mine = answers()
+    hosts, seen, pages = fpga.hosts, fpga.seen_ports, fpgas_page._visitor_pages
+    monkeypatch.setattr(fpga, "host_of", lambda m, now=None: next(h for h in hosts(now) if h.machine.pk == m.pk))
+    monkeypatch.setattr(fpga, "seen_ports", lambda machines=None: seen())
+    monkeypatch.setattr(machine_page, "_visitor_pages", lambda req, host=None: pages(req))
+    monkeypatch.setattr(page, "port_of", lambda req, host, observed: fleet_port_of(host.machine.serial, req))
+    fleet_wide = answers()
+    for serial in serials:
+        assert mine[serial][1] == fleet_wide[serial][1], serial
+        assert mine[serial][0] == fleet_wide[serial][0], serial
+    assert any(data["switch_port"] for _, data in mine.values())
+    assert any(data["machine"]["board_page"] for _, data in mine.values())
