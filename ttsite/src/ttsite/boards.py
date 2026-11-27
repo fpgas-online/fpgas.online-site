@@ -41,7 +41,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from fleet.services import SETUP_PORT_REASON, on_setup_port, reporting_machines
+from fleet.services import SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
 
 from .models import Board
@@ -127,10 +127,10 @@ def _address(pi):
     return True
 
 
-def _named():
+def _named(serials=None):
     """(machine, its Pi, a Tiny Tapeout board of the machine's last report that named any board, its serial)
-    for every such board on every registered machine that has an address."""
-    for machine in reporting_machines():
+    for every such board on every registered machine that has an address (`serials`: on those machines only)."""
+    for machine in reporting_machines(serials):
         pi = Pi.from_hostname(machine["hostname"])
         if pi is None or not _address(pi):
             continue
@@ -145,7 +145,7 @@ def _named():
             yield machine, pi, last, serial
 
 
-def reported():
+def reported(usb_serials=None):
     """{usb_serial: Reported} of every Tiny Tapeout board a registered Pi's boot check reported: the boards of
     each Pi's last report that named any (fleet.services.reporting_machines), `current` when the boot the Pi
     is running named it too.
@@ -154,10 +154,16 @@ def reported():
     moved from a Pi that keeps running is on the Pi it was moved to, and stays there while that Pi restarts,
     is power-cycled or stops: the Pi it left still names it in a boot it is still running, and that older
     word never wins it back. Only a newer check does (a board put back without a restart is found at its
-    Pi's next check)."""
+    Pi's next check).
+
+    `usb_serials`: those boards only, from only the machines whose reports could name them (fleet.services.naming),
+    each still placed against every Pi that named it."""
     boards = {}
     best = {}
-    for machine, pi, last, serial in _named():
+    named = _named() if usb_serials is None else _named(naming(usb_serials)) if usb_serials else ()
+    for machine, pi, last, serial in named:
+        if usb_serials is not None and serial not in usb_serials:
+            continue
         rank = machine["last_report"]
         if serial in best and best[serial] >= rank:
             continue
@@ -326,9 +332,10 @@ class Page:
         return self.live is not None
 
 
-def pages():
-    """Every page, in the catalogue's order with the boards no row names after them."""
-    live = reported()
+def pages(usb_serials=None):
+    """Every page, in the catalogue's order with the boards no row names after them. `usb_serials`: of the boards some
+    Pi reported, only those (reported); the catalogue's rows are all there, as their slugs decide the others'."""
+    live = reported(usb_serials)
     listed = []
     for row in Board.objects.all():
         listed.append(Page(live=live.pop(row.usb_serial, None) if row.usb_serial else None, row=row))

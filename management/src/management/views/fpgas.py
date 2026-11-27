@@ -209,18 +209,23 @@ def _offered(host, now, pages):
     return ("yes", page) if offered else (f"no: {why}", "")
 
 
-def _visitor_pages(request):
+def _visitor_pages(request, host=None):
     """{("pi", hostname): its /fpgas/ page, ("tt", usb serial): its Tiny Tapeout board page}: the visitor pages of
-    this installation, as those pages list them."""
+    this installation, as those pages list them. `host`: only the pages _offer could give that host (its hostname's,
+    its boards' by their USB serials), each by the same rules against every other machine."""
     # the /fpgas/ pages: by path on a host that has them, else at the site's own address (DOMAIN_NAME, which the
     # /fpgas/ pages need too): tinytapeout.fpgas.online's Acorns are offered at welland.fpgas.online
+    hostnames = None if host is None else [host.machine.hostname] if host.machine.hostname else []
+    serials = None if host is None else {b["usb_serial"] for b in host.boards if b["usb_serial"]}
     base = "" if _resolves(request, "/fpgas/") else f"https://{settings.DOMAIN_NAME}"
-    pages = {("pi", pi.hostname): f"{base}/fpgas/{pi.hostname}.html" for pi in listed()}
+    pages = {("pi", pi.hostname): f"{base}/fpgas/{pi.hostname}.html"
+             for pi in (listed(hostnames) if hostnames != [] else ())}
     from ttsite.boards import pages as tt_pages
 
     # tinytapeout.fpgas.online's board pages: on its own host by path, from any other by its address
     base = "" if serves_ttsite(request) else f"https://{settings.TTSITE_HOST}"
-    pages.update({("tt", page.live.usb_serial): f"{base}/board/{page.slug}/" for page in tt_pages() if page.live})
+    pages.update({("tt", page.live.usb_serial): f"{base}/board/{page.slug}/"
+                  for page in (tt_pages(serials) if serials != set() else ()) if page.live})
     return pages
 
 

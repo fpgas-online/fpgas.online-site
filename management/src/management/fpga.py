@@ -398,13 +398,16 @@ def report_boards(detail):
     return boards
 
 
-def hosts(now=None):
-    """Every registered machine, by switch and port, with its check of the boot it is running."""
+def hosts(now=None, serials=None):
+    """Every registered machine, by switch and port, with its check of the boot it is running. `serials`: those
+    machines only, by the same rules (a machine's row depends on its own rows alone)."""
     now = now or timezone.now()
-    live = checked_in()
+    live = checked_in(serials)
     checks = {}
-    events = BootEvent.objects.filter(stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")) \
-        .exclude(boot_id="").values_list("machine__serial", "stage", "detail", "ts").order_by("id")
+    events = BootEvent.objects.filter(stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id"))
+    if serials is not None:
+        events = events.filter(machine__serial__in=list(serials))
+    events = events.exclude(boot_id="").values_list("machine__serial", "stage", "detail", "ts").order_by("id")
     for serial, stage, detail, ts in events:
         if stage == "fpga-verifying":
             checks[serial] = ("verifying", {}, ts)
@@ -413,7 +416,8 @@ def hosts(now=None):
         else:
             checks[serial] = ("unknown", {}, ts)
     rows = []
-    for m in Machine.objects.select_related("latest_snapshot").order_by("hostname", "serial"):
+    machines = Machine.objects.select_related("latest_snapshot").order_by("hostname", "serial")
+    for m in machines if serials is None else machines.filter(serial__in=list(serials)):
         state, detail, ts = checks.get(m.serial, ("", {}, None))
         state = setup_port_state(state, m.hostname)
         boards = report_boards(detail)
@@ -430,6 +434,11 @@ def hosts(now=None):
                          pi=Pi.from_hostname(m.hostname.split(".")[0]) if m.hostname else None,
                          setup_port=on_setup_port(m.hostname)))
     return sorted(rows, key=lambda r: r.place)
+
+
+def host_of(machine, now=None):
+    """One machine's Host, as hosts() gives it, from that machine's rows alone (its own page, machine.json)."""
+    return next(iter(hosts(now, serials=[machine.serial])), None)
 
 
 def summary(rows):
@@ -459,7 +468,7 @@ class SeenPort:
         return f"sw{self.switch} p{self.port}"
 
 
-def seen_ports():
+def seen_ports(machines=None):
     """{machine id: SeenPort} of every machine on a port: one device a port (Tim, 18 Oct 2026: "When a device is
     switched to a port which already had a device, two devices appear on the switch port. As there is suppose to be a
     strict one device per port, only the latest should.").
@@ -469,11 +478,13 @@ def seen_ports():
     port back). A machine is on the port of its newest ACK, and only while no other device has been ACKed on that
     port since: a machine moved out is on no port until it is ACKed somewhere again, and a device not registered yet
     (a record with no machine) takes the port too. Newest is by (at, id), here and for every page (/fleet/, a Pi's
-    page, the switch port dashboard)."""
+    page, the switch port dashboard).
+
+    `machines`: of those machine ids only (each still against every device ACKed on its port since)."""
     acks = GatewayRecord.objects.filter(kind="lease", switch__isnull=False, port__isnull=False,
                                         doc__acked_at__isnull=False).exclude(doc__acked_at=None)
     # each machine's newest ACK on a port (one row a machine, by the (machine, kind, at) index)
-    newest = Machine.objects.annotate(last=Subquery(
+    newest = (Machine.objects if machines is None else Machine.objects.filter(pk__in=list(machines))).annotate(last=Subquery(
         acks.filter(machine=OuterRef("pk")).order_by("-at", "-id").values("pk")[:1])).exclude(last=None) \
         .values_list("last", flat=True)
     # ...unless another device (registered or not) was ACKed on that port after it: one range seek of the (switch,

@@ -13,7 +13,8 @@ import re
 import time
 
 from django.conf import settings
-from django.db.models import F, Max
+from django.db.models import F, Max, Q, TextField
+from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -116,6 +117,12 @@ def setup_port_state(state, hostname):
     return SETUP_PORT_STATE if on_setup_port(hostname) else state
 
 
+def _of(queryset, serials, field="machine__serial"):
+    """`queryset` cut to the machines `serials` names (None: every machine): the one-machine paths (one host's own
+    page and machine.json) run the fleet's rules on that machine's rows alone."""
+    return queryset if serials is None else queryset.filter(**{f"{field}__in": list(serials)})
+
+
 def fpga_states():
     """{serial: state} of each machine's FPGA boot check in the boot it is
     running now: "verifying" from `fpga-verifying` until an `fpga-verified`
@@ -152,27 +159,37 @@ def verified_serials():
             if state == "pass"}
 
 
-def machine_hosts():
+def machine_hosts(names=None):
     """{hostname: serial} of the machine most recently seen with each
     registered hostname (the short name: pi-sw<s>-p<p> at a VLAN-per-port
     site, so a port). A machine that left a port keeps its last
     registration, so only the newest machine on a hostname speaks for it; a
-    machine that registered no hostname is on no port."""
+    machine that registered no hostname is on no port.
+
+    `names`: only those short names, from only the machines registered with
+    them (every machine on the name is compared, in the same order)."""
+    machines = Machine.objects.all()
+    if names is not None:
+        names = {n for n in names if n}
+        machines = machines.filter(Q(hostname__in=names) | Q(*(Q(hostname__startswith=f"{n}.") for n in names),
+                                                             _connector=Q.OR)) if names else machines.none()
     seen_on = {}
-    for serial, hostname, seen in Machine.objects.values_list("serial", "hostname", "last_seen"):
+    for serial, hostname, seen in machines.values_list("serial", "hostname", "last_seen"):
         host = hostname.split(".")[0]
+        if names is not None and host not in names:  # the query's "startswith" is not case-sensitive on sqlite
+            continue
         if host and (host not in seen_on or seen > seen_on[host][0]):
             seen_on[host] = (seen, serial)
     return {host: serial for host, (_, serial) in seen_on.items()}
 
 
-def checked_in():
+def checked_in(serials=None):
     """The serials of the machines that are online and whose last status
     beat (the Pi's fleet agent sends one every 60 s) came within
     CHECKED_IN_WITHIN: a Pi that died without its last will being heard
-    stays `online`, but stops beating."""
+    stays `online`, but stops beating. `serials`: of those machines only."""
     since = timezone.now() - CHECKED_IN_WITHIN
-    return set(Machine.objects.filter(online=True, last_seen__gte=since)
+    return set(_of(Machine.objects.filter(online=True, last_seen__gte=since), serials, "serial")
                .values_list("serial", flat=True))
 
 
@@ -274,7 +291,7 @@ def _reported_boards(detail):
     return boards
 
 
-def fpga_reports():
+def fpga_reports(serials=None):
     """{serial: (state, boards)} of each machine's FPGA boot check in the boot
     it is running now, from one read of its events: `state` as fpga_states()
     gives it, and `boards` the boards its `fpga-verified` event reported
@@ -295,10 +312,11 @@ def fpga_reports():
     Tiny Tapeout board) is not known when `fpga-board-found` goes out.
 
     State and boards come from the same event, so a check that starts again
-    between two reads cannot leave a Pi "passed" with no boards."""
+    between two reads cannot leave a Pi "passed" with no boards. `serials`:
+    of those machines only."""
     reports = {}
-    events = BootEvent.objects.filter(
-        stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")) \
+    events = _of(BootEvent.objects.filter(
+        stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")), serials) \
         .exclude(boot_id="").values_list("machine__serial", "machine__hostname", "stage", "detail").order_by("id")
     for serial, hostname, stage, detail in events:
         if stage == "fpga-verifying":
@@ -317,13 +335,16 @@ def verified_boards():
     return {serial: boards for serial, (_, boards) in fpga_reports().items() if boards}
 
 
-def offered_boards():
+def offered_boards(names=None):
     """{hostname: boards} of the machines the /fpgas/ pages offer
     (offered_hosts), each with the boards its check reported, from the same
-    read of the events that says it passed."""
-    reports = fpga_reports()
-    live = checked_in()
-    return {host: reports[serial][1] for host, serial in machine_hosts().items()
+    read of the events that says it passed. `names`: of those hostnames only
+    (machine_hosts)."""
+    newest = machine_hosts(names)
+    serials = None if names is None else set(newest.values())
+    reports = fpga_reports(serials)
+    live = checked_in(serials)
+    return {host: reports[serial][1] for host, serial in newest.items()
             if is_offered(reports.get(serial, ("", []))[0], serial in live)}
 
 
@@ -339,7 +360,7 @@ def boot_event(serial, payload):
         stage=payload["stage"], detail=payload.get("detail") or {}, ts=ts)
 
 
-def reporting_machines():
+def reporting_machines(serials=None):
     """What each registered machine's FPGA boot check reported, for the pages
     that follow the device the check found: a list of
     {"serial", "hostname", "checked_in", "last_seen", "state", "offered", "boards",
@@ -366,10 +387,18 @@ def reporting_machines():
 
     Only the machine most recently seen with each hostname is given
     (machine_hosts): one that left a port keeps its last registration. A
-    machine that registered no hostname is left out: it cannot be reached."""
-    reports = fpga_reports()
-    live = checked_in()
-    newest = set(machine_hosts().values())
+    machine that registered no hostname is left out: it cannot be reached.
+
+    `serials`: of those machines only (each still only when it is the newest
+    on its hostname, against every machine registered with that name)."""
+    if serials is None:
+        newest = set(machine_hosts().values())
+    else:
+        names = {h.split(".")[0] for h in Machine.objects.filter(serial__in=list(serials))
+                 .values_list("hostname", flat=True)}
+        newest = set(machine_hosts(names).values()) & set(serials)
+    reports = fpga_reports(None if serials is None else newest)
+    live = checked_in(None if serials is None else newest)
     named = BootEvent.objects.filter(stage="fpga-verified", detail__has_key="board0", machine__serial__in=newest) \
         .values("machine__serial").annotate(newest=Max("id")).values_list("newest", flat=True)
     last = {serial: (event_id, _reported_boards(detail) if isinstance(detail, dict) else [])
@@ -386,6 +415,19 @@ def reporting_machines():
                          "boards": boards,
                          "last_boards": last_boards, "last_report": last_report})
     return machines
+
+
+def naming(texts):
+    """The serials of the machines with an fpga-verified event that named a board (board0) and whose detail holds any
+    of `texts` (a board's USB serial): every machine whose last report could name such a board, and maybe others
+    (reporting_machines(serials) then reads what each one's last report says)."""
+    texts = [t for t in texts if t]
+    if not texts:
+        return set()
+    events = BootEvent.objects.filter(stage="fpga-verified", detail__has_key="board0") \
+        .annotate(text=Cast("detail", TextField())) \
+        .filter(Q(*(Q(text__contains=t) for t in texts), _connector=Q.OR))
+    return set(events.values_list("machine__serial", flat=True).distinct())
 
 
 # --- the gateway's records (switch poller: fpgas/<site>/gw/port; dnsmasq script: fpgas/<site>/gw/lease) ---
