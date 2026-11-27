@@ -13,7 +13,7 @@ import re
 import time
 
 from django.conf import settings
-from django.db.models import F, Max, Q, TextField
+from django.db.models import F, Max, OuterRef, Q, Subquery, TextField
 from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -399,7 +399,7 @@ def reporting_machines(serials=None):
         newest = set(machine_hosts(names).values()) & set(serials)
     reports = fpga_reports(None if serials is None else newest)
     live = checked_in(None if serials is None else newest)
-    named = BootEvent.objects.filter(stage="fpga-verified", detail__has_key="board0", machine__serial__in=newest) \
+    named = _naming_reports().filter(machine__serial__in=newest) \
         .values("machine__serial").annotate(newest=Max("id")).values_list("newest", flat=True)
     last = {serial: (event_id, _reported_boards(detail) if isinstance(detail, dict) else [])
             for serial, event_id, detail in BootEvent.objects.filter(id__in=list(named))
@@ -417,17 +417,27 @@ def reporting_machines(serials=None):
     return machines
 
 
+def _naming_reports():
+    """The fpga-verified events that named a board (board0): a machine's newest is its last report that named any
+    board (reporting_machines' last_boards)."""
+    return BootEvent.objects.filter(stage="fpga-verified", detail__has_key="board0")
+
+
 def naming(texts):
-    """The serials of the machines with an fpga-verified event that named a board (board0) and whose detail holds any
-    of `texts` (a board's USB serial): every machine whose last report could name such a board, and maybe others
-    (reporting_machines(serials) then reads what each one's last report says)."""
+    """The serials of the machines whose last report that named any board (reporting_machines' last_boards) holds
+    any of `texts` (a board's USB serial) in its detail: every machine whose last report may name such a board
+    (reporting_machines(serials) then reads what each one's says). One report a machine is read, its newest: an
+    index seek each (BootEvent's (machine, stage) index), never the whole table of events, which is kept forever."""
     texts = [t for t in texts if t]
     if not texts:
         return set()
-    events = BootEvent.objects.filter(stage="fpga-verified", detail__has_key="board0") \
-        .annotate(text=Cast("detail", TextField())) \
+    newest = Machine.objects.annotate(last=Subquery(
+        _naming_reports().filter(machine=OuterRef("pk")).order_by("-id").values("pk")[:1])) \
+        .exclude(last=None).values("last")
+    events = BootEvent.objects.filter(id__in=newest).annotate(text=Cast("detail", TextField())) \
         .filter(Q(*(Q(text__contains=t) for t in texts), _connector=Q.OR))
-    return set(events.values_list("machine__serial", flat=True).distinct())
+    # no ordering: Meta.ordering's ts would be in the DISTINCT
+    return set(events.order_by().values_list("machine__serial", flat=True).distinct())
 
 
 # --- the gateway's records (switch poller: fpgas/<site>/gw/port; dnsmasq script: fpgas/<site>/gw/lease) ---

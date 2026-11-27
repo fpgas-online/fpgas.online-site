@@ -8,6 +8,7 @@ included (one device a port; the newest machine on a hostname; a board several P
 reported last); and that with 2 or 20 machines registered, one host's page and JSON make the same number of
 queries and read the same number of rows."""
 
+import datetime
 import json
 import re
 
@@ -124,6 +125,15 @@ def crowded():
     tt_machine("pi-sw2-p36", "3000000000000009", CHIP6, chip="asic", lease=(2, 36))
     Board.objects.create(slug="chip-6", usb_serial=CHIP6, title="chip 6")
     tt_machine("pi-sw2-p37", "300000000000000a", "0bad", chip="asic", lease=(2, 37))  # no serial a page takes
+    # one short name registered bare and with a domain, in both win orders: on p30 the bare ones are newer, on p38
+    # the one with a domain is (and passes: the bare one, offered, is given that name's /fpgas/ page)
+    seat("pi-sw2-p30.lan", "300000000000000b", result="pass", seen_ago=3)
+    seat("pi-sw2-p38", "300000000000000c", result="pass", seen_ago=1, lease=(2, 38))
+    seat("pi-sw2-p38.lan", "300000000000000d", result="pass")
+    # names in mixed case: one spelling is not another's, though sqlite's LIKE takes them for each other
+    seat("Pi-SW2-p39", "300000000000000e", result="pass")
+    seat("pi-sw2-p39", "300000000000000f", result="pass", seen_ago=1)
+    seat("PI-SW2-P39.lan", "3000000000000010", result="pass", seen_ago=2)
     return old
 
 
@@ -164,6 +174,9 @@ def test_the_newest_machine_on_a_hostname_is_the_fleets():
     for name in names:
         assert services.machine_hosts([name]) == ({name: every[name]} if name in every else {}), name
     assert every["pi-sw2-p30"] == "3000000000000002" and every["pi-sw2-p32"] == "3000000000000005"
+    assert every["pi-sw2-p38"] == "300000000000000d"  # the one with a domain is newer
+    assert (every["Pi-SW2-p39"], every["pi-sw2-p39"], every["PI-SW2-P39"]) == (
+        "300000000000000e", "300000000000000f", "3000000000000010")
     assert services.machine_hosts([]) == {}
 
 
@@ -192,20 +205,21 @@ def test_the_reported_boards_of_some_serials_are_the_fleets():
 @pytest.mark.django_db
 def test_one_hosts_visitor_page_is_the_fleets():
     """What _offer says of a host, offered or not and its page, from its own pages as from the fleet's; and each
-    page it could be given is the fleet's."""
+    page it is given is the fleet's (a host's own pages hold only what _offer reads for it)."""
     crowded()
     now = timezone.now()
     every = fpgas_page._visitor_pages(request())
     for host in fpga.hosts(now):
         mine = fpgas_page._visitor_pages(request(), host)
         assert fpgas_page._offer(host, now, mine) == fpgas_page._offer(host, now, every), host.machine.serial
-        keys = {("pi", host.machine.hostname)} | {("tt", b["usb_serial"]) for b in host.boards if b["usb_serial"]}
-        assert {k: mine[k] for k in keys if k in mine} == {k: every[k] for k in keys if k in every}
+        assert all(every.get(k) == v for k, v in mine.items()), host.machine.serial
     offers = {h.machine.serial: fpgas_page._offer(h, now, every) for h in fpga.hosts(now)}
     # passed and checking in, but a newer machine (failed) speaks for its hostname: no /fpgas/ page
     assert offers["3000000000000001"] == (False, "no visitor page", "")
     assert offers["3000000000000009"][2].endswith("/board/chip-6/")
     assert offers["3000000000000003"][2] == offers["3000000000000004"][2]
+    assert offers["300000000000000c"] == (True, "", "/fpgas/pi-sw2-p38.html")  # the newer pi-sw2-p38.lan's page
+    assert offers["300000000000000e"] == (False, "no visitor page", "")  # "Pi-SW2-p39" names no port
 
 
 def fleet_port_of(serial, req=None):
@@ -280,6 +294,67 @@ def test_one_hosts_answer_costs_the_same_with_2_or_20_machines(path, which):
     assert Machine.objects.count() == 20
     big = cost(serials[which], path)
     assert big == small, f"{path or 'page'}: (queries, rows) {small} with 2 machines, {big} with 20"
+
+
+def old_boots(serials, boots, usb_serial):
+    """`boots` earlier boots of each machine in `serials`, each with a boot check that named an Acorn and the Tiny
+    Tapeout board `usb_serial`: a long history, older than every boot the machines run now (their events are
+    renumbered after it)."""
+    long_ago = timezone.now() - datetime.timedelta(days=30)
+    detail = {"result": "pass", **verified_detail([("acorn", "cle-215+"),
+                                                   ("tt", "tt-asic", {"usb_serial": usb_serial, "chip": "asic"})])}
+    BootEvent.objects.bulk_create(
+        BootEvent(machine=m, boot_id=f"old{i}", stage=stage, ts=long_ago, detail=detail if stage == "fpga-verified"
+                  else {}) for m in Machine.objects.filter(serial__in=serials) for i in range(boots)
+        for stage in ("fpga-verifying", "fpga-verified"))
+    newest = BootEvent.objects.order_by("-id").values_list("id", flat=True).first()
+    for event in BootEvent.objects.filter(ts__gt=long_ago).order_by("id"):  # the boots they run now: last again
+        BootEvent.objects.filter(pk=event.pk).update(id=event.pk + newest)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("reader")
+@pytest.mark.parametrize("path", ["", "machine.json"])
+@pytest.mark.parametrize("which", [0, 1])
+def test_one_hosts_answer_costs_the_same_with_the_others_long_histories(path, which):
+    """Other machines' earlier boots, however many (each naming the board the Tiny Tapeout host has now), cost one
+    host's answer nothing: the same queries, the same rows read."""
+    serials = fleet(20)
+    small = cost(serials[which], path)
+    others = [s for s in serials if s != serials[which]]
+    old_boots(others, 10, "00000002aaaa0006")  # fleet()'s Tiny Tapeout ASIC on port 2: serials[1]'s board
+    assert BootEvent.objects.filter(stage="fpga-verified").count() > 10 * len(others)
+    big = cost(serials[which], path)
+    assert big == small, f"{path or 'page'}: (queries, rows) {small} before the others' histories, {big} after"
+
+
+def bootevent_scans(serial, path):
+    """The lines of SQLite's query plans of one host's answer that read the whole boot event table."""
+    client = Client(HTTP_HOST=WELLAND)
+    with CaptureQueriesContext(connection) as captured:
+        assert client.get(f"/fleet/{serial}/{path}").status_code == 200
+    scans = []
+    with connection.cursor() as cursor:
+        for query in captured.captured_queries:
+            if query["sql"].lstrip().upper().startswith("SELECT"):
+                cursor.execute("EXPLAIN QUERY PLAN " + query["sql"])
+                scans += [(row[-1], query["sql"][:200]) for row in cursor.fetchall()
+                          if row[-1].startswith("SCAN fleet_bootevent")]
+    return scans
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("reader")
+@pytest.mark.parametrize("path", ["", "machine.json"])
+@pytest.mark.parametrize("which", [0, 1, 2])  # an Acorn, a Tiny Tapeout ASIC, a host whose check failed
+def test_no_query_of_one_hosts_answer_scans_the_boot_events(path, which):
+    """Boot events are kept forever (fleet.models): every query of one host's answer seeks them by an index, and
+    none scans the table, through an index or not (SQLite's plan says SCAN)."""
+    if connection.vendor != "sqlite":
+        pytest.skip("the plans read are SQLite's, the production database (pib/settings.py)")
+    serials = fleet(20)
+    old_boots(serials, 3, "00000002aaaa0006")
+    assert bootevent_scans(serials[which], path) == []
 
 
 @pytest.mark.django_db

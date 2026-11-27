@@ -55,6 +55,9 @@ class BootEvent(models.Model):
 
     class Meta:
         ordering = ["ts"]
+        # (machine, stage): a machine's newest event of a stage is one seek (SQLite keeps the rowid, the id, last in
+        # every index), as fleet.services.naming asks for every machine on each Tiny Tapeout host's page
+        indexes = [models.Index(fields=["machine", "stage"], name="fleet_boote_machine_stage")]
 
 
 class GatewayRecord(models.Model):
