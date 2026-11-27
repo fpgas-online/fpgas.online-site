@@ -407,7 +407,7 @@ def _facts(request, entry, events_limit=None, page=True):
                  visitor_page, fpga.pi_fields(entry), fpga.registered_model(entry), observed, port, port_title,
                  port_note, groups, boards, history_groups, history, list(entry.snapshots.order_by("-first_seen")),
                  [_event(event, page) for event in _events(entry, events_limit)], net, net_error, console, console_error, console_not_set_up,
-                 switches.port_of(request, entry.serial))
+                 switches.port_of(request, host, observed))
 
 
 def _refusals(facts):

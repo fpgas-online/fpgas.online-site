@@ -15,6 +15,7 @@ from django.test import RequestFactory
 from django.utils import timezone
 from fleet.models import BootEvent, GatewayRecord, Machine
 from management.views import fpgas as fpgas_page
+from management.views import machine as machine_page
 from management.views import switches as page
 from ttsite.models import Board
 
@@ -202,3 +203,37 @@ def test_one_hosts_visitor_page_is_the_fleets():
     assert offers["3000000000000001"] == (False, "no visitor page", "")
     assert offers["3000000000000009"][2].endswith("/board/chip-6/")
     assert offers["3000000000000003"][2] == offers["3000000000000004"][2]
+
+
+def fleet_port_of(serial, req=None):
+    """The switch port of machine `serial` as the dashboard's own data has it: its row picked out of every switch's."""
+    with timezone.override(machine_page.localtime.zone()):
+        data = page._switch_dicts(req or request())
+    for position, sw in enumerate(data):
+        for row in sw["ports"]:
+            if any(m["serial"] == serial for m in row["machines"]):
+                switch = {k: v for k, v in sw.items() if k not in ("ports", "empty_ports")
+                          and not k.startswith("panel") and k not in ("narrow_width", "narrow_height")}
+                anchor = str(sw["index"] if sw["index"] is not None else position)
+                return {"switch": switch, "anchor": anchor, "row": row, "problem": ""}
+    return {"problem": "the gateway has leased this Pi an address on no port of the switches it reads"}
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("reader")
+def test_one_machines_switch_port_is_its_row_of_the_dashboard():
+    crowded()
+    now = timezone.now()
+    for m in Machine.objects.all():
+        host, observed = fpga.host_of(m, now), fpga.seen_ports([m.pk]).get(m.pk)
+        assert page.port_of(request(), host, observed) == fleet_port_of(m.serial), m.serial
+    on_a_port = [m for m in Machine.objects.all() if fpga.seen_ports([m.pk])]
+    assert len(on_a_port) > 10
+
+
+@pytest.mark.django_db
+def test_switches_that_cannot_be_read_say_so_for_one_machine_as_for_the_fleet(monkeypatch):
+    m = seat("pi-sw2-p1", "4000000000000001", lease=(2, 1))
+    monkeypatch.setattr(page, "_reader", lambda: None)
+    host, observed = fpga.host_of(m), fpga.seen_ports([m.pk]).get(m.pk)
+    assert page.port_of(request(), host, observed) == {"problem": page.NOT_INSTALLED}

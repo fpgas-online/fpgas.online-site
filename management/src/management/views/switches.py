@@ -281,6 +281,12 @@ def on_ports(request):
             for host in fpga.hosts() if (observed := seen.get(host.machine.pk)) is not None}
 
 
+def _on_port(request, host, observed):
+    """on_ports() of one machine: {(switch, port): [machine]} of the port `observed` (fpga.seen_ports' of `host`), {}
+    for none."""
+    return {} if observed is None else {(observed.switch, observed.port): [_machine(request, host, observed)]}
+
+
 def net_check(port, has_poe, role, machines, failures, known, vlans_checked, errors=None):
     """(ok, title) of a port's Net cell: is the network reading as it should be? Not ok for an inventory failure with
     no known cause (management.inventory_check), a PoE fault or a PoE state the page cannot read, a link down under a
@@ -368,11 +374,12 @@ def error_change(port, since, before):
     return rose, "; ".join(notes) or f"error counters (none rose since {when_})"
 
 
-def _fleet_hosts():
-    """{short hostname: serial} of the newest machine on each hostname: ONE query for every port."""
+def _fleet_hosts(names=None):
+    """{short hostname: serial} of the newest machine on each hostname: ONE query for every port (`names`: of those
+    names only)."""
     from fleet.services import machine_hosts
 
-    return machine_hosts()
+    return machine_hosts(names)
 
 
 GATEWAY = "gateway"
@@ -756,25 +763,46 @@ def _switches(request):
         return _switch_dicts(request)
 
 
-def port_of(request, serial):
-    """The switch port the machine `serial` is on, as the switch port dashboard shows it, for its own page (Tim, 18 Oct
-    2026: "The RPi status page ... should have the same set of data as shown for the port on the switches dashboard,
-    IE badges (link, poe state, poe control), info (In / Out / Err), etc. You should be able to power cycle the PoE
-    power from this page."): {"switch": the switch's dict without its ports and panel, "anchor", "row": the port's row
-    (_row), "problem": ""}, the same values the dashboard draws. Where there is no row: {"problem": why} (the switches
-    cannot be read, or the gateway has leased the machine an address on no port of a switch it reads)."""
+def port_of(request, host, observed):
+    """The switch port the machine of `host` (fpga.host_of) is on, `observed` its fpga.seen_ports observation (None
+    for none), as the switch port dashboard shows it, for its own page (Tim, 18 Oct 2026: "The RPi status page ...
+    should have the same set of data as shown for the port on the switches dashboard, IE badges (link, poe state, poe
+    control), info (In / Out / Err), etc. You should be able to power cycle the PoE power from this page."):
+    {"switch": the switch's dict without its ports, its panel and its count of empty ports, "anchor", "row": the
+    port's row (_row), "problem": ""}, the same values the dashboard draws. Where there is no row: {"problem": why}
+    (the switches cannot be read, or the gateway has leased the machine an address on no port of a switch it reads).
+
+    Only that port's row is built, from that machine's rows (the page and machine.json answer for one machine, the
+    work of one machine): the dashboard's builders (_context, _head, _port_row), so the two cannot drift."""
     try:
-        data = _switches(request)
+        with timezone.override(localtime.zone()):
+            return _port_of(request, host, observed)
     except _Unavailable as exc:
         return {"problem": exc.message}
-    for position, sw in enumerate(data):
-        for row in sw["ports"]:
-            if any(m["serial"] == serial for m in row["machines"]):
-                anchor = str(sw["index"] if sw["index"] is not None else position)
-                switch = {k: v for k, v in sw.items() if k != "ports" and not k.startswith("panel") and
-                          k not in ("narrow_width", "narrow_height")}
-                return {"switch": switch, "anchor": anchor, "row": row, "problem": ""}
-    return {"problem": "the gateway has leased this Pi an address on no port of the switches it reads"}
+
+
+def _port_of(request, host, observed):
+    views = _views()
+    found = next(((position, v, p) for position, v in enumerate(views) if observed is not None
+                  and v.index is not None and v.index == observed.switch
+                  for p in v.ports if p.port == observed.port), None)
+    target = found[2] if found else None
+    names = [target.lldp_name.split(".")[0]] if target is not None and target.lldp_name else []
+    ctx = _context(views, _fleet_hosts(names) if names else {})
+    for v in views:  # every switch's counters move on as the dashboard's would (error_baselines keeps each reading)
+        baselines = error_baselines(v)
+        if found and v is found[1]:
+            since, before = baselines
+    if not found:
+        return {"problem": "the gateway has leased this Pi an address on no port of the switches it reads"}
+    position, v, p = found
+    model, _ = _model(v)
+    failures, known, issues = _failures(v, ctx["specs"][id(v)])
+    row = _port_row(request, v, p, ctx, _can_power(request, v, ctx["specs"][id(v)]), _on_port(request, host, observed),
+                    model, failures, known, since, before)
+    row["empty"] = _empty(row)
+    anchor = str(v.index if v.index is not None else position)
+    return {"switch": _head(v, ctx, issues), "anchor": anchor, "row": row, "problem": ""}
 
 
 def title(view):
@@ -833,48 +861,75 @@ def _failures(view, spec):
     return failures, known, lines
 
 
-def _switch_dicts(request):
-    views = sorted(_read(), key=lambda v: (v.index is None, v.index or 0))
-    hosts = _fleet_hosts() if any(p.lldp_name for v in views for p in v.ports) else {}
+def _views():
+    return sorted(_read(), key=lambda v: (v.index is None, v.index or 0))
+
+
+def _context(views, hosts):
+    """What every port row of `views` is drawn with, read once a request: the hostnames LLDP names (`hosts`), the
+    inventory, the VLAN names, the gateway's VLAN interfaces, the house uplink's names."""
     inventory = _inventory()
     specs = {id(v): _spec(inventory, v.index) for v in views}
-    vlan_names = _vlan_names(views)
-    netdevs = gateway_vlan_netdevs()  # once per request, not per port
-    powered = {id(v): _can_power(request, v, specs[id(v)]) for v in views}
+    return {
+        "hosts": hosts, "specs": specs, "vlan_names": _vlan_names(views),
+        "netdevs": gateway_vlan_netdevs(),  # once per request, not per port
+        # the house uplink's device, masked wherever any switch's label names it (not only its own switch's)
+        "house": tuple(dict.fromkeys(n for v in views for n in house_names(specs[id(v)], v.ports))),
+    }
+
+
+def _port_row(request, v, p, ctx, powered, machines, model, failures, known, since, before):
+    """Port `p` of switch `v`'s row (_row): `powered`, the ports _can_power gives a button; `machines`, on_ports'."""
+    poe_ports = model.poe_port_count if model is not None else 0
+    return _row(request, p, ctx["hosts"], ctx["specs"][id(v)], p.port in powered, ctx["vlan_names"], ctx["netdevs"],
+                ctx["house"], machines.get((v.index, p.port), ()) if v.index is not None else (), p.port <= poe_ports,
+                failures.get(p.port, ()), known.get(p.port, ()), since, before.get(p.port))
+
+
+def _empty(r):
+    """Whether row `r` is an empty board port: nothing registered, no link, no power, and as it should be; a phone
+    leaves it out and the switch's heading line counts them (the review of #137)."""
+    return not r["machines"] and not r["role"] and not r["unregistered"] and r["net_ok"] \
+        and not r["link_up"] and r["poe_state"] != "delivering"
+
+
+def _head(v, ctx, issues):
+    """A switch's dict before its ports: what it is, whether it answers, when it was read, its known issues."""
+    return {
+        "index": v.index,
+        "title": title(v),
+        "name": switch_name(v.name),
+        "model": v.model,
+        "reachable": bool(v.reachable),
+        "status": _status(v) + (f" ({NO_INVENTORY_NOTE})" if ctx["specs"][id(v)] is NO_INVENTORY else ""),
+        "read_at": when(v.read_at),
+        "read_ago": _ago(v.read_at),
+        # when the read that gave the ports below STARTED (the PoE service stamps read_at before it reads the
+        # ports), in milliseconds since the epoch; "" where the ports are older than that read (a switch not
+        # answering keeps its last ports). power-button.js keeps a press's confirmed state, and switch-events.js
+        # a pushed link change, until a reading that started after it (good_at is stamped after the ports were
+        # read, so a read begun before the change can carry a later one)
+        "read_from_ms": read_from_ms(v),
+        "known_issues": issues,
+    }
+
+
+def _switch_dicts(request):
+    views = _views()
+    ctx = _context(views, _fleet_hosts() if any(p.lldp_name for v in views for p in v.ports) else {})
+    powered = {id(v): _can_power(request, v, ctx["specs"][id(v)]) for v in views}
     machines = on_ports(request)  # once per request: the registry and the gateway's lease records
-    # the house uplink's device, masked wherever any switch's label names it (not only its own switch's)
-    house = tuple(dict.fromkeys(n for v in views for n in house_names(specs[id(v)], v.ports)))
     out = []
     for position, v in enumerate(views):
         model, problem = _model(v)
-        poe_ports = model.poe_port_count if model is not None else 0
-        failures, known, issues = _failures(v, specs[id(v)])
+        failures, known, issues = _failures(v, ctx["specs"][id(v)])
         since, before = error_baselines(v)
-        rows = [_row(request, p, hosts, specs[id(v)], p.port in powered[id(v)], vlan_names, netdevs, house,
-                     machines.get((v.index, p.port), ()) if v.index is not None else (), p.port <= poe_ports,
-                     failures.get(p.port, ()), known.get(p.port, ()), since, before.get(p.port))
+        rows = [_port_row(request, v, p, ctx, powered[id(v)], machines, model, failures, known, since, before)
                 for p in v.ports]
         for r in rows:
-            # an empty board port: nothing registered, no link, no power, and as it should be; a phone leaves it out
-            # and the switch's heading line counts them (the review of #137)
-            r["empty"] = not r["machines"] and not r["role"] and not r["unregistered"] and r["net_ok"] \
-                and not r["link_up"] and r["poe_state"] != "delivering"
+            r["empty"] = _empty(r)
         out.append({
-            "index": v.index,
-            "title": title(v),
-            "name": switch_name(v.name),
-            "model": v.model,
-            "reachable": bool(v.reachable),
-            "status": _status(v) + (f" ({NO_INVENTORY_NOTE})" if specs[id(v)] is NO_INVENTORY else ""),
-            "read_at": when(v.read_at),
-            "read_ago": _ago(v.read_at),
-            # when the read that gave the ports below STARTED (the PoE service stamps read_at before it reads the
-            # ports), in milliseconds since the epoch; "" where the ports are older than that read (a switch not
-            # answering keeps its last ports). power-button.js keeps a press's confirmed state, and switch-events.js
-            # a pushed link change, until a reading that started after it (good_at is stamped after the ports were
-            # read, so a read begun before the change can carry a later one)
-            "read_from_ms": read_from_ms(v),
-            "known_issues": issues,
+            **_head(v, ctx, issues),
             "empty_ports": sum(r["empty"] for r in rows),
             "ports": rows,
             **_panel(v, model, problem, rows, position),
