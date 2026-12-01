@@ -133,13 +133,13 @@ class Pi:
         return ", ".join(board_title(board) for board in self.found if board["board"])
 
 
-def offered():
+def offered(hostnames=None):
     """The Pis to offer, in (switch, port) order: those whose registered
     machine has checked in recently and passed its FPGA check this boot
     (fleet.services.offered_boards). The others still boot and take ssh, so
     someone can log in and see what is wrong, but users are not sent to
-    them."""
-    pis = (Pi.from_hostname(host, boards) for host, boards in offered_boards().items())
+    them. `hostnames`: of those hostnames only."""
+    pis = (Pi.from_hostname(host, boards) for host, boards in offered_boards(hostnames).items())
     return sorted((pi for pi in pis if pi is not None),
                   key=lambda pi: (pi.switch or 0, pi.port))
 
@@ -150,13 +150,13 @@ def offered_pi(hostname):
     return next((pi for pi in offered() if pi.hostname == hostname), None)
 
 
-def listed():
+def listed(hostnames=None):
     """The offered Pis this site's own pages show, each with only the boards
     shown here (shown_here). A Pi that reported boards and has none left is
     not listed; one whose report named no board at all is listed as it
-    always was."""
+    always was. `hostnames`: of those hostnames only (one host's own page)."""
     pis = []
-    for pi in offered():
+    for pi in offered(hostnames):
         shown = tuple(board for board in pi.found if shown_here(board))
         if shown or not pi.found:
             pis.append(replace(pi, found=shown))

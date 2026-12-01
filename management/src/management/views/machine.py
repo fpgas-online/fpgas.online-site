@@ -388,7 +388,9 @@ def _facts(request, entry, events_limit=None, page=True):
     """The Facts of one host. `page` False (machine.json): nothing laid out as the page's HTML; `events_limit` cuts
     the events in their query."""
     now = timezone.now()
-    host = next((h for h in fpga.hosts(now) if h.machine.pk == entry.pk), None)
+    # one machine's rows, by the fleet's own rules (fpga.host_of, seen_ports, _visitor_pages, switches.port_of): the
+    # work of one machine, not of the fleet (machine.json is polled)
+    host = fpga.host_of(entry, now)
     built = hwid.build(entry)
     try:
         missing = sorted((label, fields) for label, fields in hwid.missing(built.document).items() if fields)
@@ -396,8 +398,8 @@ def _facts(request, entry, events_limit=None, page=True):
     except hwid.label_input.InputError as exc:  # build() makes documents rpi-hwid takes; the last guard (§35)
         missing, made, refused = [("document", exc.problems)], [], []
     png, pdf = _url(request, "fleet-label-png", entry.serial), _url(request, "fleet-label-pdf", entry.serial)
-    offered, why, visitor_page = _offer(host, now, _visitor_pages(request))
-    observed = fpga.seen_ports().get(entry.pk)
+    offered, why, visitor_page = _offer(host, now, _visitor_pages(request, host))
+    observed = fpga.seen_ports([entry.pk]).get(entry.pk)
     port, port_title, _, port_note = _port(host, observed)
     groups, boards = _boards(host)
     history_groups, history = _history(entry)
@@ -407,7 +409,7 @@ def _facts(request, entry, events_limit=None, page=True):
                  visitor_page, fpga.pi_fields(entry), fpga.registered_model(entry), observed, port, port_title,
                  port_note, groups, boards, history_groups, history, list(entry.snapshots.order_by("-first_seen")),
                  [_event(event, page) for event in _events(entry, events_limit)], net, net_error, console, console_error, console_not_set_up,
-                 switches.port_of(request, entry.serial))
+                 switches.port_of(request, host, observed))
 
 
 def _refusals(facts):
