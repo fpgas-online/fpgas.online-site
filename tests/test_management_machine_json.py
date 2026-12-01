@@ -471,6 +471,16 @@ def test_a_tests_key_is_the_pages_column_and_its_reported_name_is_as_sent():
 
 
 @pytest.mark.django_db
+def test_a_test_sent_under_two_names_is_one_entrys_result_and_name():
+    """The old and the current name of one column: the last one sent wins, its result with its own name."""
+    detail = {"result": "fail", "board0": "acorn - fail", "board0_identity_dna": "0x00200c8664b04854",
+              "board0_tests": "pin-id=pass wiring=fail"}
+    m = pi("pi-sw1-p17", detail, serial="00000000cc479fd1")
+    wiring = get(m.serial)["boards"][0]["tests"]["wiring"]
+    assert (wiring["result"], wiring["reported_name"]) == ("fail", "wiring")
+
+
+@pytest.mark.django_db
 def test_an_empty_limit_is_no_limit():
     m = pi("pi-sw2-p33")
     start = timezone.now()

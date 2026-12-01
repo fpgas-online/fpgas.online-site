@@ -501,9 +501,11 @@ def _test(board, name, mark):
     """{"result", "reason", "reported_name"} of one check cell (`name`: the page's column, check_groups' current
     name): the result the board's check reported for it as sent ("pass", "fail", ...), else "not_run" or
     "not_applicable"; the reason the cell's title gives, in words; the name the check reported it under, as sent
-    (an old name: "pin-id" for "wiring"), null for a test it did not report."""
-    reported = dict(board["tests"]).get(name)
-    sent = next((raw for (new, _), (raw, _) in zip(board["tests"], board["reported_tests"]) if new == name), None)
+    (an old name: "pin-id" for "wiring"), null for a test it did not report. A column sent under two names is
+    the last one sent, as the page's dict() of the tests keeps it: its result with its own name."""
+    sent_as = [(result, raw) for (new, result), (raw, _) in zip(board["tests"], board["reported_tests"])
+               if new == name]
+    reported, sent = sent_as[-1] if sent_as else (None, None)
     return {"result": reported if reported is not None else CELL_WORDS[mark.cls], "reason": mark.title,
             "reported_name": sent}
 
@@ -578,7 +580,7 @@ def _document(request, facts, console_limit=None):
             "online": bool(entry.online),
             "first_seen": network.utc(entry.first_seen), "last_seen": network.utc(entry.last_seen),
             "checked": network.utc(host.checked),
-            "uptime_s": entry.last_uptime_s if host.uptime else None,
+            "uptime_s": entry.last_uptime_s if host.uptime else None,  # 0 is the field's "none reported"
             "boot_id": _null(entry.last_boot_id), "setup_port": host.setup_port, "cameras": _cameras(entry),
         },
         "boards": [{
