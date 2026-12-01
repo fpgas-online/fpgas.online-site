@@ -580,7 +580,7 @@ def _document(request, facts, console_limit=None):
             "online": bool(entry.online),
             "first_seen": network.utc(entry.first_seen), "last_seen": network.utc(entry.last_seen),
             "checked": network.utc(host.checked),
-            "uptime_s": entry.last_uptime_s if host.uptime else None,  # 0 is the field's "none reported"
+            "uptime_s": entry.last_uptime_s if host.uptime else None,  # null: 0 ("none reported") or not checking in
             "boot_id": _null(entry.last_boot_id), "setup_port": host.setup_port, "cameras": _cameras(entry),
         },
         "boards": [{
