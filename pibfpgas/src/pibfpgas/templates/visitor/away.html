@@ -1,4 +1,5 @@
 {% extends "visitor/page.html" %}
+{% load static %}
 {% comment %} A board's address while the board is not offered: pibfpgas/away.py has the states. {% endcomment %}
 {% block head %}{% if reload_seconds %}<meta http-equiv="refresh" content="{{ reload_seconds }}; url=/fpgas/{{ hostname }}.html">{% endif %}{% endblock %}
 {% block title %}{{ name }}: {% if state == "elsewhere" %}on the Tiny Tapeout site{% else %}not ready{% endif %}{% endblock %}
@@ -14,11 +15,11 @@
 {% elif state == "failed" %}
 <p>Its Raspberry Pi checks the board each time it starts, and the last check did not find it or did not pass. The board is offered again when a later check passes.</p>
 {% elif state == "stuck" %}
-<p>Its Raspberry Pi started on this {{ since }}, and its check of the board has still not ended. That takes only a few minutes, so something is wrong. Please use another board.</p>
+<p>Its Raspberry Pi started on this {{ since }}, and its check of the board has still not ended. That takes only a few minutes, so something is wrong.</p>
 {% elif state == "hidden" %}
 <p>Its Raspberry Pi runs and its check passed, but the check found no board that this site has a page for.</p>
 {% elif state == "gone" %}
-<p>Its Raspberry Pi was last heard from {{ last_seen }}. A restart takes only a few minutes, so it is switched off or has a fault. Please use another board.</p>
+<p>Its Raspberry Pi was last heard from {{ last_seen }}. A restart takes only a few minutes, so it is switched off or has a fault.</p>
 {% elif state == "setup" %}
 <p>It is connected at the place where this site sets up its Raspberry Pis, and nothing there is offered to visitors.</p>
 {% elif state == "elsewhere" %}
@@ -26,5 +27,11 @@
 {% endif %}
 {% if reload_seconds %}<p>This page looks again every {{ reload_seconds }} seconds and opens the board as soon as it is ready.</p>
 {% elif waiting %}<p><a href="/fpgas/{{ hostname }}.html">See whether the board is ready</a></p>{% endif %}
+{% if pi %}
+<p>A reset may bring it back: it cuts the board's power and restores it. If the board is not back ten minutes after that, somebody at the site has to look at it: please use another one.
+<button id="away-reset" type="button" data-port="{{ pi.port }}" data-switch="{{ pi.switch|default_if_none:"" }}" data-page="/fpgas/{{ hostname }}.html" data-state="{{ state }}" data-again="{{ again_seconds }}">Reset</button></p>
+<p id="away-answer" aria-live="polite"></p>
+<script src="{% static 'js/away.js' %}" defer></script>
+{% endif %}
 {% endblock %}
 {% block ways %}<a href="/fleet/{{ serial }}/">Details of its Raspberry Pi</a> &middot; {% endblock %}
