@@ -5,6 +5,7 @@ import base64
 from django.conf import settings
 from django.shortcuts import render
 from pibup.forms import MAX_MB, UploadFileForm
+from ttsite.boards import reported
 
 from management import check_docs
 
@@ -20,6 +21,8 @@ def home(request):
                 "cards": [Card.of(pi) for pi in listed()],
                 "boot_check_docs": check_docs.BOOT_CHECK,
                 "domain_name": settings.DOMAIN_NAME,
+                # only where some Pi has reported a Tiny Tapeout board: a site without one has nothing there
+                "tt_site": f"https://{settings.TTSITE_HOST}/" if reported() else "",
                 })
 
 
