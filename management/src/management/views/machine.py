@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.http import Http404, JsonResponse
+from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -342,7 +342,8 @@ def _entry(serial):
 def machine(request, serial):
     entry = _entry(serial)
     if entry is None:
-        raise Http404(UNKNOWN)
+        return render(request, "management/unknown.html", {"serial": serial, "fleet_url": _url(request, "fleet-list")},
+                      status=404)
     with timezone.override(localtime.zone()):
         return _page(request, _facts(request, entry))
 
