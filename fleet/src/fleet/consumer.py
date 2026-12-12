@@ -4,6 +4,9 @@
 without a broker; the `fleet_consumer` management command feeds paho
 messages into it. Foreign topics (e.g. sensors2mqtt shares the broker) and
 malformed payloads are ignored, never raised.
+
+A topic that begins `port/<port>/` carries the gateway's stamp (fleet.ports).
+It is as foreign as any other while FLEET_MQTT["port_prefix"] is off.
 """
 
 import json
@@ -14,7 +17,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from pistat.consumers import SWITCH_EVENTS_GROUP
 
-from . import recovery, services
+from . import ports, recovery, services
 
 log = logging.getLogger(__name__)
 
@@ -100,13 +103,36 @@ def _gateway(topic, kind, site, payload):
     return f"gw/{kind}"
 
 
+def _stamped(topic, payload, retained):
+    """Route a message that the broker's listener for one port stamped. What is refused is logged with %r: the sender
+    chose everything after the stamp."""
+    _, port, *rest = topic.split("/")
+    if len(rest) == 4 and rest[0] == "fpgas" and rest[2] == "gw":
+        log.warning("%r refused: a record of the gateway does not come from a Pi's port", topic)
+        return "refused"
+    if len(rest) != 5 or rest[0] != "fpgas" or rest[2] != "pi" or rest[4] not in KINDS:
+        return "ignored"
+    _, site, _, serial, kind = rest
+    try:
+        ports.check_topic(port, site, serial)
+        doc = ports.load(payload)
+        ports.check(kind, port, serial, doc)
+    except ValueError as exc:
+        log.warning("%r refused: %r", topic, str(exc))
+        return "refused"
+    return _handle(kind, serial, doc, retained, port)
+
+
 def dispatch(topic, payload, retained=False):
-    """Route one message. Returns the handler that ran, or "ignored".
+    """Route one message. Returns the handler that ran, "ignored", or "refused" for a stamped message that is not what
+    a Pi on that port sends.
 
     `retained`: MQTT's retain flag as delivered, set only on a stored copy the
     broker hands over at subscribe (MQTT 3.1.1 section 3.3.1.3, the protocol the
     consumer's client speaks), never on a message forwarded live; such a copy updates state but is no sign the Pi is
     alive now (services.status, register_document; site #119)."""
+    if topic.startswith("port/") and ports.port_prefix_on():
+        return _stamped(topic, payload, retained)
     parts = topic.split("/")
     if len(parts) == 4 and parts[0] == "fpgas" and parts[2] == "gw" and parts[3] in GATEWAY_KINDS:
         return _gateway(topic, parts[3], parts[1], payload)
@@ -127,16 +153,22 @@ def dispatch(topic, payload, retained=False):
         if doc.get("machine", {}).get("serial") != serial:
             log.warning("registration serial mismatch on %s ignored", topic)
             return "ignored"
-        services.register_document(doc, retained=retained)
+    return _handle(kind, serial, doc, retained)
+
+
+def _handle(kind, serial, doc, retained, port=""):
+    """One message of a Pi to the row it is about: the one of its serial on the port it was stamped with."""
+    if kind == "registration":
+        services.register_document(doc, retained=retained, port=port)
         return "registration"
     if kind == "status":
-        machine = services.status(serial, doc, retained=retained)
+        machine = services.status(serial, doc, retained=retained, port=port)
         if machine is not None and not retained:  # a replayed old status is no news for the board page
             stage = "online" if machine.online \
                 else f"offline ({doc.get('reason', 'unknown')})"
             _bridge(machine.hostname, stage)
         return "status"
-    event = services.boot_event(serial, doc)
+    event = services.boot_event(serial, doc, port)
     if event is not None:
         _bridge(event.machine.hostname, event.stage)
         if not retained:  # a replayed old report is no reason to restart the Pi

@@ -1,5 +1,6 @@
 """Long-running MQTT consumer: subscribes fpgas/+/pi/+/+ (the Pis) and
-fpgas/+/gw/+ (the gateway's switch, DHCP and netboot records) and feeds every
+fpgas/+/gw/+ (the gateway's switch, DHCP and netboot records), with
+FLEET_MQTT["port_prefix"] also the forms stamped with a port, and feeds every
 message through fleet.consumer.dispatch. Run under systemd (Restart=always);
 paho's loop_forever handles broker reconnects itself."""
 
@@ -9,11 +10,14 @@ import paho.mqtt.client as mqtt
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from fleet import consumer, recovery
+from fleet import consumer, ports, recovery
 
 log = logging.getLogger(__name__)
 
 TOPICS = ("fpgas/+/pi/+/+", "fpgas/+/gw/+")
+# with the port the gateway's broker stamped (fleet.ports). Only a Pi that forges one sends the second: it is refused,
+# and logged
+STAMPED_TOPICS = tuple(f"port/+/{topic}" for topic in TOPICS)
 
 
 def on_message(client, userdata, msg):
@@ -35,11 +39,12 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         recovery.finish_interrupted()
         cfg = settings.FLEET_MQTT
+        topics = TOPICS + STAMPED_TOPICS if ports.port_prefix_on() else TOPICS
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 
         def on_connect(client, userdata, flags, reason_code, properties):
             log.info("connected to %(host)s:%(port)s", cfg)
-            for topic in TOPICS:
+            for topic in topics:
                 client.subscribe(topic, qos=1)
 
         client.on_connect = on_connect

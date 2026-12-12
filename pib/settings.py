@@ -368,7 +368,9 @@ def _build_logging(level, request_level):
 
 # fleet MQTT consumer broker (anonymous LAN listener, no credentials).
 # Overridable in local_settings.py.
-FLEET_MQTT = {"host": "127.0.0.1", "port": 1883}
+# "port_prefix": whether the broker has a listener for each switch port that puts port/<port>/ before its Pi's topics
+# (fleet/ports.py, docs/verify-events.md). Never True without those listeners: anybody could then send such a topic.
+FLEET_MQTT = {"host": "127.0.0.1", "port": 1883, "port_prefix": False}
 # While this file exists the site power cycles no port by itself (fleet/recovery.py). Looked at each time, so it needs
 # no restart, and no deploy writes or removes it.
 FLEET_NO_POWER_CYCLE_FILE = "/etc/fpgas/no-site-power-cycle"

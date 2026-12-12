@@ -23,6 +23,7 @@ from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from . import ports
 from .models import BootEvent, GatewayRecord, Machine
 from .timeago import FUTURE_SLACK
 
@@ -38,10 +39,13 @@ def fingerprint(doc):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def register_document(doc, retained=False):
+def register_document(doc, retained=False, port=""):
     """Ingest a registration document. Returns (machine, changed) where
     changed means the machine's latest snapshot moved to a different
     fingerprint (a flap back to a previously seen document reuses its row).
+
+    `port`: the port the gateway stamped on the message ("" for none), here and
+    in status() and boot_event(): the row is that port's, never another's.
 
     `retained`: the broker's stored copy, handed to the consumer when it
     subscribes (the Pi publishes its registration retained), not something
@@ -51,7 +55,7 @@ def register_document(doc, retained=False):
     connection = doc.get("connection", {})
     defaults = {"site": connection.get("site", ""), "hostname": connection.get("hostname", "")}
     machine, _ = Machine.objects.update_or_create(
-        serial=doc["machine"]["serial"],
+        serial=doc["machine"]["serial"], verified_port=port,
         defaults=defaults if retained else defaults | {"last_seen": now},
         create_defaults=defaults | {"last_seen": now})
     snapshot, created = machine.snapshots.get_or_create(
@@ -64,6 +68,11 @@ def register_document(doc, retained=False):
         machine.latest_snapshot = snapshot
         machine.save(update_fields=["latest_snapshot"])
     return machine, changed
+
+
+def _named(serial, port):
+    """The machine a message is about, for the log."""
+    return f"{serial!r} of port {port}" if port else serial
 
 
 # why a Pi's boot began (fpgas.online-setup-pi, onpi/restart-reason): a power-on reset (its power came on, or its reset
@@ -86,7 +95,7 @@ def start_reason(serial, sent):
     return None
 
 
-def status(serial, payload, retained=False):
+def status(serial, payload, retained=False, port=""):
     """Apply a status-topic payload (60 s beat, LWT, or shutdown notice).
 
     `retained`: the broker's stored copy, replayed to the consumer when it
@@ -94,9 +103,9 @@ def status(serial, payload, retained=False):
     says nothing about when the Pi last spoke: the state is applied, last_seen
     is left as it was (site #119: every consumer restart used to stamp every
     machine, the long-missing ones too, as seen at the restart)."""
-    machine = Machine.objects.filter(serial=serial).first()
+    machine = Machine.objects.filter(serial=serial, verified_port=port).first()
     if machine is None:
-        log.warning("status for unknown machine %s dropped", serial)
+        log.warning("status for unknown machine %s dropped", _named(serial, port))
         return None
     machine.online = bool(payload.get("online"))
     fields = ["online", "last_boot_id", "last_uptime_s", "last_start"]
@@ -154,10 +163,14 @@ def machine_ids(machines):
     return machines
 
 
-def _of(queryset, machines, field="machine"):
-    """`queryset` cut to the machines of those ids (None: every machine): the one-machine paths (one host's own
-    page and machine.json) run the fleet's rules on that machine's rows alone."""
-    return queryset if machines is None else queryset.filter(**{f"{field}__in": machine_ids(machines)})
+def _of(queryset, machines):
+    """`queryset`, of something that has a `machine`, cut to the machines of those ids (None: every machine the site
+    shows, ports.rows()): the one-machine paths (one host's own page and machine.json) run the fleet's rules on that
+    machine's rows alone."""
+    if machines is not None:
+        return queryset.filter(machine__in=machine_ids(machines))
+    return queryset.filter(machine__in=ports.rows()) if ports.port_prefix_on() \
+        else queryset.filter(machine__verified_port="")
 
 
 def fpga_states():
@@ -174,8 +187,8 @@ def fpga_states():
     is not a dict (or has no result) is "unknown" rather than breaking every
     page that asks."""
     states = {}
-    events = BootEvent.objects.filter(
-        stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")) \
+    events = _of(BootEvent.objects.filter(
+        stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")), None) \
         .exclude(boot_id="").values_list("machine_id", "machine__hostname", "stage", "detail") \
         .order_by("id")
     for machine, hostname, stage, detail in events:
@@ -196,9 +209,13 @@ def newest_machines(names=None):
     registration, so only the newest machine on a hostname speaks for it; a
     machine that registered no hostname is on no port.
 
+    A machine whose messages the gateway stamped with its port speaks before
+    any that has no stamp, however old its word is: the other could be anybody's.
+    It speaks for no other port (ports.check holds its hostname to its own).
+
     `names`: only those short names, from only the machines registered with
     them (every machine on the name is compared, in the same order)."""
-    machines = Machine.objects.all()
+    machines = ports.rows()
     if names is not None:
         names = {n for n in names if n}
         machines = machines.filter(Q(hostname__in=names) | Q(*(Q(hostname__startswith=f"{n}.") for n in names),
@@ -208,9 +225,15 @@ def newest_machines(names=None):
         host = machine.hostname.split(".")[0]
         if names is not None and host not in names:  # the query's "startswith" is not case-sensitive on sqlite
             continue
-        if host and (host not in seen_on or machine.last_seen > seen_on[host].last_seen):
+        if host and (host not in seen_on or _speaks_before(machine, seen_on[host])):
             seen_on[host] = machine
     return seen_on
+
+
+def _speaks_before(machine, other):
+    if bool(machine.verified_port) != bool(other.verified_port):
+        return bool(machine.verified_port)
+    return machine.last_seen > other.last_seen
 
 
 def machine_hosts(names=None):
@@ -224,8 +247,8 @@ def checked_in(machines=None):
     CHECKED_IN_WITHIN: a Pi that died without its last will being heard
     stays `online`, but stops beating. `machines`: of those machine ids only."""
     since = timezone.now() - CHECKED_IN_WITHIN
-    return set(_of(Machine.objects.filter(online=True, last_seen__gte=since), machines, "pk")
-               .values_list("pk", flat=True))
+    live = ports.rows().filter(online=True, last_seen__gte=since)
+    return set((live if machines is None else live.filter(pk__in=machine_ids(machines))).values_list("pk", flat=True))
 
 
 def is_offered(state, has_checked_in):
@@ -305,8 +328,8 @@ def found_boards():
     The broker is open on the site LAN, so a detail that does not name a
     board as a string is left out rather than breaking every page that asks."""
     boards = {}
-    events = BootEvent.objects.filter(
-        stage="fpga-board-found", boot_id=F("machine__last_boot_id")) \
+    events = _of(BootEvent.objects.filter(
+        stage="fpga-board-found", boot_id=F("machine__last_boot_id")), None) \
         .exclude(boot_id="").values_list("machine_id", "detail").order_by("id")
     for machine, detail in events:
         if not isinstance(detail, dict) or not isinstance(detail.get("board"), str) \
@@ -357,12 +380,13 @@ def _reported_boards(detail):
 class Check:
     """One machine's FPGA boot check in the boot it is running: `state` and `boards` as fpga_reports() gives them,
     `detail` the whole of its `fpga-verified` event ({} while it runs) and `at` that event's time, the Pi's clock.
-    `serial` is the machine's, for the address of its own page."""
+    `serial` is the machine's, for the address of its own page, which is `serial`/`query`."""
     serial: str
     state: str
     boards: list
     detail: dict
     at: datetime.datetime
+    query: str = ""  # ports.query()
 
 
 def fpga_reports(machines=None):
@@ -398,15 +422,16 @@ def fpga_checks(machines=None):
     events = _of(BootEvent.objects.filter(
         stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")), machines) \
         .exclude(boot_id="") \
-        .values_list("machine_id", "machine__serial", "machine__hostname", "stage", "detail", "ts").order_by("id")
-    for machine, serial, hostname, stage, detail, ts in events:
+        .values_list("machine_id", "machine__serial", "machine__hostname", "machine__verified_port", "stage", "detail",
+                     "ts").order_by("id")
+    for machine, serial, hostname, port, stage, detail, ts in events:
         if stage == "fpga-verifying":
             state, boards, detail = "verifying", [], {}
         elif isinstance(detail, dict) and detail.get("result"):
             state, boards = str(detail["result"]), _reported_boards(detail)
         else:
             state, boards, detail = "unknown", [], {}
-        checks[machine] = Check(serial, setup_port_state(state, hostname), boards, detail, ts)
+        checks[machine] = Check(serial, setup_port_state(state, hostname), boards, detail, ts, ports.query(port))
     return checks
 
 
@@ -428,11 +453,11 @@ def offered_checks(names=None):
             if machine in checks and is_offered(checks[machine].state, machine in live)}
 
 
-def boot_event(serial, payload):
+def boot_event(serial, payload, port=""):
     """Record one boot-stage event ({"stage","boot_id","ts","detail"})."""
-    machine = Machine.objects.filter(serial=serial).first()
+    machine = Machine.objects.filter(serial=serial, verified_port=port).first()
     if machine is None:
-        log.warning("boot event for unknown machine %s dropped", serial)
+        log.warning("boot event for unknown machine %s dropped", _named(serial, port))
         return None
     ts = parse_datetime(payload.get("ts") or "") or timezone.now()
     return BootEvent.objects.create(
@@ -444,7 +469,8 @@ def reporting_machines(machines=None):
     """What each registered machine's FPGA boot check reported, for the pages
     that follow the device the check found: a list of
     {"machine", "serial", "hostname", "checked_in", "last_seen", "state", "offered",
-    "boards", "last_boards", "last_report", "last_report_at"}, "machine" its id.
+    "boards", "last_boards", "last_report", "last_report_at", "query"}, "machine" its id and
+    "query" what the address of its own page needs (ports.query).
 
     `offered` is is_offered's word for the machine: the same rule the /fpgas/
     pages offer a Pi by.
@@ -486,8 +512,8 @@ def reporting_machines(machines=None):
             for machine, event_id, detail, ts in BootEvent.objects.filter(id__in=list(named))
             .values_list("machine_id", "id", "detail", "ts")}
     found = []
-    rows = Machine.objects.filter(pk__in=newest).values_list("pk", "serial", "hostname", "last_seen")
-    for machine, serial, hostname, last_seen in rows:
+    rows = Machine.objects.filter(pk__in=newest).values_list("pk", "serial", "hostname", "last_seen", "verified_port")
+    for machine, serial, hostname, last_seen, port in rows:
         state, boards = reports.get(machine, ("", []))
         state = setup_port_state(state, hostname)
         last_report, last_boards, last_report_at = last.get(machine, (0, [], None))
@@ -495,7 +521,7 @@ def reporting_machines(machines=None):
                       "checked_in": machine in live, "last_seen": last_seen, "state": state,
                       "offered": is_offered(state, machine in live), "boards": boards,
                       "last_boards": last_boards, "last_report": last_report,
-                      "last_report_at": last_report_at})
+                      "last_report_at": last_report_at, "query": ports.query(port)})
     return found
 
 
@@ -513,7 +539,7 @@ def naming(texts):
     texts = [t for t in texts if t]
     if not texts:
         return set()
-    newest = Machine.objects.annotate(last=Subquery(
+    newest = ports.rows().annotate(last=Subquery(
         _naming_reports().filter(machine=OuterRef("pk")).order_by("-id").values("pk")[:1])) \
         .exclude(last=None).values("last")
     events = BootEvent.objects.filter(id__in=newest).annotate(text=Cast("detail", TextField())) \
@@ -620,15 +646,14 @@ def _mac_key(mac):
     return mac.strip().lower().replace("-", ":")
 
 
-def _machine_macs():
-    """{mac: Machine} from each machine's latest registration document (`machine.macs`: {interface: mac})."""
-    found = {}
-    for machine in Machine.objects.exclude(latest_snapshot=None).select_related("latest_snapshot"):
+def _machines_with(mac):
+    """The machines whose latest registration document (`machine.macs`: {interface: mac}) has this MAC, in the table's
+    order."""
+    found = []
+    for machine in ports.rows().exclude(latest_snapshot=None).select_related("latest_snapshot"):
         macs = (machine.latest_snapshot.document.get("machine") or {}).get("macs")
-        if isinstance(macs, dict):
-            for mac in macs.values():
-                if isinstance(mac, str):
-                    found[_mac_key(mac)] = machine
+        if isinstance(macs, dict) and _mac_key(mac) in {_mac_key(m) for m in macs.values() if isinstance(m, str)}:
+            found.append(machine)
     return found
 
 
@@ -636,10 +661,24 @@ def match_machine(mac, hostname):
     """The Machine a gateway record is about: the one whose registration has this MAC. A record with no MAC (the
     released records of a v6 lease) falls back to the newest machine registered on its hostname (newest_machines); a
     record WITH a MAC that no machine has is somebody else's (a visitor's laptop on the port) and matches none, so
-    its ack is never credited to the Pi registered on that port."""
-    if mac:
-        return _machine_macs().get(_mac_key(mac))
-    return newest_machines().get(hostname) if hostname else None
+    its ack is never credited to the Pi registered on that port.
+
+    A MAC is in a registration, so it is what a Pi says, and two rows can have one: a Pi that claims another's, or one
+    machine on the port it left and the port it is on. The record names its port by the gateway's own word. So with
+    ports.port_prefix_on() it belongs to the row stamped with that very port; only when none there has the MAC, to a
+    row with no stamp, and not to one whose host name is another port's: a Pi that takes over a MAC would put that
+    machine on its own port."""
+    if not mac:
+        return newest_machines().get(hostname) if hostname else None
+    found = _machines_with(mac)
+    if ports.port_prefix_on():
+        here = [m for m in found if m.verified_port and m.verified_port == hostname]
+        if here:
+            return max(here, key=lambda m: m.last_seen)
+        found = [m for m in found if not m.verified_port
+                 and (not hostname or not ports.PORT.fullmatch(m.hostname.split(".")[0])
+                      or m.hostname.split(".")[0] == hostname)]
+    return found[-1] if found else None
 
 
 # A lease `old` comes on every renewal (~11,500 rows a day on a 20-board site), so the table is pruned as records
