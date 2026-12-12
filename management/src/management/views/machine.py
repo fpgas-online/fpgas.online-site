@@ -23,7 +23,7 @@ from fleet.timeago import ago_time, exact
 
 from fleet import hwid, jsonview, labelart
 
-from .. import check_docs, check_groups, e2e, fpga, localtime, netconsole, network, states
+from .. import check_docs, check_groups, e2e, fpga, localtime, netconsole, network, rootbuild, states
 from . import switches
 from .fpgas import (
     CHECK_WORDS,
@@ -39,6 +39,7 @@ from .fpgas import (
     _visitor_pages,
     boot_mark,
     plan,
+    root_cell,
 )
 from .index import _url
 
@@ -424,13 +425,14 @@ def _page(request, facts):
                                                  facts.groups)
     history_groups = facts.history_groups
     boot = boot_mark(host, timezone.localtime(host.checked).strftime("%-d %b %H:%M") if host.checked else "")[0]
+    root, root_note = root_cell(entry)
     return render(request, "management/machine.html", {
         # its switch port's row, as the switch port dashboard draws it, with the PoE and link buttons (round 6 item 6)
         "switch_port": facts.switch_port, "switch_head_titles": switches.head_titles(),
         "refresh_seconds": switches.REFRESH_SECONDS, "power_url": switches.POWER_URL, "link_url": switches.LINK_URL,
         "switches_json_url": _url(request, "management-switches-json"),
         "switches_url": _url(request, "management-switches"),
-        "machine": entry, "host": host, "net": net, "net_error": facts.net_error,
+        "machine": entry, "host": host, "registered_words": fpga.registered_words(host), "net": net, "net_error": facts.net_error,
         "net_changed": _when(net.event.ts) if net and net.event else "",
         "net_addresses": [(a, _lifetime(a.get("valid_lifetime_s")), _lifetime(a.get("preferred_lifetime_s")))
                           for a in net.addresses] if net else [],
@@ -467,6 +469,7 @@ def _page(request, facts):
                            int(snap.first_seen.timestamp()),
                            _when(snap.last_confirmed), int(snap.last_confirmed.timestamp()),
                            jsonview.render(snap.document)) for snap in facts.snapshots],
+        "root": root, "root_note": root_note,
         "registration_title": REGISTRATION_TITLE, "boot_title": BOOT_TITLE,
         "events": facts.events, "event_kind_titles": EVENT_KIND_TITLES,
         "zone": localtime.zone_name(),
@@ -589,6 +592,7 @@ def _document(request, facts, console_limit=None):
             "boot_id": _null(entry.last_boot_id), "setup_port": host.setup_port, "cameras": _cameras(entry),
             "site_power_cycle": {"at": network.utc(facts.site_cycle.at), "result": facts.site_cycle.result,
                                  "reason": facts.site_cycle.reason} if facts.site_cycle else None,
+            "root": rootbuild.entry(entry),
         },
         "boards": [{
             "type": b.type, "variant": _null(b.report["variant"]), "id": _null(b.report["id"]), "label": _null(b.label),
@@ -662,7 +666,8 @@ def machine_json(request, serial):
                  "uptime_s" | null (null once it stops checking in), "boot_id" | null, "setup_port": bool,
                  "cameras": [as the registration lists them] | null,
                  "site_power_cycle": null | {"at", "result": "started" | "done" | "failed" | "abandoned" | "not-sent",
-                 "reason"}: the newest power cycle of its port that the site did by itself (fleet.SitePowerCycle)},
+                 "reason"}: the newest power cycle of its port that the site did by itself (fleet.SitePowerCycle),
+                 "root": as registry.json's},
      "boards": [{"type", "variant" | null, "id" | null, "label" | null, "result" | null, "reason" | null,
                  "tests": {check: {"result", "reason", "reported_name"}}, "docs" | null}],         this boot's boards
      "boot_checks": [{"boot_id", "this_boot": bool, "at", "running": bool, "result" | null, "reason" | null,
