@@ -7,7 +7,7 @@ next to the Ansible-written local_settings.py -- so those files have to ship.
 This builds the wheel for real rather than asserting on the pyproject config:
 a config assertion cannot tell a working discovery setup from a broken one
 (PEP-420 namespace discovery, for instance, happily claims data directories
-such as pibdemos/nginx and then fails the build). The build takes a few
+such as pibup/nginx and then fails the build). The build takes a few
 seconds and needs nothing beyond the build backend uv already resolves.
 """
 
@@ -20,7 +20,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PIB_MODULES = {"pib/__init__.py", "pib/settings.py", "pib/urls.py", "pib/asgi.py", "pib/asgi.base.py"}
-APP_PACKAGES = {"pibfpgas", "pistat", "pibdemos", "pibup", "ttsite", "fleet"}
+APP_PACKAGES = {"pibfpgas", "pistat", "pibup", "ttsite", "fleet"}
 
 
 IGNORED = shutil.ignore_patterns(".git", ".venv", ".worktrees", "build", "dist", "__pycache__", "*.egg-info",

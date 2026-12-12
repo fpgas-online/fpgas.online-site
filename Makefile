@@ -1,4 +1,4 @@
-.PHONY: help setup venv install migrate loaddata run lint clean
+.PHONY: help setup venv install migrate run lint clean
 
 VENV := .venv
 PYTHON := $(VENV)/bin/python
@@ -8,7 +8,7 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  %-15s %s\n", $$1, $$2}'
 
-setup: venv install migrate loaddata ## Full dev setup (venv + install + migrate + loaddata)
+setup: venv install migrate ## Full dev setup (venv + install + migrate)
 
 venv: ## Create virtualenv if missing
 	@test -d $(VENV) || (uv venv && echo "Created $(VENV)")
@@ -18,9 +18,6 @@ install: venv ## Install package and dependencies in dev mode
 
 migrate: ## Run database migrations
 	$(MANAGE) migrate
-
-loaddata: ## Load fixture data (FPGA board definitions)
-	$(MANAGE) loaddata fpgas.online.json
 
 run: ## Run the development server
 	$(MANAGE) runserver

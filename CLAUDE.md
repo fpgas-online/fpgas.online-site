@@ -17,9 +17,10 @@ status, demo execution, file uploads, and PoE switch management through a browse
 
 ### Django Apps
 
-- `pibfpgas` -- FPGA board listing, demo management, database models
+- `pibfpgas` -- The list of boards and each board's page
 - `pistat` -- Real-time Pi status via WebSocket (Django Channels/Daphne)
-- `pibdemos` -- Demo execution on FPGA boards via SSH to Pis
+- `fleet` -- The Pis and boards that registered, from the site's MQTT broker
+- `management` -- Public pages on the state of the installation
 - `pibup` -- Bitstream and file upload to Pi boards
 - `ttsite` -- TinyTapeout board catalogue and page rendering
 

@@ -2,6 +2,8 @@
 
 import base64
 import logging
+import threading
+import time
 from urllib.parse import urlencode
 
 import paramiko
@@ -19,6 +21,19 @@ log = logging.getLogger(__name__)
 # rebooting or unplugged never will, and paramiko's default is to wait on the
 # socket's own timeout -- minutes, with a gunicorn worker held the whole time.
 CONNECT_TIMEOUT = 10
+
+# A board can also let us in and then stop answering: its root file system gone
+# stale, or its power cut with no reset reaching us. paramiko waits for that
+# answer without end, and a site has three web workers. A board that takes a
+# chunk at all takes it in milliseconds.
+STALL_TIMEOUT = 10
+
+# The most one upload may take from connecting on, however steadily it
+# trickles: the transfer gets what connecting left of it. nginx gives
+# up on our answer after 60 s (proxy_read_timeout's default) and shows its own
+# error page, so this has to be less for the visitor to read ours. The largest
+# upload the site takes (64 MB) needs 1.5 MB/s, on the site's own network.
+UPLOAD_TIMEOUT = 45
 
 # Pressing Reset on the board page cuts PoE and restores it, so the board
 # reboots; it is gone for about two minutes. That is the usual reason an
@@ -57,6 +72,31 @@ class SiteMisconfigured(UploadError):
     """This deployment has no usable board password, so no upload can work."""
 
     status = 503
+
+
+class StallGuard:
+    """Closes an ssh client when nothing has moved for `seconds`, or `most` seconds after the guard was made, which makes
+    whatever paramiko is waiting for fail. Some of its waits (for the sftp subsystem to start) take no timeout of
+    their own."""
+
+    def __init__(self, client, seconds, most):
+        self.client, self.seconds, self.closed = client, seconds, False
+        self._ends = time.monotonic() + most
+        self._timer = None
+
+    def moved(self):
+        self.stop()
+        self._timer = threading.Timer(max(0, min(self.seconds, self._ends - time.monotonic())), self._close)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def stop(self):
+        if self._timer is not None:
+            self._timer.cancel()
+
+    def _close(self):
+        self.closed = True
+        self.client.close()
 
 
 def board_from_request(request):
@@ -149,13 +189,21 @@ def handle_uploaded_file(f, pi):
     opened = False
     written = 0
 
+    guard = StallGuard(client, STALL_TIMEOUT, UPLOAD_TIMEOUT)
+
     # one finally for connect and transfer: a connect that fails partway
     # (rejected login, bad host key) leaves paramiko's transport thread and
     # socket alive until the client is closed.
     try:
         try:
-            client.connect(ip, username='pi', password=password, timeout=CONNECT_TIMEOUT)
+            # each of the three is one wait: the TCP connection, the server's
+            # first line, the answer to the login
+            client.connect(ip, username='pi', password=password, timeout=CONNECT_TIMEOUT,
+                           banner_timeout=CONNECT_TIMEOUT, auth_timeout=CONNECT_TIMEOUT)
         except paramiko.AuthenticationException as e:
+            if "timeout" in str(e).lower():  # paramiko's word for a login nobody answered; not a refusal
+                log.exception("%s (%s): no answer to the ssh login", host, ip)
+                raise BoardUnreachable(f"{host} stopped answering, so nothing was uploaded. {RETRY_HINT}") from e
             # the board is up and its sshd turned the shared login down.
             # Waiting out a reboot will not change that, so no Reset hint.
             log.exception("%s (%s): ssh login refused", host, ip)
@@ -170,22 +218,30 @@ def handle_uploaded_file(f, pi):
             raise BoardUnreachable(f"{host} did not answer, so nothing was uploaded. {RETRY_HINT}") from e
 
         try:
+            guard.moved()
             sftp = client.open_sftp()
             with sftp.open(f"Uploads/{file_name}", "wb+") as destination:
                 opened = True
                 for chunk in f.chunks():
                     destination.write(chunk)
                     written += len(chunk)
-        except (paramiko.SSHException, OSError, EOFError) as e:
-            # EOFError: what paramiko's SFTP raises when the connection drops
-            log.exception("%s (%s): upload of %s failed after %d of %d bytes", host, ip, file_name, written, total)
+                    guard.moved()
+        except Exception as e:
+            # EOFError: what paramiko's SFTP raises when the connection drops.
+            # A client the guard closed can fail in any way paramiko fails
+            # when its connection is gone (AttributeError is one).
+            if not (guard.closed or isinstance(e, (paramiko.SSHException, OSError, EOFError))):
+                raise
+            log.exception("%s (%s): upload of %s failed after %d of %d bytes%s", host, ip, file_name, written, total,
+                          f": no answer for {STALL_TIMEOUT} s, or over {UPLOAD_TIMEOUT} s in all" if guard.closed else "")
             if opened:
-                detail = (f"the transfer stopped after {written} of {total} bytes, so the copy in "
+                detail = (f"the transfer stopped after about {written} of {total} bytes, so the copy in "
                           f"Uploads/{file_name} on the board is incomplete and must not be loaded.")
             else:
                 detail = f"Uploads/{file_name} could not be opened, so nothing was written to the board."
             raise TransferFailed(f"{host} answered, but {detail} {RETRY_HINT}") from e
     finally:
+        guard.stop()
         client.close()
 
     log.info("%s (%s): uploaded %s (%d bytes) to Uploads", host, ip, file_name, written)

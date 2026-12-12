@@ -41,14 +41,3 @@ button_click('check_wire',
     wssh_run(e,'python3 t1.py')
     wssh_run(e,'echo $?')
 });
-
-button_click('usb_off',
-  function(e) {
-    wssh_run(e,'/sbin/uhubctl -S --ports 2 --action off')
-});
-
-button_click('usb_on',
-  function(e) {
-    wssh_run(e,'/sbin/uhubctl -S --ports 2 --action on')
-});
-

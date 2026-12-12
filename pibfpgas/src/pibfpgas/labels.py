@@ -4,8 +4,10 @@ pages and the dashboards cannot call one board two names."""
 
 from dataclasses import dataclass
 
+from django.conf import settings
 from fleet.timeago import said_ago_time
 from management.fpga import report_boards
+from ttsite.boards import SERIAL
 
 from management import check_docs
 
@@ -18,16 +20,20 @@ class BoardLabel:
     type: str  # "Acorn CLE-215+"; "" when the name says it
     id: str  # the value printed under the name on its label; "" when the name has it or there is none
     tests: tuple  # the names of the tests it passed in its boot check, in the check's order
+    tt_url: str = ""  # a Tiny Tapeout board's own page on the Tiny Tapeout site
 
 
 def label(board):
     """The BoardLabel of one board of management.fpga.report_boards()."""
     tests = tuple(name for name, result in board["tests"] if result == "pass")
+    # ttsite.boards.page: a board's serial always leads to its page there (a Pi sent it: only one that is plainly one)
+    serial = board["usb_serial"]
+    tt_url = f"https://{settings.TTSITE_HOST}/board/tt-{serial}/" if SERIAL.fullmatch(serial) else ""
     if board["name"] != board["title"]:  # rpi-hwid has a name for it
-        return BoardLabel(board["name"], board["type"], board["label_id"], tests)
+        return BoardLabel(board["name"], board["type"], board["label_id"], tests, tt_url)
     if board["label_id"]:  # its type and the id its check read: "TT FPGA 4df39a7a6856f86f"
-        return BoardLabel(board["label"], "" if board["type"] == board["title"] else board["type"], "", tests)
-    return BoardLabel(board["type"], "", "", tests)
+        return BoardLabel(board["label"], "" if board["type"] == board["title"] else board["type"], "", tests, tt_url)
+    return BoardLabel(board["type"], "", "", tests, tt_url)
 
 
 def labels(pi):
