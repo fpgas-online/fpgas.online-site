@@ -95,3 +95,10 @@ def test_a_tiny_tapeout_boards_page_leads_to_the_same_board_on_the_tiny_tapeout_
     assert f'href="https://{settings.TTSITE_HOST}/board/tt-{serial}/"' in html
     assert Client(HTTP_HOST=settings.TTSITE_HOST).get(f"/board/tt-{serial}/").status_code == 200
     assert "/board/tt-" not in c.get(f"/fpgas/{ACORN}.html").content.decode()
+
+
+@pytest.mark.django_db
+def test_a_reported_serial_that_is_not_plainly_one_makes_no_link(c):
+    verified_pi("pi-sw2-p9", ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": "../../x?y"}))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert "<h1 " in html and "/board/tt-" not in html

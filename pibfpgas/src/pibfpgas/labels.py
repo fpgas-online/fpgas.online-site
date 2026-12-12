@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from django.conf import settings
 from fleet.timeago import said_ago_time
 from management.fpga import report_boards
+from ttsite.boards import SERIAL
 
 
 @dataclass(frozen=True)
@@ -21,8 +22,8 @@ class BoardLabel:
 def label(board):
     """The BoardLabel of one board of management.fpga.report_boards()."""
     tests = tuple(name for name, _ in board["tests"])
-    # ttsite.boards.page: a board's serial always leads to its page there
-    tt_url = f"https://{settings.TTSITE_HOST}/board/tt-{board['usb_serial']}/" if board["usb_serial"] else ""
+    # ttsite.boards.page: a board's serial always leads to its page there (a Pi sent it: only one that is plainly one)
+    tt_url = f"https://{settings.TTSITE_HOST}/board/tt-{board['usb_serial']}/" if SERIAL.fullmatch(board["usb_serial"]) else ""
     if board["name"] != board["title"]:  # rpi-hwid has a name for it
         return BoardLabel(board["name"], board["type"], board["label_id"], tests, tt_url)
     if board["label_id"]:  # its type and the id its check read: "TT FPGA 4df39a7a6856f86f"
