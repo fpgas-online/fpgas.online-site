@@ -12,20 +12,28 @@ function mount() {
   const appendLog = (t) => {
     if (!log) return;
     // UTC, as the camera's clock beside it
-    log.value += new Date().toISOString().slice(11, 19) + ' UTC: ' + t + '\n';
+    const line = new Date().toISOString().slice(11, 19) + ' UTC: ' + t;
+    log.value += line + '\n';
     log.scrollTop = log.scrollHeight;
   };
+  // beside the three buttons at the top: the answer to this visitor's last press of one, until the next. The log has
+  // everybody's lines. ttsite.css keeps a fixed height for it, so that nothing below moves.
+  const answer = (text) => { document.getElementById('tt-last').textContent = text; };
   // Django's CSRF cookie: every POST from this page (the gallery, the upload, the library, the Commander) sends it
   const csrf = () => (document.cookie.match(/(?:^|; )csrftoken=([^;]+)/) || [])[1] || '';
 
   // status pill from /board/<slug>/status.json (5 s server cache; poll every 10 s)
   const pill = document.getElementById('tt-status');
+  let idleState = '';  // what the Pi's daemon says of its idle display: "loaded" while that pattern runs
+  let sayRunning = () => {};  // the designs' "Running now" line, once there are designs
   async function refreshStatus() {
     try {
       const r = await fetch(d.statusUrl, { cache: 'no-store' });
       const s = await r.json();
       // another viewer's question to the Pi is still open: keep what the pill says, and ask again soon
       if (s.error === 'pending') { setTimeout(refreshStatus, 2000); return; }
+      idleState = (s.reachable && s.idle_display && s.idle_display.state) || '';
+      sayRunning();
       let cls = 'tt-pill--offline';
       let text = 'Pi offline';
       if (s.reachable && s.board && s.board.present) {
@@ -113,6 +121,7 @@ function mount() {
     power.onclick = async () => {
       if (!confirm('Power-cycle this board? Anyone else using it will be interrupted.')) return;
       appendLog('power-cycle requested');
+      answer('Cutting the power…');
       try {
         // snmp_switch builds "<oid>.<port>", so the port must go over as a string;
         // the switch goes with it: the site has more than one
@@ -122,7 +131,10 @@ function mount() {
           body: JSON.stringify({ port: d.port, switch: Number(d.switch) }),
         });
         if (r.ok) {
-          appendLog('power-cycle: done');
+          // the page does not reload itself, and what it offers was decided when it was loaded
+          const done = 'The power was cut and restored. The board is checked again and should be back in about two minutes: reload this page then.';
+          appendLog('power-cycle: done. ' + done);
+          answer(done);
         } else {
           // a refusal (not a board this site offers, power-cycled a moment
           // ago, switch not answering) says why as JSON {"error": ...}
@@ -133,9 +145,11 @@ function mount() {
             // not JSON (an nginx error page): the status is all there is
           }
           appendLog(`power-cycle refused (HTTP ${r.status})` + (why ? ': ' + why : ''));
+          answer('The power-cycle did not work: ' + (why || 'HTTP ' + r.status));
         }
       } catch (e) {
         appendLog('power-cycle: failed: ' + e);
+        answer('The site did not answer: the power may or may not have been cut.');
       }
     };
   }
@@ -145,11 +159,20 @@ function mount() {
     ping.onclick = async () => {
       ping.disabled = true;  // each takes a few seconds of one of the site's few workers
       appendLog('ping requested');
+      answer("Asking the board's Raspberry Pi…");
       try {
         const r = await fetch('/pistat/ping/' + ping.dataset.host, { method: 'POST' });
-        if (!r.ok) appendLog(`ping refused (HTTP ${r.status})`);
+        if (!r.ok) {
+          appendLog(`ping refused (HTTP ${r.status})`);
+          answer(r.status === 404 ? 'Not asked: the site does not offer this board just now.' : `The site did not ask: HTTP ${r.status}.`);
+          return;
+        }
+        // `ping`'s own lines: one "64 bytes from ..." for each answer
+        const answered = (await r.json()).stdouts.some((line) => line.includes(' bytes from '));
+        answer(answered ? "The board's Raspberry Pi answered." : "The board's Raspberry Pi did not answer.");
       } catch (e) {
         appendLog('ping: failed: ' + e);
+        answer('The ping failed: the site gave no answer that can be read.');
       } finally {
         ping.disabled = false;
       }
@@ -160,6 +183,7 @@ function mount() {
     vreset.onclick = () => {
       const v = document.getElementById('tt-video');
       if (v && v.player) v.player.load();
+      answer(v && v.player ? 'The video player was reset.' : 'The video player has not started: reload this page.');
     };
   }
 
@@ -189,7 +213,11 @@ function mount() {
   if (gallery) {
     const MAX_BITSTREAM_BYTES = 262144; // keep in sync with daemon.MAX_BITSTREAM_BYTES server-side
     const api = gallery.dataset.apiBase;
-    const list = document.getElementById('tt-gallery-list');
+    const list = document.getElementById('tt-gallery-list');  // the ready-made designs
+    const uploads = document.getElementById('tt-upload-list');  // what visitors uploaded
+    const running = document.getElementById('tt-running');
+    const IDLE_NAME = 'idle_display';  // the daemon's name for the pattern it loads itself; library.py has it too
+    const clearLists = () => { list.innerHTML = ''; uploads.innerHTML = ''; running.hidden = true; };
     const msg = document.getElementById('tt-gallery-msg');
     const showMsg = (text, isError) => { msg.hidden = !text; msg.textContent = text || ''; msg.className = 'tt-msg' + (isError ? ' tt-msg--error' : ''); };
     const fmtErr = (b) => (b && b.error ? b.error + (b.detail ? ' — ' + b.detail : '') : 'unexpected error');
@@ -204,6 +232,7 @@ function mount() {
       held.forEach((btn) => { btn.disabled = true; });
       return () => held.forEach((btn) => { btn.disabled = false; });
     };
+    const holdRuns = () => holdButtons([list, uploads].flatMap((ul) => [...ul.querySelectorAll('button')]));
     // the VGA library panel, when the page has one (TTSITE_LIBRARY_BASE_URL set) and library.js loaded
     const librarySection = document.getElementById('tt-library');
     const libraryBody = document.getElementById('tt-library-body');
@@ -225,7 +254,7 @@ function mount() {
         setHidden: (hidden) => { librarySection.hidden = hidden; },
         // a library load disables every Run button too; as in enable(), a re-rendered gallery has fresh buttons
         setBusy: (on) => {
-          if (on) { release = holdButtons(document.querySelectorAll('#tt-gallery-list button, #tt-upload button')); }
+          if (on) { release = holdButtons(document.querySelectorAll('#tt-gallery-list button, #tt-upload-list button, #tt-upload button')); }
           else if (release) { release(); release = null; }
         },
         // the gallery titles an enabled library entry from the index
@@ -242,20 +271,40 @@ function mount() {
       try {
         const r = await fetch(api + '/designs', { cache: 'no-store' });
         const b = await readJson(r);
-        if (!r.ok) { list.innerHTML = ''; showMsg(errMsg(b, r), true); return; }
+        if (!r.ok) { clearLists(); showMsg(errMsg(b, r), true); return; }
         render(b);
-      } catch (e) { list.innerHTML = ''; showMsg('Could not reach the Pi: ' + e, true); }
+      } catch (e) { clearLists(); showMsg('Could not reach the Pi: ' + e, true); }
     }
     function render(b) {
       lastDesigns = b;
       if (panel) panel.setDesigns(b);
-      list.innerHTML = '';
+      clearLists();
       // a library entry cached on the Pi shows here only while it is enabled; the panel lists the rest
       const items = (b.designs || []).filter((design) => design.source !== 'library' || b.enabled === design.name);
-      if (!items.length) { list.innerHTML = '<li class="tt-design">No designs on this board yet.</li>'; return; }
+      const isUpload = (design) => design.source === 'upload';
+      draw(list, items.filter((design) => !isUpload(design)), b.enabled, 'No ready-made designs on this board.');
+      draw(uploads, items.filter(isUpload), b.enabled, 'No uploads on this board now.');
+      // what runs and is in neither list has no "Running" button to show it
+      sayRunning = () => {
+        // after a restart the boot check's pattern runs and the Pi knows no design by name; its status does say so
+        const idle = b.enabled === IDLE_NAME || (!b.enabled && idleState === 'loaded');
+        const text = idle
+          ? "Running now: the idle display, a moving pattern that the board's Raspberry Pi loads while nobody uses the board. Run a design to replace it."
+          : b.enabled ? 'Running now: ' + b.enabled + ', which is not in the lists below.' : 'Press Run on a design to start it.';
+        if (running.textContent !== text) running.textContent = text;
+      };
+      sayRunning();
+      running.hidden = items.some((design) => design.name === b.enabled);
+    }
+    function draw(into, items, enabled, none) {
+      if (!items.length) {
+        const li = document.createElement('li'); li.className = 'tt-design'; li.textContent = none;
+        into.appendChild(li);
+        return;
+      }
       items.forEach((design) => {
         const li = document.createElement('li');
-        const isRunning = b.enabled === design.name;
+        const isRunning = enabled === design.name;
         li.className = 'tt-design' + (isRunning ? ' tt-design--enabled' : '');
         // /designs carries no metadata for a library entry: its title comes from the site's index
         const title = design.source === 'library' && panel ? panel.title(design.name) : null;
@@ -264,6 +313,7 @@ function mount() {
         const badge = document.createElement('span'); badge.className = 'tt-badge tt-badge--' + source; badge.textContent = design.source;
         h.appendChild(badge);
         const p = document.createElement('p'); p.textContent = (design.author ? 'by ' + design.author + ' — ' : '') + (design.description || '');
+        p.hidden = !p.textContent;  // an upload comes with a name only
         const run = document.createElement('button'); run.className = 'tt-btn'; run.type = 'button';
         run.textContent = isRunning ? 'Running' : 'Run';
         run.disabled = isRunning;
@@ -275,27 +325,44 @@ function mount() {
           const a = document.createElement('a'); a.href = safe; a.target = '_blank'; a.rel = 'noopener'; a.textContent = label + ' ↗'; a.className = 'tt-design-link';
           li.appendChild(a);
         });
-        list.appendChild(li);
+        into.appendChild(li);
       });
     }
-    async function enable(name, clockHz) {
+    // Run a design. Resolves to "" when it runs, else to why it does not, which the page then shows.
+    async function enable(name, clockHz, failed = (why) => why) {
+      const refused = async (why) => {
+        await loadDesigns();  // the lists are as they are now, also after a refusal; first, as it has a message of its own
+        showMsg(failed(why), true);
+        return why;
+      };
       showMsg('Loading ' + name + '…', false);
-      const releaseButtons = holdButtons(list.querySelectorAll('button'));
+      const releaseButtons = holdRuns();
       if (panel) panel.busy(true);
       try {
-        const r = await fetch(api + '/designs/' + encodeURIComponent(name) + '/enable', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
-          body: JSON.stringify(clockHz ? { clock_hz: clockHz } : {}),
-        });
+        let r;
+        try {
+          r = await fetch(api + '/designs/' + encodeURIComponent(name) + '/enable', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+            body: JSON.stringify(clockHz ? { clock_hz: clockHz } : {}),
+          });
+        } catch (e) {
+          return await refused('Could not reach the Pi: ' + e);
+        }
         const b = await readJson(r);
-        if (!r.ok) { showMsg(errMsg(b, r), true); return; }
-        showMsg(name + ' is running', false);
+        // no answer in time, or none that can be read: the Pi may have done it
+        const unsure = r.status === 502 || r.status === 504 ? '. It may be loaded all the same: the list shows what runs.' : '';
+        if (!r.ok) return await refused(errMsg(b, r) + unsure);
+        showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false);
         appendLog('design ' + name + ' loaded');
         await loadDesigns();
-        await (window.ttCommander && window.ttCommander.refreshDesigns ? window.ttCommander.refreshDesigns() : Promise.resolve());
-      } catch (e) {
-        showMsg('Could not reach the Pi: ' + e, true);
+        // its own list of the designs: the design runs whether or not that can be read again
+        try {
+          if (window.ttCommander && window.ttCommander.refreshDesigns) await window.ttCommander.refreshDesigns();
+        } catch (e) {
+          appendLog("the Commander's list of designs was not read again: " + e);
+        }
+        return '';
       } finally {
         // if loadDesigns() re-rendered, these are stale/detached nodes and this is a no-op;
         // the fresh render already disabled the (new) currently-running design's button
@@ -314,10 +381,15 @@ function mount() {
       }
       const fd = new FormData(form);
       fd.delete('csrfmiddlewaretoken');
+      // the clock goes with the load, not with the file: the Pi keeps none for an upload, and a load without one is
+      // clocked at 100 Hz by the board's SDK (its BitStream's default; a name with a section in the SDK's config.ini
+      // gets that). The field's own limits (daemon.CLOCK_HZ_MAX) are checked by the browser before this runs.
+      fd.delete('clock_hz');
+      const clockHz = form.elements.clock_hz.value ? Number(form.elements.clock_hz.value) : null;
       showMsg('Uploading…', false);
       // snapshot the buttons: after enable() re-renders, these are detached nodes and
       // re-enabling them is a no-op, so the fresh 'Running' button stays disabled
-      const releaseUpload = holdButtons(list.querySelectorAll('button'));
+      const releaseUpload = holdRuns();
       if (panel) panel.busy(true);
       try {
         const r = await fetch(api + '/bitstream', { method: 'POST', headers: { 'X-CSRFToken': csrf() }, body: fd });
@@ -326,8 +398,10 @@ function mount() {
         const evicted = b.evicted || [];
         showMsg('Uploaded ' + b.name + ' (' + b.size + ' bytes)' + (evicted.length ? '; evicted ' + evicted.join(', ') : ''), false);
         appendLog('uploaded ' + b.name);
-        form.reset();
-        await enable(b.name, null); // enable() reloads the gallery itself; no need to loadDesigns() first
+        // the file is on the Pi from here on: enable() reloads the lists whether or not the board takes it, and the
+        // form keeps what was typed until the board has
+        const why = await enable(b.name, clockHz, (reason) => `Uploaded ${b.name}, but it could not be loaded: ${reason}`);
+        if (!why) form.reset();
       } catch (e) {
         showMsg('Upload failed: ' + e, true);
       } finally {

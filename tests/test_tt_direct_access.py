@@ -103,3 +103,17 @@ def test_a_board_nobody_reports_has_no_direct_access(c):
     from ttsite.models import Board
     Board.objects.create(slug="tt03", kind="asic", title="Tiny Tapeout 3")
     assert 'id="tt-direct"' not in c.get("/board/tt03/").content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("result", ["pass", "fail"])
+def test_the_status_log_is_under_the_camera_and_the_buttons_answers_beside_them(c, result):
+    """Issue #216: the answers of the buttons at the top came at the very bottom of the page."""
+    checked_pi("pi-sw2-p35", ("tt", "tt-fpga", REAL_FPGA), result)
+    html = c.get(f"/board/tt-{FPGA4}/").content.decode()
+    places = [html.index(part) for part in ('id="tt-power"', 'id="tt-last"', 'id="tt-video"', 'id="tt-log"',
+                                            "<h2>About this board</h2>")]
+    assert places == sorted(places)
+    assert '<span id="tt-last" class="tt-last" aria-live="polite"></span>' in html
+    if result == "pass":
+        assert html.index('id="tt-log"') < html.index('id="tt-gallery"')

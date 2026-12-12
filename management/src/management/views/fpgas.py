@@ -15,7 +15,7 @@ from django.utils import timezone
 from fleet.services import ATTENTION, CONDITIONS, MISSING, OPERATIONAL, UNKNOWN
 from fleet.timeago import ago_time, duration
 from pibfpgas.pis import listed
-from ttsite.middleware import serves_ttsite
+from ttsite.middleware import serves_ttsite, ttsite_address
 
 from .. import check_docs, check_groups, e2e, fpga, localtime, network, rootbuild, states
 from .index import _board_reason, _url
@@ -277,12 +277,12 @@ def _visitor_pages(request, host=FLEET):
     if not fleet and pages.get(("pi", host.machine.hostname)):  # _offer reads its boards' pages only without one
         return pages
     serials = None if fleet else {b["usb_serial"] for b in host.boards if b["usb_serial"]}
-    if serials == set():
+    if serials == set() or not settings.TTSITE_HOST:  # a site without the Tiny Tapeout pages
         return pages
     from ttsite.boards import pages as tt_pages
 
     # tinytapeout.fpgas.online's board pages: on its own host by path, from any other by its address
-    base = "" if serves_ttsite(request) else f"https://{settings.TTSITE_HOST}"
+    base = "" if serves_ttsite(request) else ttsite_address()
     pages.update({("tt", page.live.usb_serial): f"{base}/board/{page.slug}/" for page in tt_pages(serials)
                   if page.live})
     return pages
