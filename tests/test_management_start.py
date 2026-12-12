@@ -14,6 +14,7 @@ from tests.test_management_fpgas import REAL, pi
     ({"reason": "power-on-reset", "rsts": "0x1000"}, "power-on reset", ' title="PM_RSTS 0x1000"'),
     ({"reason": "restart", "rsts": "0x1020"}, "restarted, power kept", ' title="PM_RSTS 0x1020"'),
     ({"reason": "unknown", "rsts": "0x0"}, "unknown", ' title="PM_RSTS 0x0"'),
+    ({"reason": "unreadable", "rsts": None}, "could not be read", ""),
     (None, "–", ""),
 ])
 def test_the_pis_page_and_machine_json_say_why_its_boot_began(settings, start, words, title):
