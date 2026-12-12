@@ -151,12 +151,15 @@ def test_while_the_pi_still_counts_as_checked_in_its_port_says_that_it_was_reset
     if result:
         verified(m, result, minutes=-35)
     link(m, "up", minutes=41)  # of that start
-    assert "away-reset" in page(c)
+    link(m, "bounced", minutes=10)
+    assert "away-reset" in page(c), "the Pi has been heard since"
+    Machine.objects.filter(pk=m.pk).update(last_seen=ago(minutes=1))
     link(m, "up", seconds=20)
     html = page(c)
     assert "acorn-holly is not answering just now" in html and RELOAD in html and "away-reset" not in html
     verifying(m, boot_id="b3")
-    Machine.objects.filter(pk=m.pk).update(last_boot_id="b3", booted_at=timezone.now())
+    Machine.objects.filter(pk=m.pk).update(last_boot_id="b3", booted_at=timezone.now(),
+                                             last_seen=timezone.now())
     assert "is being checked" in page(c)
 
 
@@ -197,7 +200,7 @@ def test_a_check_that_found_nothing_to_show_is_not_said_to_be_running(c, detail)
     m = machine("odd", HOST, boot_id="b1")
     m.events.create(boot_id="b1", stage="fpga-verified", ts=timezone.now(), detail={"result": "pass", **detail})
     html = page(c)
-    assert f"<h1>{HOST} cannot be used now</h1>" in html and "http-equiv" not in html
+    assert f"<h1>{HOST} cannot be used now</h1>" in html and "http-equiv" not in html and "away-reset" not in html
     assert "no board that this site has a page for" in html and "Tiny Tapeout site" not in html
 
 
