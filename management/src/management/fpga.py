@@ -36,7 +36,8 @@ from .states import WORDS
 TYPE_TITLES = {"acorn": "Acorn", "arty": "Arty A7", "netv2": "NeTV2", "fomu": "Fomu", "pcileech": "PCIe card",
                "xilinx-pcie": "PCIe card"}
 OTHER = "other"  # a board name this page does not know: one bucket, so a Pi cannot make a row per name it sends
-SNAPSHOT_TT = "TT, not checked this boot"
+# a Tiny Tapeout demo board: its registration does not say whether an FPGA or a chip is on it, only its check does
+SNAPSHOT_TT = "TT board"
 # What a registration's hardware document calls a board kind, for a machine whose check reported none this boot. The
 # first four are all that fpgas.online-setup-pi's fleet-scripts/collect.py sends.
 SNAPSHOT_KINDS = {"tt-demo-board": SNAPSHOT_TT, "arty-a7": "Arty A7", "xilinx-pcie": "PCIe card",
@@ -435,6 +436,12 @@ def hosts(now=None, serials=None):
                          pi=Pi.from_hostname(m.hostname.split(".")[0]) if m.hostname else None,
                          setup_port=on_setup_port(m.hostname)))
     return sorted(rows, key=lambda r: r.place)
+
+
+def registered_words(host):
+    """The board types a registration names, for a sentence: a type this page does not know by the registration's own
+    word, because "other" alone says nothing."""
+    return ", ".join(dict.fromkeys(SNAPSHOT_KINDS.get(kind, kind) for kind in host.registered_kinds))
 
 
 def host_of(machine, now=None):

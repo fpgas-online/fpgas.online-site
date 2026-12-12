@@ -416,7 +416,7 @@ def test_every_item_of_the_top_box_links_a_section_of_the_page():
     html = page(m.serial)
     top = html.split('<table class="mgmt-table mgmt-facts mgmt-fit">', 1)[1].split("</table>", 1)[0]
     rows = re.findall(r'<tr><th scope="row"[^>]*>(.*?)</th>', top)
-    assert len(rows) == 14
+    assert len(rows) == 15
     ids = set(re.findall(r'<h[23] id="([^"]+)"', html))
     for row in rows:
         link = re.match(r'<a class="mgmt-goto" href="#([^"]+)">([^<]+)</a>', row)

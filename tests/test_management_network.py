@@ -664,23 +664,26 @@ def test_the_expiry_is_of_the_same_ack_as_the_last_ack():
 
 
 @pytest.mark.django_db
-def test_an_older_gateway_ack_leaves_the_pis_expiry():
+@pytest.mark.parametrize("endless", [False, True], ids=["past", "without an end"])
+def test_an_older_gateway_ack_leaves_the_pis_expiry(endless):
     m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
     net_event(m, doc())  # acked 5 min ago, for two hours
-    with_expiry(gateway_ack(m, NOW - datetime.timedelta(minutes=9)), int(NOW.timestamp()) - 240)
+    with_expiry(gateway_ack(m, NOW - datetime.timedelta(minutes=9)), 0 if endless else int(NOW.timestamp()) - 240)
     assert network.of(m).last_ack_source == "pi"
     assert network.of(m).expires == NOW + datetime.timedelta(hours=2)
+    assert not network.of(m).endless  # so the page shows that time, not "never"
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("expires", [None, 0], ids=["none", "without an end"])
-def test_a_gateway_ack_with_no_expiry_never_leaves_the_pis_old_one(expires):
+@pytest.mark.parametrize("expires,shown", [(None, "–"), (0, "never")], ids=["none", "without an end"])
+def test_a_gateway_ack_with_no_expiry_never_leaves_the_pis_old_one(expires, shown):
+    """A lease that never ends reads so, not as one whose end nobody said (#193)."""
     m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
     net_event(m, doc())
     with_expiry(gateway_ack(m, NOW - datetime.timedelta(minutes=1)), expires)
     assert network.of(m).last_ack_source == "gateway" and network.of(m).expires is None
     section = page(m.serial).split('<h2 id="network">Network</h2>', 1)[1].split(">Registrations</h2>", 1)[0]
-    assert '<th scope="row">Expires</th><td>–</td>' in section
+    assert f'<th scope="row">Expires</th><td>{shown}</td>' in section
 
 
 @pytest.mark.django_db

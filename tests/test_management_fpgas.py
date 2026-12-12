@@ -320,7 +320,7 @@ def test_a_pi_with_no_report_this_boot_is_typed_by_its_registration():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("kind,title", [("xilinx-pcie", "PCIe card"), ("acorn-cle-215+", "Acorn"),
-                                        ("arty-a7", "Arty A7"), ("tt-demo-board", fpga.SNAPSHOT_TT)])
+                                        ("arty-a7", "Arty A7"), ("tt-demo-board", "TT board")])
 def test_a_registered_board_kind_reads_as_its_type_on_the_pi_table(kind, title):
     """The Board column said "xilinx-pcie" where the switch ports page said "PCIe card" (welland, 12 Dec 2026). The
     four kinds are all that fpgas.online-setup-pi's collect.py sends: none may read "other"."""
@@ -336,6 +336,19 @@ def test_a_registered_board_kind_reads_as_its_type_on_the_pi_table(kind, title):
     assert f"board &#x27;{kind}&#x27; not known" not in html
     own = Client(HTTP_HOST="welland.fpgas.online").get(f"/fleet/{m.serial}/").content.decode()
     assert f'its registration names <span title="{kind}">{title}</span>.' in own  # the Pi's own page says the same
+    assert _switch_row(m) == (title, kind)  # and the switch ports page, the registration's word on hover (#193)
+
+
+def _switch_row(m):
+    """The board cell and its hover text the switch ports page draws for a machine."""
+    from types import SimpleNamespace
+
+    from django.test import RequestFactory
+    from management.views import switches
+
+    host = next(r for r in fpga.hosts() if r.machine.pk == m.pk)
+    row = switches._machine(RequestFactory().get("/"), host, SimpleNamespace(at=timezone.now()))
+    return row["board"], row["board_title"]
 
 
 @pytest.mark.django_db
@@ -348,6 +361,9 @@ def test_a_registered_board_kind_the_page_does_not_know_is_said_in_notes():
     m.save()
     html = Client(HTTP_HOST="welland.fpgas.online").get("/management/fpgas/", follow=True).content.decode()
     assert '<div title="icebreaker">other</div>' in html and "board &#x27;icebreaker&#x27; not known" in html
+    own = Client(HTTP_HOST="welland.fpgas.online").get(f"/fleet/{m.serial}/").content.decode()
+    assert 'its registration names <span title="icebreaker">icebreaker</span>.' in own  # "other" says nothing (#193)
+    assert _switch_row(m) == ("other", "icebreaker")
 
 
 @pytest.mark.django_db
