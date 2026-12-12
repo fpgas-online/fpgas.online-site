@@ -8,8 +8,8 @@ import datetime
 
 from django.shortcuts import render
 from django.utils import timezone
-from fleet.models import BootEvent, Machine
-from fleet.services import machine_hosts, on_setup_port, reporting_machines
+from fleet.models import BootEvent
+from fleet.services import newest_machines, on_setup_port, reporting_machines
 from fleet.timeago import said_ago_time
 from management.fpga import report_boards
 
@@ -37,11 +37,11 @@ RELOAD_SECONDS = 30
 RESTART_WITHIN = datetime.timedelta(minutes=15)
 
 
-def busy_since(serial):
-    """When the Pi began what it is doing while its board is not offered yet: its start, or its boot check when that was
+def busy_since(pi):
+    """When `pi` (its Machine) began what it is doing while its board is not offered yet: its start, or its boot check when that was
     run again later. None when it has said neither."""
-    check = BootEvent.objects.filter(machine__serial=serial, stage="fpga-verifying").order_by("-id").first()
-    times = [Machine.objects.get(serial=serial).booted_at, check and check.ts]
+    check = BootEvent.objects.filter(machine=pi, stage="fpga-verifying").order_by("-id").first()
+    times = [pi.booted_at, check and check.ts]
     return max((time for time in times if time is not None), default=None)
 
 
@@ -84,14 +84,14 @@ def away(request, hostname, uploading=False):
     """The 404 answer for the address of a board that is not offered: which board it is, what its Pi is doing and how
     long that takes; or that no board has this address. `uploading`: the visitor sent a file, so it says first that
     the file went nowhere, and stands until it is read."""
-    serial = machine_hosts([hostname]).get(hostname)
+    pi = newest_machines([hostname]).get(hostname)
     # none also when the Pi registered again, with another name or another Pi with its name, since the line above
-    machines = reporting_machines([serial]) if serial is not None and Pi.from_hostname(hostname) else []
+    machines = reporting_machines([pi.pk]) if pi is not None and Pi.from_hostname(hostname) else []
     if not machines:
         return render(request, "visitor/no_board.html", {"uploading": uploading}, status=404)
     machine = machines[0]
     name, tt_url = board_names(machine)
-    since = busy_since(serial)
+    since = busy_since(pi)
     state = away_state(machine, since, tt_url)
     return render(request, "visitor/away.html",
             {
@@ -99,7 +99,7 @@ def away(request, hostname, uploading=False):
                 "waiting": state in WAITING,
                 "name": name or hostname,
                 "hostname": hostname,
-                "serial": serial,
+                "serial": pi.serial,
                 "last_seen": said_ago_time(machine["last_seen"]) if state in (RESTARTING, GONE) else "",
                 "since": said_ago_time(since) if state == STUCK else "",
                 "reload_seconds": RELOAD_SECONDS if state in WAITING and not uploading else None,
