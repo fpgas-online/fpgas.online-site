@@ -516,7 +516,7 @@ def test_a_chip_a_board_carries_is_one_tile_with_the_rows_words_and_the_boards_s
     tiles = section(c.get("/").content.decode(), "asic")
     assert tiles.count("<article") == 1 and "not connected" not in tiles
     assert f"Tiny Tapeout 6, board {CHIP6}" in tiles and "TT06 (sky130) on a demo board" in tiles
-    assert f'href="/board/tt-{CHIP6}/">Use this board' in tiles and "Boot check passed <time" in tiles
+    assert f'href="/board/tt-{CHIP6}/">Use this board' in tiles and "Boot check passed: checked when its Raspberry Pi last started, <time" in tiles
     html = c.get(f"/board/tt-{CHIP6}/").content.decode()
     assert "TTDBv2" in html and "a row&#x27;s word" not in html  # the board's own word for what it is
 
@@ -667,7 +667,9 @@ def test_a_board_that_is_not_offered_says_when_its_check_ran(c):
     chip_row()
     checked_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"), "fail")
     tiles = section(c.get("/").content.decode(), "asic")
-    assert tiles.count("<article") == 1 and "not offered: boot check fail" in tiles and "Boot check ran <time" in tiles
+    assert tiles.count("<article") == 1 and "not offered: boot check fail" in tiles and "Checked when its Raspberry Pi last started, <time" in tiles
+    html = c.get(f"/board/tt-{CHIP6}/").content.decode()
+    assert "<dt>Boot check</dt><dd>fail; checked when its Raspberry Pi last started, <time" in html
     assert "Boards here with this chip" in c.get("/board/tt06/").content.decode()
 
 
