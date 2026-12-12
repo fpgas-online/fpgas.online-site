@@ -25,7 +25,7 @@ from ttsite.models import Board
 
 from fleet import services
 from management import fpga
-from tests.fleet_pis import verified_detail
+from tests.fleet_pis import by_serial, verified_detail
 from tests.test_management_switches import (  # noqa: F401 (fixtures)
     ACK,
     READ_AT,
@@ -173,6 +173,7 @@ def test_the_newest_machine_on_a_hostname_is_the_fleets():
     names = {m.hostname.split(".")[0] for m in Machine.objects.all()} | {"pi-sw2-p3", "nothing", ""}
     for name in names:
         assert services.machine_hosts([name]) == ({name: every[name]} if name in every else {}), name
+    every = by_serial(every)
     assert every["pi-sw2-p30"] == "3000000000000002" and every["pi-sw2-p32"] == "3000000000000005"
     assert every["pi-sw2-p38"] == "300000000000000d"  # the one with a domain is newer
     assert (every["Pi-SW2-p39"], every["pi-sw2-p39"], every["PI-SW2-P39"]) == (
@@ -197,9 +198,9 @@ def test_the_reported_boards_of_some_serials_are_the_fleets():
     assert every[FPGA4].pi_serial == "3000000000000007"
     for serials in ({FPGA4}, {CHIP6}, {FPGA4, CHIP6}, {"0bad"}, {"ffffffffffffffff"}, set()):
         assert tt_boards.reported(serials) == {s: every[s] for s in serials if s in every}, serials
-    reports = {r["serial"]: r for r in services.reporting_machines()}
+    reports = {r["machine"]: r for r in services.reporting_machines()}
     for m in Machine.objects.all():
-        assert services.reporting_machines([m.serial]) == ([reports[m.serial]] if m.serial in reports else [])
+        assert services.reporting_machines([m.pk]) == ([reports[m.pk]] if m.pk in reports else [])
 
 
 @pytest.mark.django_db

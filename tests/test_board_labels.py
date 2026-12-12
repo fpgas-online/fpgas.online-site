@@ -13,7 +13,7 @@ from fleet.models import BootEvent, Machine
 from fleet.services import found_boards
 from pibfpgas.pis import board_title
 
-from tests.fleet_pis import verified_pi
+from tests.fleet_pis import by_serial, verified_pi
 
 T0 = timezone.now()
 
@@ -64,7 +64,7 @@ def test_found_boards_are_this_boots_only():
     found(m, "arty", "a7-35")
     found(machine("last-boot", boot_id="b9"), "arty", "a7-35", boot_id="b8")
     machine("none")
-    assert found_boards() == {"now": [{"board": "arty", "variant": "a7-35", "where": "1-1.4"}]}
+    assert by_serial(found_boards()) == {"now": [{"board": "arty", "variant": "a7-35", "where": "1-1.4"}]}
 
 
 @pytest.mark.django_db
@@ -73,8 +73,8 @@ def test_found_boards_one_per_place_newest_first_found_order_kept():
     found(m, "arty", "a7-35", where="1-1.4")
     found(m, "tt", "tt-fpga", where="1-1.2")
     found(m, "arty", "a7-100", where="1-1.4")  # the check ran again this boot
-    assert found_boards() == {"two": [{"board": "arty", "variant": "a7-100", "where": "1-1.4"},
-                                      {"board": "tt", "variant": "tt-fpga", "where": "1-1.2"}]}
+    assert by_serial(found_boards()) == {"two": [{"board": "arty", "variant": "a7-100", "where": "1-1.4"},
+                                                 {"board": "tt", "variant": "tt-fpga", "where": "1-1.2"}]}
 
 
 @pytest.mark.django_db
@@ -199,6 +199,24 @@ def test_a_tiny_tapeout_fpga_page_links_the_tiny_tapeout_site_and_has_no_arty_de
     links = html.split("<h1>Useful links</h1>")[1]
     assert 'href="https://tinytapeout.fpgas.online/"' in links and "user/boards/tt-fpga/own-bitstream.html" in links
     assert "arty" not in links.lower()
+
+
+@pytest.mark.django_db
+def test_only_a_board_a_file_can_be_for_has_the_upload_form(c):
+    """Issue #217: a Tiny Tapeout board's designs are loaded on the Tiny Tapeout site."""
+    serial = "4df39a7a6856f86f"
+    tt = ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": serial})
+    verified_pi("pi-sw2-p9", tt)
+    verified_pi("pi-sw2-p10", ("arty", "a7-35"), tt)
+    verified_pi("pi-sw2-p11")
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert 'id="upform"' not in html and "upload.js" not in html
+    assert f'To load a design onto TT FPGA {serial}, use <a href="https://tinytapeout.fpgas.online/board/tt-{serial}/">' in html
+    both = c.get("/fpgas/pi-sw2-p10.html").content.decode()
+    assert 'id="upform"' in both and "At most 64 MB" in both and "does not load the file into the FPGA" in both
+    # what the script puts behind its answer: the steps for this kind of board
+    assert "user/boards/arty-a7/load.html" in both.split('<template id="upload-next">')[1].split("</template>")[0]
+    assert 'id="upform"' in c.get("/fpgas/pi-sw2-p11.html").content.decode()
 
 
 @pytest.mark.django_db

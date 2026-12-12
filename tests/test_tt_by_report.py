@@ -102,8 +102,7 @@ def test_a_catalogue_row_names_the_page_and_does_not_decide_its_features(c, comm
     moved = c.get(f"/board/tt-{FPGA4}/")
     assert (moved.status_code, moved["Location"]) == (302, "/board/fpga-4/")
     index = c.get("/").content.decode()
-    card = index.index("TT FPGA emulation board 4")
-    assert index.index('<section id="fpga">') < card < index.index('<section id="kianv">')
+    assert "TT FPGA emulation board 4" in section(index, "fpga")
     assert [p.slug for p in boards.pages() if p.kind == "fpga"] == ["fpga-4"]
 
 
@@ -454,7 +453,7 @@ def test_a_board_whose_check_did_not_pass_keeps_its_page_and_offers_no_controls(
     upload included, while welland did not offer its Pi."""
     m = checked_pi("pi-sw2-p33", ("tt", "tt-fpga", REAL_FPGA), result, reason)
     index = c.get("/").content.decode()
-    assert f'href="/board/{slug}/">Use this board' not in index and f"not offered: boot check {result}" in index
+    assert f'href="/board/{slug}/">Use this board' not in index and "not offered: did not pass its boot check" in index
     html = c.get(f"/board/{slug}/").content.decode()
     assert 'id="tt-commander"' not in html and 'id="tt-gallery"' not in html and 'id="tt-upload"' not in html
     assert 'data-ws-path=""' in html and 'data-commander-js=""' in html
@@ -464,7 +463,7 @@ def test_a_board_whose_check_did_not_pass_keeps_its_page_and_offers_no_controls(
     assert "/live/pi-sw2-p33.m3u8" in html and 'id="tt-power"' in html  # the camera and the power button stay
     assert controls(c, slug, monkeypatch) == [503, 503, 503, 503]
     from fleet.services import offered_hosts
-    assert m.serial not in offered_hosts().values()  # welland does not offer it either: the same rule
+    assert m.pk not in offered_hosts().values()  # welland does not offer it either: the same rule
 
 
 AGAIN, SITE, US = boards.CHECK_AGAIN, boards.AT_THE_BOARD, boards.BY_US
@@ -539,6 +538,7 @@ def test_a_board_that_passed_beside_one_that_failed_says_so(c, commander):
     event.save()
     html = c.get(f"/board/tt-{FPGA4}/").content.decode()
     assert "This board is not offered: it passed, but something else on its Raspberry Pi did not." in html
+    assert "not offered: something else on its Raspberry Pi did not pass" in c.get("/").content.decode()
     assert 'id="tt-check-words"' not in html
     assert 'id="tt-commander"' not in html
 
@@ -588,7 +588,7 @@ def test_a_chip_a_board_carries_is_one_tile_with_the_rows_words_and_the_boards_s
     tiles = section(c.get("/").content.decode(), "asic")
     assert tiles.count("<article") == 1 and "not connected" not in tiles
     assert f"Tiny Tapeout 6, board {CHIP6}" in tiles and "TT06 (sky130) on a demo board" in tiles
-    assert f'href="/board/tt-{CHIP6}/">Use this board' in tiles and "Boot check passed <time" in tiles
+    assert f'href="/board/tt-{CHIP6}/">Use this board' in tiles and "Boot check passed: checked when its Raspberry Pi last started, <time" in tiles
     html = c.get(f"/board/tt-{CHIP6}/").content.decode()
     assert "TTDBv2" in html and "a row&#x27;s word" not in html  # the board's own word for what it is
 
@@ -665,7 +665,7 @@ def test_an_empty_shuttle_and_a_row_of_another_kind_match_no_board(c, row):
     verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="-" if row.get("shuttle") == "" else "tt06"))
     html = c.get("/").content.decode()
     assert "Tiny Tapeout 6, board" not in html and f"Tiny Tapeout board {CHIP6}" in html
-    assert "not connected" in html  # the row is still there
+    assert "not connected" in html or "No board set up for it is connected yet" in html  # the row is still there
 
 
 @pytest.mark.django_db
@@ -739,5 +739,122 @@ def test_a_board_that_is_not_offered_says_when_its_check_ran(c):
     chip_row()
     checked_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"), "fail")
     tiles = section(c.get("/").content.decode(), "asic")
-    assert tiles.count("<article") == 1 and "not offered: boot check fail" in tiles and "Boot check ran <time" in tiles
+    assert tiles.count("<article") == 1 and "not offered: did not pass its boot check" in tiles and "Checked when its Raspberry Pi last started, <time" in tiles
+    html = c.get(f"/board/tt-{CHIP6}/").content.decode()
+    assert "<dt>Boot check</dt><dd>fail; checked when its Raspberry Pi last started, <time" in html
     assert "Boards here with this chip" in c.get("/board/tt06/").content.decode()
+
+
+# --- the order, and what can be used now (issue #216) -------------------------------------------------
+
+
+def usable_line(html, name):
+    return html.split(f'id="tt-usable-{name}">')[1].split("</p>")[0]
+
+
+def serials(*, start=0x10):
+    """A USB serial for each call, unlike any other here."""
+    while True:
+        yield f"{start:016x}"
+        start += 1
+
+
+@pytest.mark.django_db
+def test_in_each_group_the_newest_chip_comes_first(c):
+    new = serials()
+    for host, shuttle in enumerate(("tt07", "ttgf0p2", "tt99", "tt03p5", "ttgf0p3", "", "tt10"), 1):
+        verified_pi(f"pi-sw2-p{host}", tt(next(new), "asic", shuttle=shuttle))
+    checked_pi("pi-sw2-p20", tt(next(new), "asic", shuttle="tt08"), "fail")
+    checked_pi("pi-sw2-p21", tt(next(new), "asic", shuttle="ttsky25b"), "fail")
+    for shuttle in ("tt04", "ttsky25a", "tt09"):
+        chip_row(shuttle, title=f"Row {shuttle}")
+    with_controls, reported, not_connected = [], [], []
+    for card in section(c.get("/").content.decode(), "asic").split("<article")[1:]:
+        group = with_controls if "Use this board" in card else not_connected if "Row " in card else reported
+        assert not (reported and group is with_controls) and not (not_connected and group is not not_connected)
+        group.append(next((s for s in ("tt03p5", "tt04", "tt07", "tt08", "tt09", "tt10", "tt99", "ttgf0p2", "ttgf0p3",
+                                       "ttsky25a", "ttsky25b") if f"({s})" in card or f"Row {s}" in card), ""))
+    # tt99 is in no list: newer than the list. A board that named no chip is last.
+    assert with_controls == ["tt99", "ttgf0p3", "ttgf0p2", "tt10", "tt07", "tt03p5", ""]
+    assert reported == ["ttsky25b", "tt08"]
+    assert not_connected == ["ttsky25a", "tt09", "tt04"]
+
+
+@pytest.mark.django_db
+def test_a_rows_own_place_wins_over_the_age_of_its_chip(c):
+    for shuttle, order in (("tt04", 2), ("tt05", 1), ("ttgf0p3", 0)):
+        chip_row(shuttle, title=f"Row {shuttle}", sort_order=order)
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert tiles.index("Row tt05") < tiles.index("Row tt04") < tiles.index("Row ttgf0p3")
+
+
+@pytest.mark.django_db
+def test_the_top_of_the_list_names_the_chips_and_fpga_boards_that_can_be_used(c):
+    chip_row("tt05", title="Tiny Tapeout 5")
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    verified_pi("pi-sw2-p7", tt(CHIP6B, "asic", shuttle="tt06"))
+    verified_pi("pi-sw2-p9", tt("00000000000000f1", "asic", shuttle="ttgf0p2", tinytapeout_die="ttgf0p2-powergate"))
+    checked_pi("pi-sw2-p8", tt("00000000000000f2", "asic", shuttle="tt08"), "fail")
+    verified_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA))
+    html = c.get("/").content.decode()
+    assert usable_line(html, "chips") == (
+        'Chips you can use now: <a href="/#card-tt-00000000000000f1">Tiny Tapeout GF 0.2 (ttgf0p2-powergate)</a>, '
+        f'<a href="/#card-tt-{min(CHIP6, CHIP6B)}">Tiny Tapeout 6</a> (2 boards).')
+    assert f'<a href="/#card-tt-{FPGA4}">TT FPGA demo board {FPGA4}</a>.' in usable_line(html, "fpga")
+    for link in (f"card-tt-{CHIP6}", f"card-tt-{FPGA4}", "card-tt-00000000000000f1"):
+        assert f'<article id="{link}"' in html
+
+
+@pytest.mark.django_db
+def test_the_chips_that_can_be_used_are_named_the_newest_first_and_one_without_a_name_last(c):
+    """Whatever place a KianV row gives its board in its own section."""
+    Board.objects.create(slug="kianv-1", kind="kianv", usb_serial=CHIP6, shuttle="tt06", title="K", sort_order=1)
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    verified_pi("pi-sw2-p7", tt("00000000000000f1", "asic"))
+    verified_pi("pi-sw2-p9", tt("00000000000000f2", "asic", shuttle="ttsky25b"))
+    html = c.get("/").content.decode()
+    assert usable_line(html, "chips") == (
+        'Chips you can use now: <a href="/#card-tt-00000000000000f2">Tiny Tapeout SKY 25b</a>, '
+        '<a href="/#card-kianv-1">Tiny Tapeout 6</a>, '
+        '<a href="/#card-tt-00000000000000f1">a chip that did not give its name (board 00000000000000f1)</a>.')
+
+
+@pytest.mark.django_db
+def test_the_top_of_the_list_says_when_nothing_can_be_used(c):
+    chip_row()
+    html = c.get("/").content.decode()
+    assert "No board with a Tiny Tapeout chip can be used just now" in usable_line(html, "chips")
+    assert "No FPGA board can be used just now" in usable_line(html, "fpga")
+
+
+@pytest.mark.django_db
+def test_every_card_has_a_line_about_its_board(c):
+    Board.objects.create(slug="tt05", kind="asic", shuttle="tt05", title="Tiny Tapeout 5", blurb="The row's line")
+    Board.objects.create(slug="tt04", kind="asic", shuttle="tt04", title="Tiny Tapeout 4")
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    verified_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA))
+    html = c.get("/").content.decode()
+    tiles = section(html, "asic")
+    assert "<h2>Tiny Tapeout ASIC boards <small>ASIC: a chip with its designs built in" in tiles
+    assert tiles.count("many people&#x27;s designs on one chip") == 2 and "The row&#x27;s line" in tiles
+    assert "it runs the design you load into it" in section(html, "fpga")
+
+
+@pytest.mark.django_db
+def test_the_page_of_a_chip_that_is_not_connected_leads_to_those_that_can_be_used(c):
+    """It offered "Select a design on the chip and drive it"."""
+    chip_row("tt05", title="Tiny Tapeout 5")
+    chip_row()
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    html = c.get("/board/tt05/").content.decode()
+    assert 'id="tt-how-to"' not in html and "select-design.html" not in html
+    assert f'<a href="/#card-tt-{CHIP6}">Tiny Tapeout 6</a>' in usable_line(html, "chips")
+    for address in ("tt06", f"tt-{CHIP6}"):  # the chip's page names its boards itself, and a board is there
+        html = c.get(f"/board/{address}/").content.decode()
+        assert 'id="tt-usable-chips"' not in html and "select-design.html" in html
+
+
+@pytest.mark.django_db
+def test_a_board_with_no_controls_does_not_say_how_to_use_them(c):
+    checked_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA), "fail")
+    assert 'id="tt-how-to"' not in c.get(f"/board/tt-{FPGA4}/").content.decode()

@@ -17,7 +17,7 @@ from management.views.index import _board_reason
 
 from fleet import services
 from management import fpga
-from tests.fleet_pis import machine, verified_pi, verifying
+from tests.fleet_pis import by_serial, machine, verified_pi, verifying
 
 WELLAND = "welland.fpgas.online"
 
@@ -56,13 +56,13 @@ def test_its_check_reads_failed_whatever_the_pi_reported(state):
 def test_a_passed_pi_on_the_setup_port_is_offered_nowhere():
     verified_pi("pi-sw1-p1", ("acorn", "cle215+"), serial="setup")
     verified_pi("pi-sw1-p2", ("acorn", "cle215+"), serial="normal")
-    assert services.offered_hosts() == {"pi-sw1-p2": "normal"}
+    assert by_serial(services.offered_hosts()) == {"pi-sw1-p2": "normal"}
     assert set(services.offered_checks()) == {"pi-sw1-p2"}
-    assert services.fpga_states() == {"setup": "fail", "normal": "pass"}
-    assert services.fpga_reports()["setup"][0] == "fail"
-    by_serial = {m["serial"]: m for m in services.reporting_machines()}
-    assert by_serial["setup"]["offered"] is False and by_serial["setup"]["state"] == "fail"
-    assert by_serial["normal"]["offered"] is True
+    assert by_serial(services.fpga_states()) == {"setup": "fail", "normal": "pass"}
+    assert by_serial(services.fpga_reports())["setup"][0] == "fail"
+    reporting = {m["serial"]: m for m in services.reporting_machines()}
+    assert reporting["setup"]["offered"] is False and reporting["setup"]["state"] == "fail"
+    assert reporting["normal"]["offered"] is True
     # the board pages: not on the list, no page of its own
     c = Client(HTTP_HOST=WELLAND)
     listing = c.get("/fpgas/").content.decode()
@@ -96,7 +96,7 @@ def test_it_reads_failed_before_its_check_starts_and_while_it_runs():
     rows = {h.machine.serial: h for h in fpga.hosts()}
     for serial in ("quiet", "busy"):
         assert rows[serial].state == "fail" and rows[serial].condition == ATTENTION and rows[serial].why == "setup port"
-    assert services.fpga_states() == {"busy": "fail"}  # "quiet" sent nothing this boot: offered by no page either
+    assert by_serial(services.fpga_states()) == {"busy": "fail"}  # "quiet" sent nothing this boot: offered by no page either
     assert {m["serial"]: m["state"] for m in services.reporting_machines()} == {"quiet": "fail", "busy": "fail"}
 
 
@@ -106,7 +106,7 @@ def test_moved_off_the_setup_port_it_is_offered_again(site):
     assert services.offered_hosts() == {}
     m.hostname = "pi-sw1-p3"  # its next boot, on another port, registers that port's name
     m.save()
-    assert services.offered_hosts() == {"pi-sw1-p3": "moved"}
+    assert by_serial(services.offered_hosts()) == {"pi-sw1-p3": "moved"}
     (host,) = fpga.hosts()
     assert host.condition == OPERATIONAL and not host.setup_port
 
@@ -115,7 +115,7 @@ def test_moved_off_the_setup_port_it_is_offered_again(site):
 def test_with_no_setup_port_port_1_is_an_ordinary_port(site):
     site.SETUP_PORT = None
     verified_pi("pi-sw1-p1", ("acorn", "cle215+"), serial="one")
-    assert services.offered_hosts() == {"pi-sw1-p1": "one"}
+    assert by_serial(services.offered_hosts()) == {"pi-sw1-p1": "one"}
 
 
 
@@ -148,7 +148,7 @@ def test_tinytapeout_says_setup_port_for_a_board_on_it():
     html = c.get(f"/board/tt-{serial}/").content.decode()
     assert "its Raspberry Pi is on the setup / config port" in html and "Somebody at the site has to move it." in html
     assert 'id="tt-commander"' not in html and 'id="tt-upload"' not in html  # no visitor controls
-    assert "<dt>Boot check</dt><dd>failed: setup port, <time" in html and "until its Raspberry Pi's boot check" not in html
+    assert "<dt>Boot check</dt><dd>failed: setup port; checked when its Raspberry Pi last started, <time" in html and "until its Raspberry Pi's boot check" not in html
     # a restart leaves it on that port: the same words while its next check runs
     m = Machine.objects.get(hostname="pi-sw2-p1")
     m.last_boot_id = "next"
@@ -156,6 +156,9 @@ def test_tinytapeout_says_setup_port_for_a_board_on_it():
     BootEvent.objects.create(machine=m, boot_id="next", stage="fpga-verifying", ts=timezone.now(), detail={})
     again = c.get(f"/board/tt-{serial}/").content.decode()
     assert "Somebody at the site has to move it." in again and "not ready" not in again
+    assert "<dt>Boot check</dt><dd>failed: setup port</dd>" in again
+    card = c.get("/").content.decode()
+    assert "not offered: setup port" in card and "not ready" not in card
 
 
 @pytest.mark.django_db

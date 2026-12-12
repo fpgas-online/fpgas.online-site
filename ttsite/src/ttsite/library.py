@@ -29,6 +29,8 @@ import urllib3
 from django.conf import settings
 from django.core.cache import cache
 
+from .daemon import CLOCK_HZ_MAX, CLOCK_HZ_MIN
+
 log = logging.getLogger(__name__)
 
 now = time.monotonic  # the clock deadlines and cache ages are read against; tests replace it
@@ -303,7 +305,7 @@ SIMPLE_RULES = {
     "docs_url": _url,
     "repo_url": _url,
     "commit": lambda v: _matches(v, COMMIT_RE),
-    "clock_hz": lambda v: _int_in(v, 1, 200000000),
+    "clock_hz": lambda v: _int_in(v, CLOCK_HZ_MIN, CLOCK_HZ_MAX),
     "pinout": _pinout,
     "ui_in_mask": lambda v: _int_in(v, 0, 255),
     "bin_bytes": lambda v: _int_in(v, 1, BIN_MAX_BYTES),
