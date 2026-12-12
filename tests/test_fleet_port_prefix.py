@@ -354,3 +354,137 @@ def test_status_before_registration_is_dropped_then_follows_it(caplog):
     assert not Machine.objects.exists()
     honest_board("serial-a", A)
     assert listed(A) == "Acorn"
+
+
+# --- messages with no stamp, until the last step ----------------------------------------------------------------------
+
+@pytest.mark.django_db
+def test_a_stamped_beat_for_an_unstamped_machine_goes_to_no_row():
+    register("serial-a", A)
+    assert beat("serial-a", A) == "status"
+    assert verified("serial-a", "pass", A) == "event"
+    assert row("serial-a").online is False and not BootEvent.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_stamped_registration_never_adopts_the_unstamped_row():
+    register("serial-a", A)
+    beat("serial-a")
+    register("serial-a", A, A)
+    assert row("serial-a").online is True and row("serial-a", A).online is False
+    beat("serial-a", online=False)         # the old form touches only its own row
+    beat("serial-a", A)
+    assert row("serial-a").online is False and row("serial-a", A).online is True
+
+
+@pytest.mark.django_db
+def test_an_unstamped_forgery_cannot_displace_a_stamped_board():
+    honest_board("serial-a", A)
+    register("serial-x", A)                # any Pi, the old form: a newer machine on A's host name that beats and passes
+    beat("serial-x")
+    verified("serial-x", "pass", board="tt")
+    register("serial-a", B)                # and A's own serial
+    beat("serial-a", online=False)
+    verified("serial-a", "fail", board="netv2")
+    assert listed(A) == "Acorn" and listed(B) is None
+    assert row("serial-a", A).online is True
+    beat("serial-a", A, online=False)      # it restarts: the other still does not speak for the port
+    assert listed(A) is None and services.newest_machines()[A] == row("serial-a", A)
+
+
+@pytest.mark.django_db
+def test_a_stamped_row_does_not_speak_for_or_hide_an_unstamped_board_on_another_port():
+    """While the Pis register again one by one, some have no stamp yet."""
+    register("serial-y", B)
+    beat("serial-y")
+    verified("serial-y", "pass", board="arty")
+    honest_board("serial-y", C)            # C claims its serial
+    assert listed(B) == "Arty A7" and listed(C) == "Acorn"
+    assert set(ports.rows()) == {row("serial-y"), row("serial-y", C)}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", [A, A + ".welland.example"])
+def test_once_stamped_on_its_own_port_the_unstamped_row_is_history(name):
+    register("serial-a", name)
+    register("serial-b", "pi-sw2-p460")    # a name that only begins the same
+    for serial in ("serial-a", "serial-b"):
+        register(serial, A, A)
+    assert set(ports.rows()) == {row("serial-a", A), row("serial-b"), row("serial-b", A)}
+    assert [(m.verified_port, m.replaced) for m in ports.places("serial-a")] == [("", True), (A, False)]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("on", [False, True])
+def test_operation_without_any_stamp_is_unchanged(settings, on):
+    switch(settings, on)
+    assert register("serial-a", A) == "registration"
+    assert beat("serial-a") == "status"
+    assert verified("serial-a", "pass", board="acorn") == "event"
+    assert listed(A) == "Acorn"
+    register("serial-z", A)                # as today, the newest machine on a host name speaks for it
+    beat("serial-z")
+    verified("serial-z", "fail")
+    assert listed(A) is None
+    assert set(Machine.objects.values_list("verified_port", flat=True)) == {""}
+
+
+# --- moves ------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.django_db
+def test_a_board_that_moved_ports_is_listed_at_once_and_leaves_history():
+    honest_board("serial-a", A)
+    honest_board("serial-a", B, boot_id="b2")  # it boots on B while A's last will has not been heard yet
+    assert listed(B) == "Acorn"
+    assert row("serial-a", A).events.count() > 0
+    beat("serial-a", A, online=False)          # A's row stops being listed when its beats stop, here by its last will
+    assert listed(A) is None and listed(B) == "Acorn"
+
+
+@pytest.mark.django_db
+def test_a_newer_board_on_the_same_port_replaces_the_older_as_today():
+    honest_board("serial-a", A)
+    honest_board("serial-n", A, board="arty")
+    assert listed(A) == "Arty A7"
+
+
+# --- the gateway's leases ---------------------------------------------------------------------------------------------
+
+MAC = "2c:cf:67:00:00:01"
+
+
+@pytest.mark.django_db
+def test_a_lease_is_of_the_row_on_the_port_the_gateway_names():
+    """One MAC in three rows: the Pi on A, a Pi on B that claims serial and MAC, and the row from before the stamps."""
+    for port in (None, A, B):
+        register("serial-a", A if port is None else port, port, macs={"eth0": MAC})
+    for port, its in ((A, A), (B, B)):
+        assert lease(port, MAC.upper()) == "gw/lease"
+        assert GatewayRecord.objects.last().machine == row("serial-a", its)
+    lease(C, MAC)                              # on a port with no such row: nobody's
+    lease(A, "02:00:00:00:00:99")              # another device on A
+    assert [r.machine for r in GatewayRecord.objects.order_by("-pk")[:2]] == [None, None]
+    lease(A, None)                             # no MAC: the port's own machine, as before
+    assert GatewayRecord.objects.last().machine == row("serial-a", A)
+
+
+@pytest.mark.django_db
+def test_a_pi_that_takes_a_mac_does_not_move_a_machine_with_no_stamp_yet():
+    register("serial-a", A, macs={"eth0": MAC})
+    register("serial-b", B, B)
+    lease(A, MAC)
+    assert GatewayRecord.objects.last().machine == row("serial-a")
+    lease(B, MAC)                              # the Pi on B uses A's MAC
+    assert GatewayRecord.objects.last().machine is None
+    register("serial-a", A, A, macs={"eth0": MAC})
+    lease(B, MAC)
+    assert GatewayRecord.objects.last().machine is None
+
+
+@pytest.mark.django_db
+def test_of_two_machines_with_one_mac_on_one_port_the_newest_has_the_lease():
+    register("serial-a", A, A, macs={"eth0": MAC})
+    register("serial-b", A, A, macs={"eth0": MAC})
+    beat("serial-a", A)
+    lease(A, MAC)
+    assert GatewayRecord.objects.last().machine == row("serial-a", A)
