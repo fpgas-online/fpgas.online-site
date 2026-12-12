@@ -14,7 +14,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from pistat.consumers import SWITCH_EVENTS_GROUP
 
-from . import services
+from . import recovery, services
 
 log = logging.getLogger(__name__)
 
@@ -139,4 +139,6 @@ def dispatch(topic, payload, retained=False):
     event = services.boot_event(serial, doc)
     if event is not None:
         _bridge(event.machine.hostname, event.stage)
+        if not retained:  # a replayed old report is no reason to restart the Pi
+            recovery.power_cycle_once(event)
     return "event"

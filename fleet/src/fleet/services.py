@@ -206,17 +206,40 @@ OPERATIONAL, ATTENTION, MISSING, UNKNOWN = "operational", "attention", "missing"
 CONDITIONS = (OPERATIONAL, ATTENTION, MISSING, UNKNOWN)
 
 
-def condition(state, has_checked_in, last_seen, now=None):
+# How fresh the gateway's last DHCPACK to a Pi must be for asking_for_address: a Pi that cannot finish starting asks
+# at every try (a try takes a minute or two), and one that runs renews its lease every few minutes.
+ASKING_WITHIN = datetime.timedelta(minutes=10)
+
+
+def asking_for_address(serials=None, now=None):
+    """{serial: when} of the machines that have stopped checking in while the gateway still gives them an address,
+    and when it last did (fpgas.online-infra#316). Such a Pi has power and a link, so it is not missing: it restarts
+    over and over, or its start stops before the fleet agent runs, or it runs and only its agent has died. Nothing
+    here can tell those apart. An ACK counts only CHECKED_IN_WITHIN after the last beat, so a Pi that was switched
+    off just after renewing its lease is not one; and only with a MAC, the Pi's own: a record without one is matched
+    by its port's name (match_machine), so it could be anybody's on that port. The ACK's time is the gateway's clock,
+    the beat's the site's."""
+    now = now or timezone.now()
+    acks = _of(GatewayRecord.objects.filter(kind="lease", at__gte=now - ASKING_WITHIN, mac__isnull=False,
+                                            machine__isnull=False, doc__acked_at__isnull=False)
+               .exclude(doc__acked_at=None)
+               .filter(at__gt=F("machine__last_seen") + CHECKED_IN_WITHIN), serials)
+    return dict(acks.order_by().values("machine__serial").annotate(newest=Max("at"))
+                .values_list("machine__serial", "newest"))
+
+
+def condition(state, has_checked_in, last_seen, now=None, asking=False):
     """How a registered machine is doing, for the management pages (#68), by the one rule that offers it
     (is_offered): OPERATIONAL when it is offered; MISSING when it has not checked in for MISSING_AFTER;
     UNKNOWN when it checks in and its FPGA check has not finished this boot (not started, or running);
     otherwise ATTENTION: it checks in and its check failed, could not finish or sent what cannot be read, or it
-    has stopped checking in within MISSING_AFTER. So a machine that needs attention is one that is not offered
+    has stopped checking in within MISSING_AFTER, or longer ago while it is `asking`
+    (asking_for_address). So a machine that needs attention is one that is not offered
     and should be."""
     if is_offered(state, has_checked_in):
         return OPERATIONAL
     now = now or timezone.now()
-    if not has_checked_in and (last_seen is None or now - last_seen > MISSING_AFTER):
+    if not has_checked_in and not asking and (last_seen is None or now - last_seen > MISSING_AFTER):
         return MISSING
     if has_checked_in and state in ("", "verifying"):
         return UNKNOWN

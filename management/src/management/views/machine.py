@@ -384,6 +384,7 @@ class Facts:
     console_error: str
     console_not_set_up: str
     switch_port: dict  # switches.port_of()
+    site_cycle: object  # the newest SitePowerCycle of this host, None for none
 
 
 def _facts(request, entry, events_limit=None, page=True):
@@ -411,7 +412,7 @@ def _facts(request, entry, events_limit=None, page=True):
                  visitor_page, fpga.pi_fields(entry), fpga.registered_model(entry), observed, port, port_title,
                  port_note, groups, boards, history_groups, history, list(entry.snapshots.order_by("-first_seen")),
                  [_event(event, page) for event in _events(entry, events_limit)], net, net_error, console, console_error, console_not_set_up,
-                 switches.port_of(request, host, observed))
+                 switches.port_of(request, host, observed), entry.site_power_cycles.last())
 
 
 def _refusals(facts):
@@ -450,7 +451,8 @@ def _page(request, facts):
         "seen": _when(entry.last_seen), "first_seen": _when(entry.first_seen), "checked": _when(host.checked),
         "groups": [(group, len(members)) for group, members in groups], "boards": facts.boards,
         "columns": [name for _, members in groups for name in members],
-        "head_titles": HEAD_TITLES, "history": facts.history, "boot_check_docs": check_docs.BOOT_CHECK,
+        "head_titles": HEAD_TITLES, "history": facts.history, "site_cycle": facts.site_cycle,
+        "boot_check_docs": check_docs.BOOT_CHECK,
         "check_ran_docs": check_docs.CHECK_RAN,
         "column_docs": {name: check_docs.url(name) for name in
                         [n for _, members in groups for n in members] + [n for _, m in history_groups for n in m]},
@@ -588,6 +590,8 @@ def _document(request, facts, console_limit=None):
             "checked": network.utc(host.checked),
             "uptime_s": entry.last_uptime_s if host.uptime else None,  # null: 0 ("none reported") or not checking in
             "boot_id": _null(entry.last_boot_id), "setup_port": host.setup_port, "cameras": _cameras(entry),
+            "site_power_cycle": {"at": network.utc(facts.site_cycle.at), "result": facts.site_cycle.result,
+                                 "reason": facts.site_cycle.reason} if facts.site_cycle else None,
             "root": rootbuild.entry(entry),
         },
         "boards": [{
@@ -660,7 +664,10 @@ def machine_json(request, serial):
                  | null (not started), "offered": bool, "offered_reason": null | why not, "board_page": null | its
                  visitor page, "online": bool (its last status), "first_seen", "last_seen" | null, "checked" | null,
                  "uptime_s" | null (null once it stops checking in), "boot_id" | null, "setup_port": bool,
-                 "cameras": [as the registration lists them] | null, "root": as registry.json's},
+                 "cameras": [as the registration lists them] | null,
+                 "site_power_cycle": null | {"at", "result": "started" | "done" | "failed" | "abandoned" | "not-sent",
+                 "reason"}: the newest power cycle of its port that the site did by itself (fleet.SitePowerCycle),
+                 "root": as registry.json's},
      "boards": [{"type", "variant" | null, "id" | null, "label" | null, "result" | null, "reason" | null,
                  "tests": {check: {"result", "reason", "reported_name"}}, "docs" | null}],         this boot's boards
      "boot_checks": [{"boot_id", "this_boot": bool, "at", "running": bool, "result" | null, "reason" | null,

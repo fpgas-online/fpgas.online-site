@@ -463,7 +463,10 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
 
     settings.FLEET_MQTT = {"host": "127.0.0.1", "port": 1883}
     monkeypatch.setattr(fleet_consumer.mqtt, "Client", FakeClient)
+    finished = []
+    monkeypatch.setattr(fleet_consumer.recovery, "finish_interrupted", lambda: finished.append(len(made)))
     fleet_consumer.Command().handle()
+    assert finished == [0]  # before it listens: a port left off is switched on first (fleet.recovery)
     assert made[0].on_message is fleet_consumer.on_message
 
     seen = []
