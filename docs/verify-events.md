@@ -157,8 +157,10 @@ port/pi-sw2-p47/fpgas/<site>/pi/<serial>/<kind>
 ```
 
 The Pi cannot choose that part, the stamp. `FLEET_MQTT["port_prefix"] = True` makes the site believe it. Turn it on only
-together with those listeners: without them anybody on the site LAN can publish such a topic. While it is off, the
-site ignores every `port/...` topic.
+together with those listeners: without them anybody on the site LAN can publish such a topic. Solve
+[issue 246](https://github.com/fpgas-online/fpgas.online-site/issues/246) first: a Tiny Tapeout board that is moved to
+another Pi stays with the old one for as long as that keeps running. While it is off, the site ignores every `port/...`
+topic.
 
 **It protects only once the Pis cannot reach the broker's plain listener.** What arrives there has no stamp, and the site
 goes on taking it. Until then a Pi can still forge the messages of a Pi that has no stamped record, and the gateway's own
@@ -181,8 +183,8 @@ With the setting on (the code is `fleet/ports.py`):
   no board, reports other boards instead, or when the Pi has been silent for 6 hours. So after a board moved, its page
   can stay with the old Pi until the old Pi has run its check again. Two things are left
   open, as the serial number of a board is only what a Pi says: a Pi can claim a board that no other Pi has at that
-  moment, and keeps it then; and a Pi that was silent for 6 hours gets its board back by reporting it again, also when
-  the board was moved meanwhile.
+  moment, and keeps it then; and a Pi that was silent for 6 hours gets its board back as soon as it is heard again (one
+  status is enough), also when the board was moved meanwhile.
 - **The newest Pi root**, which marks older ones on `/fleet/`, is the newest that Pis on two ports report.
 
 A serial number is then no name of one machine, and the addresses say which is meant:
