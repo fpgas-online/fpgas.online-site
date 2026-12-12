@@ -703,9 +703,15 @@ def latest_gateway_lease(machine):
     return machine.gateway_records.filter(kind="lease").order_by("-at", "-id").first()
 
 
+def gateway_acks():
+    """Every lease record that is a DHCPACK from the gateway for an IPv4 address (doc["acked_at"] set: a new lease or
+    a renewal, not a del, a release, or dnsmasq's re-read at its own start), the newest first. IPv4 only, because its
+    times are shown beside the Pi's IPv4 lease (site #193)."""
+    return (GatewayRecord.objects.filter(kind="lease", doc__family=4, doc__acked_at__isnull=False)
+            .exclude(doc__acked_at=None).order_by("-at", "-id"))
+
+
 def latest_gateway_ack(machine):
-    """The newest lease record that is a DHCPACK from the gateway to `machine` (doc["acked_at"] set: a new lease or a
-    renewal, not a del, a release, or dnsmasq's re-read at its own start), or None. Its doc["acked_at"] is the
-    gateway's half of the registry's network.last_ack."""
-    return (machine.gateway_records.filter(kind="lease", doc__acked_at__isnull=False)
-            .exclude(doc__acked_at=None).order_by("-at", "-id").first())
+    """The newest of `machine`'s gateway_acks(), or None. Its doc["acked_at"] is the gateway's half of the registry's
+    network.last_ack."""
+    return gateway_acks().filter(machine=machine).first()
