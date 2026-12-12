@@ -318,7 +318,11 @@ function mount() {
         run.textContent = isRunning ? 'Running' : 'Run';
         run.disabled = isRunning;
         run.onclick = () => enable(design.name, design.clock_hz);
-        li.append(h, p, run);
+        // what the camera shows while it runs; no such line for an upload, or from a Pi with an older package
+        const camera = document.createElement('p'); camera.className = 'tt-design-camera';
+        camera.textContent = design.camera ? 'On the camera: ' + design.camera : '';
+        camera.hidden = !design.camera;
+        li.append(h, p, camera, run);
         [['Docs', design.docs_url], ['Source', design.repo_url]].forEach(([label, url]) => {
           const safe = safeUrl(url);
           if (!safe) return;
