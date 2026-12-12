@@ -20,13 +20,14 @@ def chip_url(shuttle):
 
 DOCS = "https://docs.fpgas.online/en/latest"
 USER_BOARDS = f"{DOCS}/user/boards"
+OWN_BITSTREAM = f"{USER_BOARDS}/tt-fpga/own-bitstream.html"  # its title is "How to run your own design"
 
 # What a visitor with a board's page open wants to do, by the kind of board, each on our own documentation; the page
 # shows them under its title.
 HOW_TO = {
     "fpga": (
         ("Run one of its designs", f"{USER_BOARDS}/tt-fpga/run-design.html"),
-        ("Load your own bitstream", f"{USER_BOARDS}/tt-fpga/own-bitstream.html"),
+        ("Run your own design", OWN_BITSTREAM),
         ("What this board is", f"{USER_BOARDS}/tt-fpga/about.html"),
     ),
     "asic": (
@@ -54,7 +55,7 @@ SECTIONS = [
     {"title": "Using the boards here", "links": [
         {"label": "Run a design on an FPGA demo board", "url": f"{USER_BOARDS}/tt-fpga/run-design.html", "note": ""},
         {"label": "The designs that come with it", "url": f"{USER_BOARDS}/tt-fpga/designs.html", "note": "inputs, clock and source of each"},
-        {"label": "Load your own bitstream", "url": f"{USER_BOARDS}/tt-fpga/own-bitstream.html", "note": ""},
+        {"label": "How to run your own design", "url": OWN_BITSTREAM, "note": "on an FPGA demo board"},
         {"label": "Select a design on a chip demo board", "url": f"{USER_BOARDS}/tt-asic/select-design.html", "note": ""},
         {"label": "Power-cycle a board, and what that clears", "url": f"{USER_BOARDS}/reset.html", "note": ""},
         {"label": "What the camera shows", "url": f"{USER_BOARDS}/camera.html", "note": ""},

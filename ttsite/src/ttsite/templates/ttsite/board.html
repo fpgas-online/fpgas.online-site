@@ -66,9 +66,9 @@
       <p class="tt-help" id="tt-clock-help">A whole number, at most 200000000 (200 MHz). Most designs run far slower: <code>nextpnr-ice40</code> prints the fastest clock yours can take as "Max frequency for clock". Left empty, the clock stays as the last design left it. It is not kept with your upload: <strong>Run</strong> on an upload leaves the clock as it is too, and the <strong>Config</strong> tab of the Commander sets it.</p>
       <button class="tt-btn" type="submit">Upload &amp; load</button>
     </form>
-    <p class="tt-help">Build one from a Tiny Tapeout project with the FabricFox flow (yosys &rarr; nextpnr-ice40 --up5k --package sg48 &rarr; icepack, top <code>tt_fpga_top</code>) &mdash; see the
-      <a href="https://github.com/fpgas-online/tinytapeout-fpga-demos" target="_blank" rel="noopener">demo repo</a> for working examples and the
-      <a href="https://github.com/TinyTapeout/tt-fpga-compiler" target="_blank" rel="noopener">tt-fpga-compiler</a> harness. Uploads are capped at 256 KiB and 16 files (oldest uploads are evicted); everyone sees the same board.</p>
+    <p class="tt-help" id="tt-upload-help">The file is a bitstream for this board's FPGA, an iCE40UP5K: the <code>.bin</code> file that <code>icepack</code> writes, of at most 256 KiB.
+      <a href="{{ own_bitstream_url }}" target="_blank" rel="noopener">How to run your own design &#8599;</a> says how to make one.
+      The board's Raspberry Pi keeps sixteen uploads; one more, and the oldest goes. Everyone sees the same board and can run your design.</p>
   </section>
   {% endif %}
   {% endif %}

@@ -13,7 +13,7 @@ from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import condition, require_GET, require_POST
 
 from . import boards, daemon, library
-from .docs_links import SECTIONS
+from .docs_links import OWN_BITSTREAM, SECTIONS
 
 log = logging.getLogger(__name__)
 
@@ -113,6 +113,7 @@ def board(request, slug):
         # the VGA library panel: off while the setting is empty (the routes answer 404 then too)
         library_enabled=bool(settings.TTSITE_LIBRARY_BASE_URL),
         library_base_url=settings.TTSITE_LIBRARY_BASE_URL,
+        own_bitstream_url=OWN_BITSTREAM,
         clock_hz_min=library.CLOCK_HZ_MIN,
         clock_hz_max=library.CLOCK_HZ_MAX,
     )

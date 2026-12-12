@@ -370,6 +370,15 @@ def test_the_upload_form_takes_a_clock_the_pi_accepts(c, boards):
     assert "Left empty, the clock stays as the last design left it." in form
 
 
+def test_the_upload_says_what_the_file_is_and_leads_to_how_to_make_one(c, boards):
+    """Issue #216: the line named commands without the wrapper and the pin list, so a design built by it did nothing."""
+    text = c.get("/board/fpga-1/").content.decode().split('id="tt-upload-help">')[1].split("</p>")[0]
+    assert 'href="https://docs.fpgas.online/en/latest/user/boards/tt-fpga/own-bitstream.html"' in text
+    assert "How to run your own design" in text and "iCE40UP5K" in text and "256 KiB" in text and "sixteen" in text
+    assert "nextpnr" not in text and "FabricFox" not in text and "harness" not in text
+    assert "How to run your own design" in c.get("/docs/").content.decode()
+
+
 def test_asic_board_page_has_no_gallery(c, boards):
     html = c.get("/board/tt06/").content.decode()
     assert 'id="tt-gallery"' not in html and 'id="tt-upload"' not in html
