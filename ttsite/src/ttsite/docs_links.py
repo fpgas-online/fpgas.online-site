@@ -18,7 +18,33 @@ def chip_url(shuttle):
     return f"https://tinytapeout.com/chips/{shuttle}/" if shuttle in CHIP_PAGES else ""
 
 
+DOCS = "https://docs.fpgas.online/en/latest"
+USER_BOARDS = f"{DOCS}/user/boards"
+
+# What a visitor with a board's page open wants to do, by the kind of board, each on our own documentation; the page
+# shows them under its title.
+HOW_TO = {
+    "fpga": (
+        ("Run one of its designs", f"{USER_BOARDS}/tt-fpga/run-design.html"),
+        ("Load your own bitstream", f"{USER_BOARDS}/tt-fpga/own-bitstream.html"),
+        ("What this board is", f"{USER_BOARDS}/tt-fpga/about.html"),
+    ),
+    "asic": (
+        ("Select a design on the chip and drive it", f"{USER_BOARDS}/tt-asic/select-design.html"),
+        ("What this board is", f"{USER_BOARDS}/tt-asic/about.html"),
+    ),
+}
+HOW_TO["kianv"] = HOW_TO["asic"]  # a KianV SoC is a design on such a chip
+
 SECTIONS = [
+    {"title": "Using the boards here", "links": [
+        {"label": "Run a design on an FPGA demo board", "url": f"{USER_BOARDS}/tt-fpga/run-design.html", "note": ""},
+        {"label": "The designs that come with it", "url": f"{USER_BOARDS}/tt-fpga/designs.html", "note": "inputs, clock and source of each"},
+        {"label": "Load your own bitstream", "url": f"{USER_BOARDS}/tt-fpga/own-bitstream.html", "note": ""},
+        {"label": "Select a design on a chip demo board", "url": f"{USER_BOARDS}/tt-asic/select-design.html", "note": ""},
+        {"label": "Power-cycle a board, and what that clears", "url": f"{USER_BOARDS}/reset.html", "note": ""},
+        {"label": "What the camera shows", "url": f"{USER_BOARDS}/camera.html", "note": ""},
+    ]},
     {"title": "Getting started", "links": [
         {"label": "Tiny Tapeout", "url": "https://tinytapeout.com/", "note": "the project"},
         {"label": "Demo board guide", "url": "https://tinytapeout.com/guides/get-started-demoboard/", "note": "the board you are driving"},
@@ -46,7 +72,7 @@ SECTIONS = [
     ]},
     {"title": "This instance", "links": [
         {"label": "fpgas.online", "url": "https://fpgas.online/", "note": "the general FPGA boards"},
-        {"label": "Design spec", "url": "https://github.com/fpgas-online/fpgas.online-infra/blob/main/docs/superpowers/specs/2026-08-22-tinytapeout-fpgas-online-design.md", "note": ""},
+        {"label": "How fpgas.online works", "url": f"{DOCS}/admin/how-it-works.html", "note": "the servers and Raspberry Pis behind these pages"},
         {"label": "Source: fpgas.online-site", "url": "https://github.com/fpgas-online/fpgas.online-site", "note": ""},
     ]},
 ]

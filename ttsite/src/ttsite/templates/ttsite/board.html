@@ -21,6 +21,7 @@
     {% if can_power_cycle %}<button id="tt-power" class="tt-btn tt-btn--warn" title="Toggle PoE on the switch port this board's Pi is on now (switch {{ board.switch }} port {{ board.port }})">Power-cycle board</button>{% endif %}
     {% if live %}<button id="refresh-tt-video" class="tt-btn">Reset video</button>{% endif %}
   </header>
+  {% if board.how_to %}<p class="tt-help" id="tt-how-to">How to: {% for text, url in board.how_to %}<a href="{{ url }}" target="_blank" rel="noopener">{{ text }} &#8599;</a>{% if not forloop.last %} &middot; {% endif %}{% endfor %}</p>{% endif %}
   {% if board.carriers %}
     <p class="tt-soon-banner">Boards here with this chip: {% for b in board.carriers %}<a href="/board/{{ b.slug }}/">{{ b.title }}</a>{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
   {% elif not live %}

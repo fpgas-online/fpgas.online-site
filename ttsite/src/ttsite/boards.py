@@ -48,7 +48,7 @@ from dataclasses import dataclass, field, replace
 from fleet.services import SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
 
-from .docs_links import chip_url
+from .docs_links import HOW_TO, chip_url
 from .models import Board
 
 log = logging.getLogger(__name__)
@@ -257,6 +257,11 @@ class Page:
     def chip_url(self):
         """The Tiny Tapeout site's page of its chip, or "" when there is none."""
         return chip_url(self.shuttle)
+
+    @property
+    def how_to(self):
+        """((text, url), ...): our documentation's pages for a visitor of this kind of board."""
+        return HOW_TO.get(self.kind, ())
 
     @property
     def facts(self):
