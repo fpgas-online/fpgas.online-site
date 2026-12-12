@@ -5,16 +5,18 @@ what it holds is not what its flash would give it. The cure needs no judgement: 
 and give it back. The site does it once (issue #204). It does not do it again until that test has passed, because a
 card that keeps its configuration through a power cycle is fed from somewhere else, and a person has to look.
 
-What was done is kept as a STAGE event of the boot that failed, written before the port is touched. That record, not
-the Pi's reports, says whether it was done already.
+Each one is kept as a SitePowerCycle, written before the port is touched. That record, not the Pi's reports, says
+whether it was done already.
 """
 
+import datetime
 import logging
 import re
+import time
 
 from django.utils import timezone
 
-from .models import BootEvent
+from .models import SitePowerCycle
 
 log = logging.getLogger(__name__)
 
@@ -22,13 +24,16 @@ log = logging.getLogger(__name__)
 # `board<i>_tests` is "<test>=<result> ...", in the order they ran.
 BOARD, TEST = "acorn", "power-cycle"
 WHY = "the Acorn's FPGA did not restart with its Pi"
-STAGE = "site-power-cycle"
-# the record's `result`: STARTED until the switch has answered
-STARTED, DONE, FAILED = "started", "done", "failed"
+
+# One that the switch did not confirm may have cut the power all the same, so those have an end too.
+MAX_ATTEMPTS = 3
+# How often to try to switch on a port that an interrupted power cycle may have left off, and the age at which it is
+# left as it is: by then somebody may have switched it off on purpose.
+RETRY_SECONDS, TOO_OLD = 60, datetime.timedelta(days=1)
 
 _BOARD_KEY = re.compile(r"board[0-9]{1,3}")
 # per-port-VLAN switches only: at a flat site (pi<port>) this service has no switch settings
-_HOSTNAME = re.compile(r"pi-sw(?P<switch>[1-9][0-9]*)-p(?P<port>[1-9][0-9]*)")
+_HOSTNAME = re.compile(r"pi-sw(?P<switch>[1-9][0-9]{0,3})-p(?P<port>[1-9][0-9]{0,3})")
 
 
 def card_restarted(detail):
@@ -46,24 +51,23 @@ def card_restarted(detail):
     return True if f"{TEST}=pass" in results else None
 
 
-def last_power_cycle(machine):
-    """The newest STAGE event of `machine`, or None."""
-    return machine.events.filter(stage=STAGE).order_by("-id").first()
-
-
-def already_cycled(machine):
-    """Whether the site has power cycled this Pi and the test has not passed since. An attempt that failed does not
-    count: the port was not cycled."""
-    record = machine.events.filter(stage=STAGE).exclude(detail__result=FAILED).order_by("-id").first()
-    if record is None:
-        return False
-    since = machine.events.filter(stage="fpga-verified", id__gt=record.id)
-    return not any(card_restarted(detail) for detail in since.values_list("detail", flat=True))
+def used_up(machine):
+    """Whether the site has done for `machine` what it does: one power cycle, or MAX_ATTEMPTS that the switch did not
+    confirm, and the test has not passed since."""
+    attempts = 0
+    for record in machine.site_power_cycles.order_by("-id"):
+        since = machine.events.filter(stage="fpga-verified", id__gt=record.event_id)
+        if any(card_restarted(detail) for detail in since.values_list("detail", flat=True)):
+            return False
+        attempts += 1
+        if record.result == SitePowerCycle.DONE or attempts >= MAX_ATTEMPTS:
+            return True
+    return False
 
 
 def power_cycle_once(event):
     """Power cycle the port of the Pi that sent `event`, when the event is the check of the boot it is running, says
-    that the FPGA did not restart, and the site has not done it already. Returns the STAGE event, or None.
+    that the FPGA did not restart, and the site has not done it already. Returns the SitePowerCycle, or None.
 
     The caller passes live events only: a stored copy the broker replays is no news."""
     machine = event.machine
@@ -72,8 +76,8 @@ def power_cycle_once(event):
     if card_restarted(event.detail) is not False:
         return None
     who = f"{machine.serial} ({machine.hostname})"
-    if already_cycled(machine):
-        log.error("%s: %s, and the site has power cycled it once already: the board stays failed", who, WHY)
+    if used_up(machine):
+        log.error("%s: %s, and the site has power cycled it already: the board stays failed", who, WHY)
         return None
     m = _HOSTNAME.fullmatch((machine.hostname or "").split(".")[0])
     if m is None:
@@ -82,34 +86,48 @@ def power_cycle_once(event):
 
     from snmp_switch.views import cycle_port  # the fpgas-online-poe package (pibfpgas.checks E002)
 
-    record = BootEvent.objects.create(machine=machine, boot_id=event.boot_id, stage=STAGE, ts=timezone.now(),
-                                      detail={"why": WHY, "result": STARTED, "hostname": m[0]})
+    record = SitePowerCycle.objects.create(machine=machine, event=event, switch=int(m["switch"]), port=int(m["port"]),
+                                           reason=WHY, at=timezone.now())
     try:
-        cycle_port(int(m["switch"]), int(m["port"]), WHY)
+        cycle_port(record.switch, record.port, WHY)
     except Exception:  # the switch's answer must not stop the consumer; the page says that it failed
         log.exception("%s: %s, and the power cycle failed", who, WHY)
-        return _finish(record, FAILED)
-    return _finish(record, DONE)
+        return _finish(record, SitePowerCycle.FAILED)
+    return _finish(record, SitePowerCycle.DONE)
+
+
+_next_try = 0.0  # time.monotonic()
 
 
 def finish_interrupted():
-    """For the consumer's start: a power cycle that a stop of this service cut short may have left its port off, so
-    switch that port on. It counts as a failed attempt."""
+    """A power cycle that a stop of the consumer cut short may have left its port off: switch that port on. It counts
+    as a failed attempt. For the consumer's start and for every message after it, as the switch may not answer at
+    once; it does its work once every RETRY_SECONDS."""
+    global _next_try
+    if time.monotonic() < _next_try:
+        return
+    _next_try = time.monotonic() + RETRY_SECONDS
     from snmp_switch.switches import open_port, requested_port
 
-    for record in BootEvent.objects.filter(stage=STAGE, detail__result=STARTED).select_related("machine"):
-        m = _HOSTNAME.fullmatch(record.detail["hostname"])
-        log.error("%s (%s): the power cycle of %s was cut short; switching the port on", record.machine.serial, m[0],
-                  record.ts)
-        try:
-            open_port(requested_port({"switch": int(m["switch"]), "port": int(m["port"])})).set(True)
-        except Exception:  # left as it is: the next start tries again
-            log.exception("%s: the port could not be switched on and may be off", m[0])
+    for record in SitePowerCycle.objects.filter(result=SitePowerCycle.STARTED).select_related("machine"):
+        what = f"{record.machine.serial} (switch {record.switch} port {record.port})"
+        if timezone.now() - record.at > TOO_OLD:
+            log.error("%s: the power cycle of %s was cut short long ago; its port is left as it is", what, record.at)
+            _finish(record, SitePowerCycle.FAILED)
             continue
-        _finish(record, FAILED)
+        log.error("%s: the power cycle of %s was cut short; switching the port on", what, record.at)
+        try:
+            state = open_port(requested_port({"switch": record.switch, "port": record.port})).set(True)
+            if state == "off":
+                raise RuntimeError("the switch still reports the port off")
+        except Exception:
+            log.exception("%s: the port could not be switched on and may be off; trying again in %d s", what,
+                          RETRY_SECONDS)
+            continue
+        _finish(record, SitePowerCycle.FAILED)
 
 
 def _finish(record, result):
-    record.detail = {**record.detail, "result": result}
-    record.save(update_fields=["detail"])
+    record.result = result
+    record.save(update_fields=["result"])
     return record

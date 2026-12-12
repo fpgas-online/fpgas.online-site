@@ -19,6 +19,10 @@ TOPICS = ("fpgas/+/pi/+/+", "fpgas/+/gw/+")
 def on_message(client, userdata, msg):
     """One message to fleet.consumer.dispatch, with its retain flag (a stored copy replayed at subscribe)."""
     try:
+        recovery.finish_interrupted()
+    except Exception:
+        log.exception("finishing an interrupted power cycle failed")
+    try:
         handled = consumer.dispatch(msg.topic, msg.payload, retained=bool(msg.retain))
         log.debug("%s -> %s", msg.topic, handled)
     except Exception:

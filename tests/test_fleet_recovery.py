@@ -1,11 +1,14 @@
 """fleet.recovery: the site power cycles an Acorn's Pi once when its boot check says the FPGA did not restart (#204)."""
 
+import datetime
 import json
 
 import pytest
+from django.core.management import call_command
 from django.test import Client
 from django.utils import timezone
-from fleet.models import BootEvent, Machine
+from fleet.management.commands import fleet_consumer
+from fleet.models import BootEvent, Machine, SitePowerCycle
 from pibfpgas.checks import poe_package_can_cycle_a_port
 from snmp_switch import switches
 from snmp_switch import views as poe
@@ -28,6 +31,7 @@ def cycled(monkeypatch):
     """The ports power cycled, with the switch left out."""
     done = []
     monkeypatch.setattr(poe, "cycle_port", lambda *port: done.append(port) or ["off", "on"])
+    monkeypatch.setattr(recovery, "_next_try", 0)
     return done
 
 
@@ -49,7 +53,7 @@ def boots(m, *details):
 
 
 def results(m):
-    return [e.detail["result"] for e in m.events.filter(stage=recovery.STAGE).order_by("id")]
+    return [record.result for record in m.site_power_cycles.order_by("id")]
 
 
 BROKEN = {"result": "error", "mode": "auto", "reason": "the check broke"}  # no board, no test
@@ -60,9 +64,9 @@ def test_the_pi_is_power_cycled_once_and_then_left_failed(cycled, caplog):
     m = machine("a1", "pi-sw2-p42")
     boots(m, KEPT)
     assert cycled == [(2, 42, recovery.WHY)] and results(m) == ["done"]
-    assert "once already" not in caplog.text
+    assert "cycled it already" not in caplog.text
     boots(m, KEPT)  # the power cycle did not help
-    assert "has power cycled it once already" in caplog.text
+    assert "has power cycled it already" in caplog.text
     boots(m, BROKEN, KEPT, NOT_RUN, KEPT, {"result": "missing"}, KEPT)  # nothing here says the card restarted
     assert len(cycled) == 1
 
@@ -103,7 +107,39 @@ def test_a_failed_attempt_does_not_use_up_the_one(monkeypatch, cycled, caplog):
     assert results(m) == ["failed", "done"] and len(cycled) == 1
 
 
-def test_a_stop_in_the_middle_is_recorded_and_the_port_switched_on_at_the_next_start(monkeypatch, cycled):
+def test_attempts_that_the_switch_does_not_confirm_have_an_end(monkeypatch, cycled):
+    """The switch may have cut the power and only its answer gone missing: that must not go on for ever."""
+    m = machine("a1", "pi-sw2-p42")
+    asked = []
+
+    def unconfirmed(*port):
+        asked.append(port)
+        raise poe.CycleFailed("could not be switched off (no answer)")
+
+    monkeypatch.setattr(poe, "cycle_port", unconfirmed)
+    boots(m, *[KEPT] * 6)
+    assert results(m) == ["failed"] * 3 and len(asked) == 3
+    boots(m, PASSED, KEPT)  # the card restarted: what went before is over
+    assert len(asked) == 4
+
+
+class Port:
+    """A switch port that gives `answers` in turn."""
+
+    def __init__(self, *answers):
+        self.answers, self.sent, self.asked = list(answers), [], []
+
+    def set(self, on):
+        self.sent.append(on)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.fixture()
+def cut_short(monkeypatch, cycled):
+    """A Pi whose power cycle a stop of the consumer cut short, and a way to say what its port answers next."""
     m = machine("a1", "pi-sw2-p42")
 
     def killed(*port):
@@ -114,25 +150,73 @@ def test_a_stop_in_the_middle_is_recorded_and_the_port_switched_on_at_the_next_s
     with pytest.raises(SystemExit):
         consumer.dispatch("fpgas/welland/pi/a1/event", body)
     assert results(m) == ["started"]
-    sent, answers = [], [RuntimeError("no answer"), "on"]
 
-    class Port:
-        def set(self, on):
-            sent.append(on)
-            answer = answers.pop(0)
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
+    def answers(*those):
+        port = Port(*those)
+        monkeypatch.setattr(switches, "requested_port", port.asked.append)
+        monkeypatch.setattr(switches, "open_port", lambda ref: port)
+        return port
 
-    asked = []
-    monkeypatch.setattr(switches, "requested_port", lambda body: asked.append(body))
-    monkeypatch.setattr(switches, "open_port", lambda ref: Port())
+    m.answers = answers
+    return m
+
+
+class Message:
+    topic, payload, retain = "fpgas/welland/pi/zz/event", b"not json", False
+
+
+def test_the_port_of_one_cut_short_is_switched_on_while_the_consumer_runs(monkeypatch, cut_short):
+    port = cut_short.answers(RuntimeError("no answer"), "off", "on")
+    now = [1000.0]
+    monkeypatch.setattr(recovery.time, "monotonic", lambda: now[0])
+    recovery.finish_interrupted()  # as the consumer starts
+    fleet_consumer.on_message(None, None, Message)
+    assert port.sent == [True] and results(cut_short) == ["started"]  # the next try has its time
+    for expected in ("started", "failed", "failed"):
+        now[0] += 60
+        fleet_consumer.on_message(None, None, Message)
+        assert results(cut_short) == [expected]
+    assert port.sent == [True] * 3 and port.asked[0] == {"switch": 2, "port": 42}
+
+
+def test_the_consumer_looks_for_one_cut_short_as_it_starts(monkeypatch, cut_short):
+    port = cut_short.answers("on")
+
+    class Broker:
+        def __init__(self, *args):
+            assert port.sent == [True]  # before any message
+
+        def connect(self, *args):
+            pass
+
+        def loop_forever(self, **kwargs):
+            pass
+
+    monkeypatch.setattr(fleet_consumer.mqtt, "Client", Broker)
+    call_command("fleet_consumer")
+    assert results(cut_short) == ["failed"]
+
+
+def test_an_old_one_is_closed_and_its_port_left_as_it_is(cut_short, caplog):
+    port = cut_short.answers()
+    cut_short.site_power_cycles.update(at=timezone.now() - datetime.timedelta(hours=25))
     recovery.finish_interrupted()
-    assert results(m) == ["started"]  # the port may still be off: the next start tries again
+    assert results(cut_short) == ["failed"] and port.sent == [] and "left as it is" in caplog.text
+
+
+def test_what_the_broker_brings_is_never_taken_for_the_sites_own_record(settings, cycled):
+    """Anyone on the Pis' network can send an event of any stage."""
+    settings.DOMAIN_NAME = WELLAND
+    m = machine("a1", "pi-sw2-p42")
+    for result in ("started", "done"):
+        body = json.dumps({"stage": "site-power-cycle", "boot_id": "b2", "detail": {"result": result, "hostname": "x"}})
+        consumer.dispatch("fpgas/welland/pi/a1/event", body.encode())
     recovery.finish_interrupted()
-    assert results(m) == ["failed"] and sent == [True, True] and asked[0] == {"switch": 2, "port": 42}
-    recovery.finish_interrupted()
-    assert len(sent) == 2
+    client = Client(HTTP_HOST=WELLAND)
+    assert client.get("/fleet/a1/machine.json").json()["machine"]["site_power_cycle"] is None
+    assert 'id="site-power-cycle"' not in client.get("/fleet/a1/").content.decode()
+    boots(m, KEPT)
+    assert len(cycled) == 1
 
 
 def test_a_second_run_in_the_same_boot_does_not_cycle_again(cycled):
@@ -227,12 +311,13 @@ def test_the_hosts_page_says_what_the_site_did(settings, result, words):
     client = Client(HTTP_HOST=WELLAND)
     assert "site-power-cycle" not in client.get("/fleet/a1/").content.decode()
     assert client.get("/fleet/a1/machine.json").json()["machine"]["site_power_cycle"] is None
+    event = BootEvent.objects.create(machine=m, boot_id="b1", stage="fpga-verified", ts=timezone.now(), detail=KEPT)
     for one in ("failed", result):  # the newest counts
-        BootEvent.objects.create(machine=m, boot_id="b1", stage=recovery.STAGE, ts=timezone.now(),
-                                 detail={"why": recovery.WHY, "result": one, "hostname": "pi-sw2-p42"})
+        SitePowerCycle.objects.create(machine=m, event=event, switch=2, port=42, reason=recovery.WHY, result=one,
+                                      at=timezone.now())
     html = client.get("/fleet/a1/").content.decode()
     said = html[html.index('<p id="site-power-cycle">'):].split("</p>")[0]
     assert words in said and recovery.WHY.replace("'", "&#x27;") in said
-    assert ("could not" in said) == (result == "failed")
+    assert ("The port may be off" in said) == (result == "failed")
     sent = client.get("/fleet/a1/machine.json").json()["machine"]["site_power_cycle"]
     assert (sent["result"], sent["reason"]) == (result, recovery.WHY)

@@ -60,6 +60,25 @@ class BootEvent(models.Model):
         indexes = [models.Index(fields=["machine", "stage"], name="fleet_boote_machine_stage")]
 
 
+class SitePowerCycle(models.Model):
+    """A power cycle of a machine's switch port that the site did by itself (fleet.recovery, #204). Not a BootEvent:
+    those are what the Pis say, and the broker takes them from anyone on the Pis' network."""
+
+    # STARTED until the switch has answered; FAILED when it did not confirm both halves, or the consumer was stopped
+    STARTED, DONE, FAILED = RESULTS = ("started", "done", "failed")
+
+    machine = models.ForeignKey(Machine, on_delete=models.CASCADE, related_name="site_power_cycles")
+    event = models.ForeignKey(BootEvent, on_delete=models.CASCADE, related_name="+")  # the report that asked for it
+    switch = models.PositiveIntegerField()
+    port = models.PositiveIntegerField()
+    reason = models.CharField(max_length=200)
+    result = models.CharField(max_length=8, choices=[(r, r) for r in RESULTS], default=STARTED)
+    at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["id"]
+
+
 class GatewayRecord(models.Model):
     """One record the site's gateway published about a board port: a link change (kind "port", from the switch
     poller) or a DHCP lease event (kind "lease", from dnsmasq's script). `doc` is the record as published and
