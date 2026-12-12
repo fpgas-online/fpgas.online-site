@@ -119,7 +119,7 @@ def test_the_widest_switch_fits_about_1300_px_and_a_phone_gets_six_columns():
 
 # every word a box shows, from the page's own vocabularies: none is squeezed, each fits its line or wraps at a space
 BOARD_WORDS = ("Acorn", "Arty A7", "NeTV2", "Fomu", "PCIe card", "TT FPGA", "TT chip", "TT board, not identified",
-               "no board", "TT, not checked this boot", "Acorn + TT FPGA")
+               "no board", "TT board", "Acorn + TT FPGA")
 MODEL_WORDS = ("Pi 3B+", "Pi 3B", "Pi 4B", "Pi 5", "Pi CM4", "Pi 400", "OPi PC", "Pi Zero 2 W")
 
 
@@ -134,7 +134,7 @@ def test_a_box_line_is_never_squeezed_it_fits_or_wraps_at_a_space():
             assert panel.fits(line), (word, line)
     for word in panel.ROLE_WORDS.values():  # a role is one short word on one line (the review of #137)
         assert panel.fits(word) and " " not in word
-    assert panel.wrap("TT, not checked this boot")[-1].endswith("…")  # more than two lines hold: cut, never squeezed
+    assert panel.wrap("a name of far too many words")[-1].endswith("…")  # more than two lines hold: cut, never squeezed
 
 
 # --- what a box shows, from its row -----------------------------------------------------------------------------

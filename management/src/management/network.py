@@ -65,6 +65,7 @@ class Network:
     last_ack: object = None  # datetime | None
     expires: object = None  # datetime | None
     last_ack_source: object = None  # "pi" | "gateway" | None
+    endless: bool = False  # the lease of last_ack never ends (expires is None then, as when nobody said)
 
     @property
     def operational_state(self):
@@ -251,6 +252,7 @@ def _combined(event, boot_id, gateway):
             net = parse(event, bool(boot_id) and event.boot_id == boot_id)
         if gateway_ack is not None and (net.last_ack is None or gateway_ack > net.last_ack):
             net.last_ack, net.last_ack_source, net.expires = gateway_ack, "gateway", _gateway_expiry(gateway)
+            net.endless = gateway.doc.get("expires") == 0  # dnsmasq's lease without an end
     except ValueError as exc:
         return exc
     return net

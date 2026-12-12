@@ -429,7 +429,7 @@ def _page(request, facts):
         "refresh_seconds": switches.REFRESH_SECONDS, "power_url": switches.POWER_URL, "link_url": switches.LINK_URL,
         "switches_json_url": _url(request, "management-switches-json"),
         "switches_url": _url(request, "management-switches"),
-        "machine": entry, "host": host, "net": net, "net_error": facts.net_error,
+        "machine": entry, "host": host, "registered_words": fpga.registered_words(host), "net": net, "net_error": facts.net_error,
         "net_changed": _when(net.event.ts) if net and net.event else "",
         "net_addresses": [(a, _lifetime(a.get("valid_lifetime_s")), _lifetime(a.get("preferred_lifetime_s")))
                           for a in net.addresses] if net else [],

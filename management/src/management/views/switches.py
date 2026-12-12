@@ -252,7 +252,8 @@ def _machine(request, host, observed):
         "memory_title": memory_title,
         # the board's type alone, as /fleet/'s Board column ("Acorn"; "Acorn + TT FPGA" for two); its variant on hover
         "board": " + ".join(b["title"] for b in host.boards) or host.board_type,
-        "board_title": " + ".join(b["type"] for b in host.boards) or host.board_type,
+        # no board reported this boot: the registration's own words, as on /fleet/
+        "board_title": " + ".join(b["type"] for b in host.boards) or ", ".join(host.registered_kinds) or host.board_type,
         "condition": host.condition,
         "mark": states.MARKS[host.condition],
         "state_title": word + (f": {host.why}" if host.why else ""),
