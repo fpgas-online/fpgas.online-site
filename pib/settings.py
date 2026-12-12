@@ -302,7 +302,7 @@ REQUEST_LOG_LEVEL = os.environ.get("DJANGO_REQUEST_LOG_LEVEL", "ERROR").upper()
 # lands here and is left alone.
 LOGGING = None
 
-_PROJECT_APP_LOGGERS = ("pibfpgas", "pistat", "pibdemos", "pibup", "ttsite", "snmp_switch")
+_PROJECT_APP_LOGGERS = ("pibfpgas", "pistat", "pibup", "ttsite", "snmp_switch")
 
 
 def _build_logging(level, request_level):
@@ -374,7 +374,7 @@ FLEET_MQTT = {"host": "127.0.0.1", "port": 1883}
 SWITCH_POLLER_SITE = ""
 # The period of one poll of the switches' board ports.
 SWITCH_POLL_SECONDS = 2
-# How many days of the gateway's port and lease records the fleet consumer keeps (fleet.services.prune_gateway_records);
+# How many days of the gateway's port, lease and netboot records the fleet consumer keeps (fleet.services.prune_gateway_records);
 # the newest record of each switch port is always kept.
 GATEWAY_RECORD_DAYS = 7
 # Whether the poller and the PoE views release a port's DHCP leases when its link goes down or its power is cut. Off

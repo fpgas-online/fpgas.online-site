@@ -140,7 +140,8 @@ def test_upload_lands_in_uploads_on_the_board(c, board, fake_ssh):
     assert r.status_code == 302
     assert r["Location"] == "success?host=pi-sw2-p42"
     assert fake_ssh.connects == [
-        ("10.21.2.42", {"username": "pi", "password": PI_PASSWORD, "timeout": pibup.views.CONNECT_TIMEOUT})
+        ("10.21.2.42", {"username": "pi", "password": PI_PASSWORD, "timeout": pibup.views.CONNECT_TIMEOUT,
+                        "banner_timeout": pibup.views.CONNECT_TIMEOUT, "auth_timeout": pibup.views.CONNECT_TIMEOUT})
     ]
     assert fake_ssh.files["Uploads/blinky.bit"].getvalue() == BITSTREAM
     assert "uploaded to pi-sw2-p42" in c.get("/pibup/" + r["Location"]).content.decode()

@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 
 KINDS = ("registration", "status", "event")
 # The gateway's own records (the switch poller's, dnsmasq's script's): fpgas/<site>/gw/<kind>
-GATEWAY_KINDS = ("port", "lease")
+GATEWAY_KINDS = ("port", "lease", "netboot")
 
 # A Pi's short hostname, in its one spelling (as pibfpgas.pis reads it):
 # pi-sw<s>-p<p>, or pi<p> at a flat site.
@@ -29,7 +29,7 @@ _HOSTNAME_RE = re.compile(r"pi(?:-sw[1-9][0-9]*-p)?[1-9][0-9]*")
 
 def _widget_group(hostname):
     """Channel group the board page for this Pi listens on: pistat_<its
-    short hostname> (dcws.js; the Pi's own pistat curls send there too), or
+    short hostname> (dcws.js), or
     None for a hostname that names no Pi."""
     short = (hostname or "").split(".")[0]
     return f"pistat_{short}" if _HOSTNAME_RE.fullmatch(short) else None
@@ -71,7 +71,9 @@ def _gateway_text(record):
 
 def _bridge_gateway(record):
     """Mirror a stored gateway record into the board page's status log, and a port record into the switch
-    dashboard's group."""
+    dashboard's group. A netboot record goes to neither: one boot sends tens of files, and the dashboard reads them."""
+    if record.kind == "netboot":
+        return
     group = _widget_group(record.hostname)
     if group is not None:
         text = _gateway_text(record)

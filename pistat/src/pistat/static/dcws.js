@@ -3,8 +3,8 @@
 
 // PiID: the switch port (the page's element ids); PiSwitch: the switch, null
 // at a flat site; PiName: the Pi's hostname (pi-sw2-p46, or pi9), which names
-// its status log group -- what the Pi's own pistat curls (/pistat/stat/%l/)
-// and the fleet bridge send to -- and its ping.
+// its status log group, which the fleet consumer sends the Pi's boot stages
+// to, and its ping.
 function PiStatus(PiID, PiSwitch, PiName) {
 
     // What /snmp/status and /snmp/toggle need to find the port: on the
@@ -137,11 +137,12 @@ function PiStatus(PiID, PiSwitch, PiName) {
             addTextAndScrollToBottom(data.message);
 
             // reconnect UI clients to the server(s)
-            if (data.message == "piview: ssh ssh server started.") {
-                   console.log("ssh!");
+            // `status` is a boot stage the Pi's fleet agent reported
+            // (fpgas.online-setup-pi onpi/fleet); a visitor's line has none
+            if (data.status == "ssh-up") {
                    wssh_connect();
             };
-            if (data.status == "cam") {
+            if (data.status == "cam-streaming") {
                    refresh_video_player();
             };
         };
@@ -150,7 +151,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     function check_status(){
 
-        send('checking status: '+PiID);
+        // for this page's own log: every page asks as it loads
+        addTextAndScrollToBottom('checking status: '+PiID);
 
         fetch('/snmp/status', {
           method: 'POST',
@@ -174,7 +176,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
         // retry, so none of the boot messages are missed.
         connect();
 
-        send('reset: '+PiID);
+        // to everyone with the page open: their terminal is about to go
+        send('pressed Reset');
 
         fetch('/snmp/toggle', {
           method: 'POST',
