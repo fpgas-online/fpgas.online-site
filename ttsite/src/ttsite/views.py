@@ -92,7 +92,6 @@ def board(request, slug):
         live=b.live is not None,
         commander_version=commander_version,
         commander_dir=commander_dir,
-        shuttle_url=f"https://tinytapeout.com/chips/{b.shuttle}/" if b.shuttle else "",
         # the Pi's status log group is its hostname: the fleet bridge sends there
         pistat_groups=[b.hostname] if b.live else [],
         can_power_cycle=b.can_power_cycle,

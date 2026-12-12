@@ -1,5 +1,23 @@
 """Curated Tiny Tapeout documentation index shown at /docs/ and linked from board pages."""
 
+# The shuttles the catalogue may name that have a page at tinytapeout.com/chips/<shuttle>/: {shuttle: its short name}.
+# tt03p5 and tt10 have none. That site answers 200 with the title "404 Page not found" for a page it does not have, so
+# a chip is linked only when it is listed here, and tests/test_tt_links.py reads each page's title.
+CHIP_PAGES = {
+    **{f"tt{n:02d}": f"TT{n:02d}" for n in range(1, 10)},
+    "ttsky25a": "SKY 25a",
+    "ttsky25b": "SKY 25b",
+    "ttihp25a": "IHP 25a",
+    "ttgf0p2": "GF 0.2",
+    "ttgf0p3": "GF 0.3",
+}
+
+
+def chip_url(shuttle):
+    """The Tiny Tapeout site's page of a shuttle's chip, or ""."""
+    return f"https://tinytapeout.com/chips/{shuttle}/" if shuttle in CHIP_PAGES else ""
+
+
 SECTIONS = [
     {"title": "Getting started", "links": [
         {"label": "Tiny Tapeout", "url": "https://tinytapeout.com/", "note": "the project"},
@@ -19,7 +37,7 @@ SECTIONS = [
         {"label": "Breakout PCB", "url": "https://github.com/TinyTapeout/breakout-pcb", "note": ""},
     ]},
     {"title": "Chips", "links": [
-        {"label": f"TT{n:02d}", "url": f"https://tinytapeout.com/chips/tt{n:02d}/", "note": ""} for n in range(1, 11)
+        {"label": name, "url": chip_url(shuttle), "note": ""} for shuttle, name in CHIP_PAGES.items()
     ]},
     {"title": "KianV", "links": [
         {"label": "KianV uLinux SoC (TT06)", "url": "https://tinytapeout.com/chips/tt06/tt_um_kianV_rv32ima_uLinux_SoC/", "note": ""},

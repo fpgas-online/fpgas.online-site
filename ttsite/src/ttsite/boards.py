@@ -48,6 +48,7 @@ from dataclasses import dataclass, field, replace
 from fleet.services import SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
 
+from .docs_links import chip_url
 from .models import Board
 
 log = logging.getLogger(__name__)
@@ -251,6 +252,11 @@ class Page:
             said = _said(self.live.identity, "shuttle").lower()
             return said if _SHUTTLE.fullmatch(said) else ""
         return self.row.shuttle
+
+    @property
+    def chip_url(self):
+        """The Tiny Tapeout site's page of its chip, or "" when there is none."""
+        return chip_url(self.shuttle)
 
     @property
     def facts(self):
