@@ -476,46 +476,90 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
     assert seen == [True]
 
 
-# --- fpgas/<site>/gw/netboot: one row a boot attempt (site #196) ---
+# --- fpgas/<site>/gw/netboot: one row a port, the newest file (site #196) ---
 
 
 def netboot(file, at, **over):
     assert send("netboot", {**NETBOOT, "file": file, "at": f"2026-10-14T{at}+00:00", **over}) == "gw/netboot"
 
 
-@pytest.mark.django_db
-def test_the_files_of_one_boot_are_one_row():
-    for file, at in (("bootcode.bin", "01:00:00"), ("start.elf", "01:00:02"), ("kernel8.img", "01:00:30"),
-                     ("bcm2710-rpi-3-b.dtb", "01:01:30")):
-        netboot(file, at)
-    record = GatewayRecord.objects.get()
-    assert (record.kind, record.switch, record.port, record.machine) == ("netboot", 2, 9, None)
-    assert record.at.isoformat() == "2026-10-14T01:01:30+00:00"
-    assert record.doc == {"started_at": "2026-10-14T01:00:00+00:00", "files": 4, "file": "bcm2710-rpi-3-b.dtb",
-                          "address": "10.2.9.2", "kernel_at": "2026-10-14T01:00:30+00:00"}
+def ack(at):
+    iso = f"2026-10-14T{at}+00:00"
+    assert send("lease", {**LEASE, "at": iso, "acked_at": iso}) == "gw/lease"
+
+
+def newest():
+    """(last file, its time, whether a kernel was sent in that boot) of the one port with a netboot record."""
+    (record,) = GatewayRecord.objects.filter(kind="netboot")
+    return record.doc["file"], record.at.strftime("%H:%M:%S"), bool(record.doc["kernel_at"])
 
 
 @pytest.mark.django_db
-def test_a_new_attempt_begins_with_bootcode_bin_or_after_the_gap():
+def test_the_files_of_a_boot_are_one_row_with_the_last_file_and_the_kernel():
     netboot("bootcode.bin", "01:00:00")
-    netboot("kernel8.img", "01:00:10")
-    netboot("bootcode.bin", "01:00:20")  # at once, and the last attempt's kernel is not this one's
-    netboot("start4.elf", "01:02:20")  # exactly the gap: the same attempt
-    netboot("config.txt", "01:04:21")  # a second more than the gap
-    assert [(r.doc["files"], r.doc["file"], bool(r.doc["kernel_at"])) for r in GatewayRecord.objects.order_by("id")] == [
-        (2, "kernel8.img", True), (2, "start4.elf", False), (1, "config.txt", False)]
+    record = GatewayRecord.objects.get()
+    assert (record.kind, record.switch, record.port, record.hostname, record.machine) == (
+        "netboot", 2, 9, "pi-sw2-p9", None)
+    assert newest() == ("bootcode.bin", "01:00:00", False)
+    netboot("kernel8.img", "01:00:30")
+    netboot("bcm2710-rpi-3-b.dtb", "01:02:30")  # exactly the gap after the file before it: the same boot
+    assert newest() == ("bcm2710-rpi-3-b.dtb", "01:02:30", True)
 
 
 @pytest.mark.django_db
-def test_each_port_has_its_own_attempt():
+@pytest.mark.parametrize("kernel", ["kernel8.img", "kernel_2712.img", "vmlinuz", "vmlinuz-6.12-sunxi"])
+def test_each_boards_kernel_is_known_by_its_name(kernel):
+    netboot(kernel, "01:00:00")
+    assert newest()[2] is True
+
+
+@pytest.mark.django_db
+def test_bootcode_bin_begins_another_boot_at_once():
+    netboot("kernel8.img", "01:00:10")
+    netboot("bootcode.bin", "01:00:11")
+    assert newest() == ("bootcode.bin", "01:00:11", False)
+
+
+@pytest.mark.django_db
+def test_a_pi_4_that_restarts_each_minute_begins_another_boot_with_each_lease():
+    ack("01:00:00")
+    netboot("config.txt", "01:00:01")
+    netboot("kernel8.img", "01:00:10")
+    assert newest()[2] is True
+    ack("01:01:00")
+    netboot("config.txt", "01:01:01")
+    assert newest() == ("config.txt", "01:01:01", False)
+
+
+@pytest.mark.django_db
+def test_a_file_after_the_gap_belongs_to_another_boot():
+    netboot("kernel8.img", "01:00:00")
+    netboot("config.txt", "01:02:01")
+    assert newest() == ("config.txt", "01:02:01", False)
+
+
+@pytest.mark.django_db
+def test_a_late_record_and_the_same_one_again_change_nothing():
+    netboot("bootcode.bin", "01:00:00")
+    netboot("start.elf", "01:00:05")
+    netboot("kernel8.img", "01:00:09")
+    netboot("kernel8.img", "01:00:09")
+    netboot("bootcode.bin", "01:00:00")
+    assert newest() == ("kernel8.img", "01:00:09", True)
+
+
+@pytest.mark.django_db
+def test_each_port_has_its_own_row():
     netboot("bootcode.bin", "01:00:00")
     netboot("start4.elf", "01:00:01", port=10, hostname="pi-sw2-p10")
     assert {k: r.doc["file"] for k, r in services.latest_netboots().items()} == {
         (2, 9): "bootcode.bin", (2, 10): "start4.elf"}
+    assert list(services.latest_netboots(switch=2, port=10)) == [(2, 10)]
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("bad", [{"file": None}, {"file": ""}, {"file": "a/b"}, {"file": "<b>"}, {"switch": None},
-                                 {"port": "9"}, {"at": "yesterday"}])
+                                 {"port": "9"}, {"at": "yesterday"}, {"bytes": {"a": 1}}, {"bytes": -1},
+                                 {"address": None}, {"address": 5}, {"address": "x" * 1000}])
 def test_a_netboot_record_that_is_not_right_is_dropped(bad):
     assert send("netboot", {**NETBOOT, **bad}) == "ignored" and not GatewayRecord.objects.exists()

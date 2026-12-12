@@ -7,6 +7,7 @@ implementation: canonical JSON (sorted keys, compact separators) → SHA-256.
 
 import datetime
 import hashlib
+import ipaddress
 import json
 import logging
 import re
@@ -468,11 +469,11 @@ _GATEWAY_HOSTNAME = re.compile(r"pi-sw[0-9]+-p[0-9]+")
 
 
 _NETBOOT_FILE = re.compile(r"[A-Za-z0-9._+-]{1,255}")
-_KERNEL_FILE = re.compile(r"kernel.*\.img")
-# the first file a Pi 3 or older fetches: it begins an attempt, however soon after the last one
+# a Pi's kernel*.img, an Orange Pi's vmlinuz
+_KERNEL_FILE = re.compile(r"kernel.*\.img|vmlinuz.*")
+# the first file a Pi 3 or older fetches: it begins a boot
 _FIRST_FILE = "bootcode.bin"
-# the other Pis begin with files a boot asks for more than once, so for them an attempt ends when no file was sent for
-# this long (the longest wait inside a boot is for one file, the initramfs or the kernel)
+# a file this long after the one before it belongs to another boot
 NETBOOT_GAP_SECONDS = 120
 
 
@@ -525,6 +526,11 @@ def parse_gateway_record(kind, doc):
     if kind == "netboot":
         if not (isinstance(doc.get("file"), str) and _NETBOOT_FILE.fullmatch(doc["file"])):
             raise ValueError(f"file {doc.get('file')!r} is not a file name")
+        if not (_is_int(doc.get("bytes")) and doc["bytes"] >= 0):
+            raise ValueError(f"bytes {doc.get('bytes')!r} is not a whole number")
+        if not isinstance(doc.get("address"), str):
+            raise ValueError("address is not a string")
+        ipaddress.ip_address(doc["address"])  # ValueError when it is not one
         return doc, at
     if doc.get("event") not in LEASE_EVENTS:
         raise ValueError(f"event {doc.get('event')!r} is not one of {LEASE_EVENTS}")
@@ -589,31 +595,34 @@ def prune_gateway_records():
 
 
 def netboot_file(site, doc, at):
-    """Add one sent file (a validated netboot record) to its port's boot attempt, or begin a new attempt with it.
-    One row an attempt, so a device that tries again for days does not fill the table with files. Its `at` is the last
-    file's time, and its doc: the last `file` and its `address`, `started_at`, how many `files`, and `kernel_at`, when
-    a kernel had been sent, or None."""
-    last = (GatewayRecord.objects.filter(site=site, kind="netboot", switch=doc["switch"], port=doc["port"])
-            .order_by("-at", "-id").first())
-    same = (last is not None and doc["file"] != _FIRST_FILE
-            and abs((at - last.at).total_seconds()) <= NETBOOT_GAP_SECONDS)
-    before = last.doc if same else {"started_at": doc["at"], "files": 0, "kernel_at": None}
-    attempt = {"started_at": before["started_at"], "files": before["files"] + 1, "file": doc["file"],
-               "address": doc.get("address"),
-               "kernel_at": before["kernel_at"] or (doc["at"] if _KERNEL_FILE.fullmatch(doc["file"]) else None)}
-    if same:
-        last.at, last.doc = at, attempt
-        last.save(update_fields=["at", "doc"])
-        return last
-    return GatewayRecord.objects.create(site=site, kind="netboot", switch=doc["switch"], port=doc["port"],
-                                        hostname=doc.get("hostname") or "", at=at, doc=attempt)
+    """Keep one sent file (a validated netboot record) as its port's newest. One row a port, updated in place: its `at`
+    and doc["file"] are the last file's, and doc["kernel_at"] is when a kernel was sent in that boot, or None.
+
+    Another boot begins with bootcode.bin (a Pi 3 or older), with the first file after a DHCPACK on the port (every
+    device asks for an address before its first file, and none between two files but a Pi 3, after bootcode.bin), or
+    NETBOOT_GAP_SECONDS after the last file. A record older than the newest, or the same again, changes nothing."""
+    port = {"site": site, "switch": doc["switch"], "port": doc["port"]}
+    row = GatewayRecord.objects.filter(kind="netboot", machine=None, **port).order_by("-id").first()
+    if row is not None and (at < row.at or (at == row.at and doc["file"] == row.doc["file"])):
+        return row
+    kernel_at = doc["at"] if _KERNEL_FILE.fullmatch(doc["file"]) else None
+    if row is None:
+        return GatewayRecord.objects.create(kind="netboot", hostname=doc.get("hostname") or "", at=at,
+                                            doc={"file": doc["file"], "kernel_at": kernel_at}, **port)
+    another_boot = (
+        doc["file"] == _FIRST_FILE or (at - row.at).total_seconds() > NETBOOT_GAP_SECONDS
+        or GatewayRecord.objects.filter(kind="lease", at__gt=row.at, at__lte=at, doc__acked_at__isnull=False, **port)
+        .exclude(doc__acked_at=None).exists())
+    row.doc = {"file": doc["file"], "kernel_at": kernel_at or (None if another_boot else row.doc["kernel_at"])}
+    row.at = at
+    row.save(update_fields=["at", "doc"])
+    return row
 
 
 def latest_netboots(**port):
-    """{(switch, port): GatewayRecord} of the newest boot attempt on each port, or on the one given (switch=, port=)."""
-    newest = (GatewayRecord.objects.filter(kind="netboot", **port).values("switch", "port").annotate(newest=Max("id"))
-              .values("newest"))
-    return {(r.switch, r.port): r for r in GatewayRecord.objects.filter(id__in=newest)}
+    """{(switch, port): GatewayRecord} of the newest netboot file on each port (netboot_file), or on the one given
+    (switch=, port=)."""
+    return {(r.switch, r.port): r for r in GatewayRecord.objects.filter(kind="netboot", machine=None, **port)}
 
 
 def latest_unregistered_acks(**port):

@@ -264,11 +264,18 @@ def fleet_port_of(serial, req=None):
 def test_one_machines_switch_port_is_its_row_of_the_dashboard():
     crowded()
     now = timezone.now()
+    for n, seen in enumerate(fpga.seen_ports().values()):  # a netboot record of its own on every other port (#196)
+        if n % 2:
+            services.gateway_record("welland", "netboot", {
+                "schema": 1, "switch": seen.switch, "port": seen.port, "hostname": f"pi-sw{seen.switch}-p{seen.port}",
+                "at": now.isoformat(), "file": f"file{n}", "bytes": 1, "address": "10.21.1.2"})
     for m in Machine.objects.all():
         host, observed = fpga.host_of(m, now), fpga.seen_ports([m.pk]).get(m.pk)
         assert page.port_of(request(), host, observed) == fleet_port_of(m.serial), m.serial
     on_a_port = [m for m in Machine.objects.all() if fpga.seen_ports([m.pk])]
     assert len(on_a_port) > 10
+    booted = [fleet_port_of(m.serial)["row"]["boot"] for m in on_a_port]
+    assert len({b["netboot_file"] for b in booted if b}) > 5 and None in booted
 
 
 @pytest.mark.django_db

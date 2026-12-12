@@ -1309,9 +1309,9 @@ def test_a_port_with_a_link_or_power_and_no_registered_machine_is_marked_not_reg
     # port 2: a link and power, a neighbour the fleet does not know; port 3: nothing (down, searching)
     assert ports[1]["machines"] == [] and ports[1]["unregistered"] == "?"
     assert ports[1]["unregistered_title"] == ("not registered: a link up and PoE power drawn, and the gateway has "
-                                              "leased no registered machine an address on this port. The "
-                                              "gateway has no record of leasing it an address; no record of a "
-                                              "netboot file sent to it")
+                                              "leased no registered machine an address on this port. Last "
+                                              "DHCP lease to an unregistered device on this port: none on record; "
+                                              "last netboot file sent to this port: none on record")
     assert ports[2]["unregistered"] == "" and ports[2]["state_sort"] == 9
     html = Client(HTTP_HOST=HOSTS[0]).get("/management/switches/").content.decode()
     assert '<div class="mgmt-state-unregistered" title="not registered: a link up' in row_of(html, 2)
@@ -1328,7 +1328,7 @@ def netboot(port, *files, age=0):
 
 
 @pytest.mark.django_db
-def test_a_device_that_is_not_registered_says_how_far_its_boot_got(reader):
+def test_a_port_with_a_device_that_is_not_registered_says_how_far_booting_got(reader):
     """Site #196: a Pi 3 that stops after bootcode.bin, told from one that got its kernel."""
     from fleet.models import GatewayRecord
 
@@ -1336,17 +1336,24 @@ def test_a_device_that_is_not_registered_says_how_far_its_boot_got(reader):
     GatewayRecord.objects.create(site="welland", kind="lease", switch=1, port=2, hostname="pi-sw1-p2", at=leased, doc=ACK)
     netboot(2, "bootcode.bin", age=240)
     boot = ports_json()[1]["boot"]
-    at = boot["netboot_at"]
-    assert boot == {"leased_at": leased.isoformat(), "netboot_at": at, "netboot_started_at": at, "netboot_files": 1,
-                    "netboot_last_file": "bootcode.bin", "kernel_sent": False,
-                    "words": "the gateway last leased it an address 5 min ago; its last netboot got 1 file, the last "
-                             "of them bootcode.bin 4 min ago, and no kernel"}
+    sent = GatewayRecord.objects.get(kind="netboot").at
+    assert boot == {"leased_at": leased.isoformat(), "netboot_at": sent.isoformat(), "netboot_file": "bootcode.bin",
+                    "kernel_sent": False,
+                    "words": "last DHCP lease to an unregistered device on this port: 5 min ago; last netboot file "
+                             "sent to this port: bootcode.bin, 4 min ago, no kernel in that boot"}
     html = Client(HTTP_HOST=HOSTS[0]).get("/management/switches/").content.decode()
-    assert "its last netboot got 1 file, the last of them bootcode.bin 4 min ago, and no kernel" in row_of(html, 2)
-    netboot(2, "bootcode.bin", "config.txt", "kernel8.img")
+    assert "last netboot file sent to this port: bootcode.bin, 4 min ago, no kernel in that boot" in row_of(html, 2)
+    netboot(2, "kernel8.img")
     boot = ports_json()[1]["boot"]
-    assert boot["kernel_sent"] is True and boot["netboot_files"] == 3
-    assert boot["words"].endswith("got 3 files, the last of them kernel8.img 0 s ago, the kernel included")
+    assert boot["netboot_file"] == "kernel8.img"
+
+
+@pytest.mark.django_db
+def test_a_kernel_sent_is_said(reader):
+    netboot(2, "config.txt", "kernel8.img", "initramfs8")
+    boot = ports_json()[1]["boot"]
+    assert boot["kernel_sent"] is True
+    assert boot["words"].endswith("initramfs8, 0 s ago, a kernel was sent in that boot")
 
 
 @pytest.mark.django_db
@@ -1355,7 +1362,15 @@ def test_a_registered_machines_port_has_its_netboot_and_an_empty_port_nothing(re
     assert ports_json()[1]["boot"] is None and ports_json()[2]["boot"] is None
     netboot(2, "start4.elf")
     boot = ports_json()[1]["boot"]
-    assert boot["netboot_last_file"] == "start4.elf" and "leased_at" not in boot
+    assert boot["netboot_file"] == "start4.elf" and "leased_at" not in boot
+
+
+@pytest.mark.django_db
+def test_a_port_that_is_not_a_board_port_has_no_boot(reader, monkeypatch):
+    netboot(2, "start4.elf")
+    assert ports_json()[1]["boot"] is not None
+    monkeypatch.setattr(page, "port_role", lambda spec, port: "infrastructure")
+    assert ports_json()[1]["boot"] is None
 
 
 @pytest.mark.django_db

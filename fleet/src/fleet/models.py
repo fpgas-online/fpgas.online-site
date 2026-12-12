@@ -65,8 +65,8 @@ class GatewayRecord(models.Model):
     poller), a DHCP lease event or the netboot files sent to it (kinds "lease" and "netboot", from dnsmasq's script).
     `doc` is the record as published and validated (services.parse_gateway_record); the columns are the parts a query
     needs. `machine` is the Pi it was matched to (by MAC first, else by hostname), or None when none is registered yet.
-    A netboot record is one boot attempt, updated with each file (services.netboot_file), and has no machine: dnsmasq
-    does not say which device asked."""
+    A port has one netboot record, updated with each file (services.netboot_file), and it has no machine: dnsmasq does
+    not say which device asked."""
 
     KINDS = ("port", "lease", "netboot")
 

@@ -556,39 +556,36 @@ def power_cell(has_poe, can_power, action, role, no_inventory, poe_title, tt_sit
                         "board has registered on")
 
 
-def boot_progress(attempt, unregistered, leased):
-    """How far the device on a board port got towards registering (site #196), or None for a port with no record and
-    nothing unregistered on it. `attempt`: the port's newest boot attempt (fleet.services.netboot_file), or None;
-    `leased`: when the gateway last leased an unregistered device an address there, or None. Times are ISO 8601;
-    `words` says the same for a reader. `leased_at` is there for an unregistered device only: a registered one's lease
-    is in its own columns."""
-    if attempt is None and not unregistered:
+def boot_progress(netboot, unregistered, leased):
+    """How far booting got on a board port (site #196), or None for a port with no record and nothing unregistered on
+    it. `netboot`: the port's newest netboot file (fleet.services.netboot_file), or None; `leased`: when the gateway
+    last leased an unregistered device an address there, or None. Times are ISO 8601; `words` says the same for a
+    reader. They are the port's records: which device they are of is not known, so nothing here says "it".
+    `leased_at` is there for an unregistered device only: a registered one's lease is in its own columns."""
+    if netboot is None and not unregistered:
         return None
-    doc = attempt.doc if attempt is not None else {}
-    out = {"netboot_at": attempt.at.isoformat() if attempt is not None else None,
-           "netboot_started_at": doc.get("started_at"), "netboot_files": doc.get("files", 0),
-           "netboot_last_file": doc.get("file"), "kernel_sent": bool(doc.get("kernel_at"))}
+    out = {"netboot_at": netboot.at.isoformat() if netboot is not None else None,
+           "netboot_file": netboot.doc["file"] if netboot is not None else None,
+           "kernel_sent": netboot is not None and bool(netboot.doc["kernel_at"])}
     words = []
     if unregistered:
         out["leased_at"] = leased.isoformat() if leased is not None else None
-        words.append(f"the gateway last leased it an address {ago(leased)}" if leased is not None
-                     else "the gateway has no record of leasing it an address")
-    if attempt is None:
-        words.append("no record of a netboot file sent to it")
-    else:
-        files = "1 file" if doc["files"] == 1 else f"{doc['files']} files"
-        words.append(f"its last netboot got {files}, the last of them {doc['file']} {ago(attempt.at)}, "
-                     + ("the kernel included" if doc["kernel_at"] else "and no kernel"))
+        words.append("last DHCP lease to an unregistered device on this port: "
+                     + (ago(leased) if leased is not None else "none on record"))
+    words.append("last netboot file sent to this port: "
+                 + (f"{netboot.doc['file']}, {ago(netboot.at)}, "
+                    + ("a kernel was sent in that boot" if netboot.doc["kernel_at"] else "no kernel in that boot")
+                    if netboot is not None else "none on record"))
     out["words"] = "; ".join(words)
     return out
 
 
 def _row(request, port, hosts, spec=None, can_power=False, vlan_names=None, netdevs=None, house=(), machines=(),
-         has_poe=True, failures=(), known=(), errors_since="", errors_before=None, attempt=None, leased=None):
+         has_poe=True, failures=(), known=(), errors_since="", errors_before=None, netboot=None, leased=None):
     """A port's row: the hardware the gateway last saw on it (`machines`: on_ports's one, the latest), whether its
     network reading is as it should be (`failures`: the inventory check's for this port with no known cause; `known`: those with one;
     `errors_since`, `errors_before`: the previous reading's time and this port's error counters then), then the
-    switch's reading, one value a column (#130). `has_poe`: the switch's model gives the port PoE. `attempt`,
+    switch's reading, one value a column (#130). `has_poe`: the switch's model gives the port PoE. `netboot`,
     `leased`: see boot_progress."""
     name = port.lldp_name or ""
     serial = hosts.get(name.split(".")[0]) if name else None
@@ -605,7 +602,7 @@ def _row(request, port, hosts, spec=None, can_power=False, vlan_names=None, netd
     # something on a board port (a link, or power drawn) where the gateway has leased no registered machine an address
     powered = port.poe_state == "delivering"
     unregistered = UNREGISTERED if not machines and not role and (port.link_up or powered) else ""
-    boot = None if role else boot_progress(attempt, bool(unregistered), leased)
+    boot = None if role else boot_progress(netboot, bool(unregistered), leased)
     vlans_checked = spec is not None and spec is not NO_INVENTORY and (board or role == "gateway trunk")
     errors = error_change(port, errors_since, errors_before)
     net_ok, net_title = net_check(port, has_poe, role, machines, failures, known, vlans_checked, errors)
