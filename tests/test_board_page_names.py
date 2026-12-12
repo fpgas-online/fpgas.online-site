@@ -38,7 +38,8 @@ def test_the_list_says_the_boards_name_its_type_and_when_its_check_passed(c):
     acorn(datetime.timedelta(hours=5))
     html = c.get("/fpgas/").content.decode()
     assert "<h1>acorn-willow</h1>" in html and '<p class="type">Acorn CLE-215+</p>' in html
-    assert "Boot check passed <time datetime=" in html and ">5 h ago</time>" in html
+    # the check runs when the Pi starts, so an old one is of a board that has run since (issue #217)
+    assert "Passed its boot check <time datetime=" in html and ">5 h ago</time>, running since</p>" in html
     assert f"<h1>{ACORN}" not in html
 
 
@@ -49,7 +50,7 @@ def test_the_page_says_the_boards_id_its_host_and_the_checks_result(c):
     assert f'<h1 data-hostname="{ACORN}">acorn-willow &mdash; Acorn CLE-215+</h1>' in html
     assert f"Board 0x0054b48664b04854, on host {ACORN}" in html
     check = html.split('<p id="boot-check">')[1].split("</p>")[0]
-    assert ">2 d ago</time>" in check and "What it tested:" in check
+    assert ">2 d ago</time>, and has been running since" in check and "What was tested:" in check
     for test in ("pcie-link", "ddr"):  # each name leads to what the test is
         assert f'<a href="{check_docs.url(test)}">{test}</a>' in check and check_docs.url(test)
     assert 'href="/fleet/10000000abcdef01/"' in check and c.get("/fleet/10000000abcdef01/").status_code == 200

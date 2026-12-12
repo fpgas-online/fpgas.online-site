@@ -44,7 +44,7 @@ table.button td { border: 1px solid black; text-align: center; padding: 10px; }
         <td><a href="mailto:me@mith.ro,carl@NextDayVideo.com?subject=Helping%20with%20fpgas.online" target="_blank">Help out!</a></td>
       </tr>
     </table>
-    <p>Every board below passed its <a href="{{ boot_check_docs }}">boot check</a>: its host tests it each time it starts.</p>
+    <p>Every board below passed its <a href="{{ boot_check_docs }}">boot check</a>: its Raspberry Pi tests it each time it starts.</p>
   </div>
   <img src="/intro.png" alt="You, through the Internet and a Raspberry Pi, at an FPGA board">
 </div>
@@ -55,7 +55,7 @@ table.button td { border: 1px solid black; text-align: center; padding: 10px; }
   <h1>{{ card.title }}</h1>
   {% if card.types %}<p class="type">{{ card.types }}</p>{% endif %}
   {% if card.note %}<p class="note">{{ card.note }}</p>{% endif %}
-  <p>Boot check passed {{ card.checked }}</p>
+  <p>Passed its boot check {{ card.checked }}, running since</p>
   <a class="use" href="{{ card.pi.hostname }}.html">Use this board</a>
   <video
     id="video-player{{card.pi.port}}"
