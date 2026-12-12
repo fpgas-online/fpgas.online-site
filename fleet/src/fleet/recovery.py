@@ -79,9 +79,13 @@ def is_boot_check(event):
     machine = event.machine
     if event.stage != "fpga-verified" or not event.boot_id or event.boot_id != machine.last_boot_id:
         return False
-    if machine.booted_at is None or timezone.now() - machine.booted_at > BOOT_CHECK_WITHIN:
+    if machine.events.filter(stage=event.stage, boot_id=event.boot_id, id__lt=event.id).exists():
         return False
-    return not machine.events.filter(stage=event.stage, boot_id=event.boot_id, id__lt=event.id).exists()
+    if machine.booted_at is None or timezone.now() - machine.booted_at > BOOT_CHECK_WITHIN:
+        log.error("%s (%s): the first check of this start says %r, but the start was at %s, more than %s ago or not"
+                  " known: no power cycle", machine.serial, machine.hostname, WHY, machine.booted_at, BOOT_CHECK_WITHIN)
+        return False
+    return True
 
 
 def switched_off():

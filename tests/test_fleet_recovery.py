@@ -267,12 +267,13 @@ def test_what_the_broker_brings_is_never_taken_for_the_sites_own_record(settings
 
 
 @pytest.mark.parametrize("minutes, times", [(14, 1), (16, 0), (None, 0)])
-def test_only_a_pi_that_has_just_started_is_power_cycled(cycled, minutes, times):
-    """A check run later is somebody's, who is using the board."""
+def test_only_a_pi_that_has_just_started_is_power_cycled(cycled, caplog, minutes, times):
+    """A check run later is somebody's, who is using the board. The log says that the site left it."""
     m = machine("a1", "pi-sw2-p42")
     started(m, minutes)
     report(m, KEPT)
     assert len(cycled) == times
+    assert ("no power cycle" in caplog.text) == (times == 0)
 
 
 @pytest.mark.parametrize("first", [PASSED, BROKEN])
