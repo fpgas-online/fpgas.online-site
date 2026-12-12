@@ -8,7 +8,7 @@ import pytest
 from pibfpgas.pis import BOARD_PAGES, BOARD_TITLES, DOCS, PAGE_LINKS
 
 SECTIONS = [*(page["links"] for page in BOARD_PAGES.values()), PAGE_LINKS]
-LINKS = [link for _, links in SECTIONS for link in links]
+LINKS = [link for _, links in SECTIONS for link in links] + [page["load"] for page in BOARD_PAGES.values()]
 DOCS_PAGES = sorted({url for _, url in LINKS if url.startswith(DOCS)})
 
 
