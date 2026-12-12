@@ -119,8 +119,8 @@ def board(request, slug):
         library_enabled=bool(settings.TTSITE_LIBRARY_BASE_URL),
         library_base_url=settings.TTSITE_LIBRARY_BASE_URL,
         own_bitstream_url=OWN_BITSTREAM,
-        clock_hz_min=daemon.UPLOAD_CLOCK_HZ_MIN,
-        clock_hz_max=daemon.UPLOAD_CLOCK_HZ_MAX,
+        clock_hz_min=daemon.CLOCK_HZ_MIN,
+        clock_hz_max=daemon.CLOCK_HZ_MAX,
     )
     return render(request, "ttsite/board.html", ctx)
 

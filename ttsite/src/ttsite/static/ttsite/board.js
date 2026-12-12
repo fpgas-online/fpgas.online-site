@@ -383,7 +383,7 @@ function mount() {
       fd.delete('csrfmiddlewaretoken');
       // the clock goes with the load, not with the file: the Pi keeps none for an upload, and a load without one is
       // clocked at 100 Hz by the board's SDK (its BitStream's default; a name with a section in the SDK's config.ini
-      // gets that). The field's own limits (daemon.UPLOAD_CLOCK_HZ_MAX) are checked by the browser before this runs.
+      // gets that). The field's own limits (daemon.CLOCK_HZ_MAX) are checked by the browser before this runs.
       fd.delete('clock_hz');
       const clockHz = form.elements.clock_hz.value ? Number(form.elements.clock_hz.value) : null;
       showMsg('Uploading…', false);

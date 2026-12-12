@@ -29,6 +29,8 @@ import urllib3
 from django.conf import settings
 from django.core.cache import cache
 
+from .daemon import CLOCK_HZ_MAX, CLOCK_HZ_MIN
+
 log = logging.getLogger(__name__)
 
 now = time.monotonic  # the clock deadlines and cache ages are read against; tests replace it
@@ -38,7 +40,6 @@ STALE_SECONDS = 86400  # the last good copy is served while the archive fails
 NOT_PUBLISHED_SECONDS = 60  # a 404 for the index is remembered
 INDEX_MAX_BYTES = 4 * 1024 * 1024
 BIN_MAX_BYTES = 262144
-CLOCK_HZ_MIN, CLOCK_HZ_MAX = 1, 200_000_000  # an index entry's: what the Pi's daemon accepts (fpgas.online-tt server.py)
 CONNECT_TIMEOUT = 3.05
 MIN_READ_TIMEOUT = 0.5
 CHUNK = 65536
