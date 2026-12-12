@@ -156,6 +156,9 @@ def test_tinytapeout_says_setup_port_for_a_board_on_it():
     BootEvent.objects.create(machine=m, boot_id="next", stage="fpga-verifying", ts=timezone.now(), detail={})
     again = c.get(f"/board/tt-{serial}/").content.decode()
     assert "Somebody at the site has to move it." in again and "not ready" not in again
+    assert "<dt>Boot check</dt><dd>failed: setup port</dd>" in again
+    card = c.get("/").content.decode()
+    assert "not offered: setup port" in card and "not ready" not in card
 
 
 @pytest.mark.django_db

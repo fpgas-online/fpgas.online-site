@@ -453,7 +453,7 @@ def test_a_board_whose_check_did_not_pass_keeps_its_page_and_offers_no_controls(
     upload included, while welland did not offer its Pi."""
     m = checked_pi("pi-sw2-p33", ("tt", "tt-fpga", REAL_FPGA), result, reason)
     index = c.get("/").content.decode()
-    assert f'href="/board/{slug}/">Use this board' not in index and f"not offered: boot check {result}" in index
+    assert f'href="/board/{slug}/">Use this board' not in index and "not offered: did not pass its boot check" in index
     html = c.get(f"/board/{slug}/").content.decode()
     assert 'id="tt-commander"' not in html and 'id="tt-gallery"' not in html and 'id="tt-upload"' not in html
     assert 'data-ws-path=""' in html and 'data-commander-js=""' in html
@@ -538,6 +538,7 @@ def test_a_board_that_passed_beside_one_that_failed_says_so(c, commander):
     event.save()
     html = c.get(f"/board/tt-{FPGA4}/").content.decode()
     assert "This board is not offered: it passed, but something else on its Raspberry Pi did not." in html
+    assert "not offered: something else on its Raspberry Pi did not pass" in c.get("/").content.decode()
     assert 'id="tt-check-words"' not in html
     assert 'id="tt-commander"' not in html
 
@@ -738,7 +739,7 @@ def test_a_board_that_is_not_offered_says_when_its_check_ran(c):
     chip_row()
     checked_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"), "fail")
     tiles = section(c.get("/").content.decode(), "asic")
-    assert tiles.count("<article") == 1 and "not offered: boot check fail" in tiles and "Checked when its Raspberry Pi last started, <time" in tiles
+    assert tiles.count("<article") == 1 and "not offered: did not pass its boot check" in tiles and "Checked when its Raspberry Pi last started, <time" in tiles
     html = c.get(f"/board/tt-{CHIP6}/").content.decode()
     assert "<dt>Boot check</dt><dd>fail; checked when its Raspberry Pi last started, <time" in html
     assert "Boards here with this chip" in c.get("/board/tt06/").content.decode()

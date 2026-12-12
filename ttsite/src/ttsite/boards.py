@@ -383,13 +383,15 @@ class Page:
         """For the index card of a reported board with no controls: why, in two or three words."""
         if self.live is None or self.has_commander:
             return ""
+        if self.on_setup_port:  # before "not ready", as on its page: waiting does not help
+            return f"not offered: {SETUP_PORT_REASON}"
         if not self.live.current:
             return "not ready"
-        if self.on_setup_port:
-            return f"not offered: {SETUP_PORT_REASON}"
         if self.live.kind not in (FPGA, ASIC):
             return "not identified"
-        return f"not offered: boot check {self.live.state or 'not run'}"
+        if self.live.result == "pass":  # why_no_controls says the same at length
+            return "not offered: something else on its Raspberry Pi did not pass"
+        return "not offered: did not pass its boot check"
 
     @property
     def why_no_controls(self):
