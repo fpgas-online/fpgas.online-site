@@ -1,4 +1,4 @@
-// Behaviour tests for ttsite's board.js: the Ping button, the status pill, the status log's connection. Run with `node --test`; the page is a small fake.
+// Behaviour tests for ttsite's board.js: the Ping button, the status pill, the status log's connection, the shell's tab. Run with `node --test`; the page is a small fake.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,4 +88,52 @@ test("the status log's connection is tried less and less often, and at 5 s again
   p.sockets.at(-1).onopen();
   p.pass(30000);
   assert.equal(drop(), 5000);
+});
+
+// the page with the Commander's and the shell's tab
+function shellPage() {
+  const button = () => ({ pressed: null, setAttribute(name, value) { assert.equal(name, "aria-pressed"); this.pressed = value; } });
+  const elements = {
+    "ttsite-board": { dataset: { pistatGroups: "pi-sw2-p35" } },
+    "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-commander-panel": { hidden: false },
+    "tt-shell-panel": { hidden: true, dataset: { src: "https://site/wssh/?hostname=10.21.2.35" } },
+    "tt-shell": { frames: [], replaceChildren(frame) { this.frames.push(frame); } },
+    "tt-show-commander": button(), "tt-show-shell": button(), "tt-shell-reconnect": {},
+  };
+  const sockets = [];
+  class WebSocket { constructor() { sockets.push(this); } }
+  const document = {
+    readyState: "complete", cookie: "", addEventListener() {}, createElement: (tag) => ({ tag }),
+    getElementById: (id) => elements[id] || null,
+  };
+  vm.runInNewContext(SOURCE, { document, WebSocket, window: {}, location: { protocol: "https:", host: "tt" }, console, setInterval() {}, setTimeout() {} });
+  return { elements, frames: elements["tt-shell"].frames, says: (data) => sockets[0].onmessage({ data: JSON.stringify(data) }) };
+}
+
+test("the shell starts when its tab is first opened, and the other tab leaves it running", () => {
+  const { elements: e, frames } = shellPage();
+  assert.equal(frames.length, 0, "a page view opens no ssh session");
+  e["tt-show-shell"].onclick();
+  assert.deepEqual(frames.map((f) => [f.tag, f.src]), [["iframe", "https://site/wssh/?hostname=10.21.2.35"]]);
+  assert.deepEqual([e["tt-shell-panel"].hidden, e["tt-commander-panel"].hidden], [false, true]);
+  assert.deepEqual([e["tt-show-shell"].pressed, e["tt-show-commander"].pressed], ["true", "false"]);
+  e["tt-show-commander"].onclick();
+  assert.deepEqual([e["tt-shell-panel"].hidden, e["tt-commander-panel"].hidden], [true, false]);
+  e["tt-show-shell"].onclick();
+  assert.equal(frames.length, 1);
+  e["tt-shell-reconnect"].onclick();
+  assert.equal(frames.length, 2);
+});
+
+test("after a restart of the Pi an open shell connects again, and one never opened stays closed", () => {
+  const p = shellPage();
+  p.says({ message: "ssh is up", status: "ssh-up" });
+  assert.equal(p.frames.length, 0);
+  p.elements["tt-show-shell"].onclick();
+  p.says({ message: "visitor: ssh-up" });
+  assert.equal(p.frames.length, 1, "a visitor's line carries no stage");
+  p.says({ message: "ssh is up", status: "ssh-up" });
+  assert.equal(p.frames.length, 2);
+  assert.match(p.elements["tt-log"].value, /ssh is up\n.*visitor: ssh-up\n/);
 });

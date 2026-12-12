@@ -55,12 +55,30 @@ def test_an_offered_board_shows_its_camera_and_ssh_commands(c, chip, designs):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("chip", ["fpga", "asic"])
+@pytest.mark.parametrize("version", ["0.2.0", ""])
+def test_an_offered_board_has_a_linux_shell_beside_the_commander_which_is_shown_first(c, settings, chip, version):
+    """Issue #16. The frame is made by board.js when its tab is opened: a page view starts no ssh session."""
+    settings.TTSITE_COMMANDER_VERSION = version
+    settings.PI_PW = "cGEmcyt3Pz8="  # base64 of pa&s+w??: "=" may not end the value, nor "&" start another
+    checked_pi("pi-sw2-p35", ("tt", "tt-fpga", {**REAL_FPGA, "chip": chip}), "pass")
+    html = c.get(f"/board/tt-{FPGA4}/").content.decode()
+    assert 'id="tt-show-commander" class="tt-tab" aria-pressed="true">Commander<' in html
+    assert 'id="tt-show-shell" class="tt-tab" aria-pressed="false">Linux shell<' in html
+    assert ('data-src="https://welland.fpgas.online/wssh/?hostname=10.21.2.35&amp;username=pi&amp;title=pi-sw2-p35&amp;'
+            'password=cGEmcyt3Pz8%3D" hidden>') in html
+    assert "<iframe" not in html
+    assert ('id="tt-commander"' in html) is bool(version)
+
+
+@pytest.mark.django_db
 def test_a_board_not_offered_shows_its_camera_only(c):
     """As on the /fpgas/ pages: a Pi whose check did not pass is not offered, so neither is its ssh or its ping."""
     checked_pi("pi-sw2-p35", ("tt", "tt-fpga", REAL_FPGA), "fail", DIP)
     html = c.get(f"/board/tt-{FPGA4}/").content.decode()
     assert "vlc https://" in direct(html) and "ssh " not in direct(html) and "password" not in direct(html)
     assert 'id="tt-ping"' not in html
+    assert "/wssh/" not in html and "Linux shell" not in html
 
 
 @pytest.mark.django_db

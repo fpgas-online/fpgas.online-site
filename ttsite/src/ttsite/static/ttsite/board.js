@@ -49,6 +49,34 @@ function mount() {
     setInterval(refreshStatus, 10000);
   }
 
+  // the two tabs: the Commander, and a terminal on the board's Pi (the site's wssh page, in a frame). The terminal is
+  // an ssh session, so it is opened when its tab is first shown, not with the page. The other tab leaves it running.
+  const shellPanel = document.getElementById('tt-shell-panel');
+  const shell = document.getElementById('tt-shell');
+  let shellOpen = false;
+  function openShell() {
+    const frame = document.createElement('iframe');
+    frame.title = "Linux shell on the board's Raspberry Pi";
+    frame.src = shellPanel.dataset.src;
+    shell.replaceChildren(frame);  // the frame before it goes, and its session with it
+    shellOpen = true;
+  }
+  if (shellPanel && shell) {
+    const commanderPanel = document.getElementById('tt-commander-panel');
+    const toCommander = document.getElementById('tt-show-commander');
+    const toShell = document.getElementById('tt-show-shell');
+    const show = (wantShell) => {
+      shellPanel.hidden = !wantShell;
+      commanderPanel.hidden = wantShell;
+      toShell.setAttribute('aria-pressed', String(wantShell));
+      toCommander.setAttribute('aria-pressed', String(!wantShell));
+      if (wantShell && !shellOpen) openShell();
+    };
+    toCommander.onclick = () => show(false);
+    toShell.onclick = () => show(true);
+    document.getElementById('tt-shell-reconnect').onclick = openShell;
+  }
+
   // pistat status log: subscribe to every group the board is known by
   (d.pistatGroups || '').split(' ').filter(Boolean).forEach((g) => {
     const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/pistat/' + g + '/';
@@ -58,11 +86,16 @@ function mount() {
       let opened = 0;
       ws.onopen = () => { opened = Date.now(); };
       ws.onmessage = (e) => {
+        let data;
         try {
-          appendLog(JSON.parse(e.data).message);
+          data = JSON.parse(e.data);
         } catch {
           appendLog(e.data);
+          return;
         }
+        appendLog(data.message);
+        // the boot stage the Pi's fleet agent reports after a restart; a visitor's line has no status
+        if (data.status === 'ssh-up' && shellOpen) openShell();
       };
       ws.onclose = () => {
         if (opened && Date.now() - opened >= 30000) delay = 5000;

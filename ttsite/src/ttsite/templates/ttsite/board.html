@@ -33,8 +33,13 @@
     <video id="tt-video" class="video-js vjs-fluid" controls autoplay muted playsinline preload="auto" data-setup='{"liveui": true, "sources": [{"src": "{{ board.stream_url }}", "type": "application/x-mpegURL"}]}'></video></section>
     <section class="tt-commander">
       {% if not board.has_commander %}<p class="tt-notice" id="tt-no-controls">{{ board.why_no_controls }}{% if board.on_setup_port %} This page offers no controls for it while it is there; the camera and the power-cycle button are still here.{% else %} This page offers no controls for the board until its Raspberry Pi's boot check has read it and passed; the camera and the power-cycle button are still here.{% endif %}</p>
-      {% elif commander_version %}<div id="tt-commander"></div>
-      {% else %}<p class="tt-notice">Commander bundle not deployed on this server yet (TTSITE_COMMANDER{% if board.commander == "legacy" %}_LEGACY{% endif %}_VERSION is empty).</p>{% endif %}
+      {% else %}<div class="tt-tabs"><button type="button" id="tt-show-commander" class="tt-tab" aria-pressed="true">Commander</button><button type="button" id="tt-show-shell" class="tt-tab" aria-pressed="false">Linux shell</button></div>
+      <div id="tt-commander-panel">{% if commander_version %}<div id="tt-commander"></div>
+      {% else %}<p class="tt-notice">Commander bundle not deployed on this server yet (TTSITE_COMMANDER{% if board.commander == "legacy" %}_LEGACY{% endif %}_VERSION is empty).</p>{% endif %}</div>
+      <div id="tt-shell-panel" data-src="{{ shell_url }}" hidden>
+        <p class="tt-help">A terminal on the Raspberry Pi that hosts the board. The board's serial port belongs to a service on it: to talk to the board itself use the Commander. <button type="button" id="tt-shell-reconnect" class="tt-btn">Reconnect</button></p>
+        <div id="tt-shell" class="tt-shell"></div>
+      </div>{% endif %}
     </section>
   </div>
   {% if board.has_gallery %}
