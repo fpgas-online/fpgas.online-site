@@ -1,5 +1,6 @@
-"""What says which machine is meant is its row, never its serial (fpgas.online-infra#196), and no page shows which row
-that is: the awkward fleet's pages name every machine by its own serial, whatever the rows' primary keys are."""
+"""What says which machine is meant is its row, never its serial (fpgas.online-infra#196). The awkward fleet's pages
+name every machine by its own serial, whatever the rows' primary keys are. (Only the error about a stored record that
+cannot be read names a primary key, so that somebody can find the record; this fleet has no such record.)"""
 
 import re
 from types import SimpleNamespace
