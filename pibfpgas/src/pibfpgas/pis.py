@@ -38,59 +38,70 @@ BOARD_TITLES = {
 }
 
 
-DOCS = "https://docs.fpgas.online/en/latest/boards"
-TEST_DESIGNS = "https://github.com/fpgas-online/fpgas.online-test-designs"
+DOCS = "https://docs.fpgas.online/en/latest"
 
 # What a board page shows for each kind of board the Pi's FPGA check reported
-# (fpga-verified "board<i>"): `links` are (heading, [(text, url), ...])
-# sections of "Useful links", and `demos` says whether the page's demo
+# (fpga-verified "board<i>"): `links` is one section of "Useful links"
+# ((heading, ((text, url), ...))), and `demos` says whether the page's demo
 # buttons are for that kind. The page follows the report: a kind that is not
-# here gets no links and no demo row, and nothing here says which Pi or which
-# port carries which board.
+# here gets no links of its own and no demo row, and nothing here says which
+# Pi or which port carries which board.
+# tests/test_board_page_links.py fetches every docs.fpgas.online page named here.
 BOARD_PAGES = {
     "arty": {
         "demos": True,
-        "links": (
-            ("Digilent Arty A7", (
-                ("Digilent Arty A7: the board here, its wiring and its test designs", f"{DOCS}/arty-a7.html"),
-                ("Digilent's reference for the Arty A7", "https://digilent.com/reference/programmable-logic/arty-a7/start"),
-            )),
-            ("Open source toolchains for its Artix 7 FPGA", (
-                ("F4PGA", "https://f4pga.org"),
-                ("openXC7", "https://github.com/openXC7"),
-            )),
-        ),
+        "links": ("Digilent Arty A7", (
+            ("The Arty A7 here, and what its page offers", f"{DOCS}/user/boards/arty-a7/about.html"),
+            ("How to load a design onto it from this page", f"{DOCS}/user/boards/arty-a7/load.html"),
+            ("Digilent's reference for the Arty A7",
+             "https://digilent.com/reference/programmable-logic/arty-a7/start"),
+            ("openXC7, an open source toolchain for its Artix-7 FPGA", "https://github.com/openXC7"),
+            ("F4PGA, an open source toolchain for its Artix-7 FPGA", "https://f4pga.org"),
+        )),
     },
     "acorn": {
         "demos": False,
-        "links": (
-            ("SQRL Acorn and LiteFury", (
-                ("SQRL Acorn and LiteFury: the board here", f"{DOCS}/acorn/"),
-                ("Acorn wiring", f"{DOCS}/acorn/wiring.html"),
-                ("Acorn PCIe programming and multiboot", f"{DOCS}/acorn/pcie-programming.html"),
-                ("The test designs the board is checked with", TEST_DESIGNS),
-            )),
-        ),
+        "links": ("SQRL Acorn", (
+            ("The Acorn here, and what its page offers", f"{DOCS}/user/boards/acorn/about.html"),
+            ("How to load a design onto it from this page", f"{DOCS}/user/boards/acorn/load.html"),
+            ("The card, its connectors and its wiring", f"{DOCS}/boards/acorn/index.html"),
+            ("openXC7, an open source toolchain for its Artix-7 FPGA", "https://github.com/openXC7"),
+        )),
     },
     "fomu": {
         "demos": False,
-        "links": (
-            ("Fomu EVT", (
-                ("Fomu EVT: the board here", f"{DOCS}/fomu-evt.html"),
-                ("The test designs the board is checked with", TEST_DESIGNS),
-            )),
-        ),
+        "links": ("Fomu EVT", (
+            ("The Fomu EVT here, and what its page offers", f"{DOCS}/user/boards/fomu-evt/about.html"),
+            ("The board and its wiring", f"{DOCS}/boards/fomu-evt/index.html"),
+        )),
     },
     "netv2": {
         "demos": False,
-        "links": (
-            ("Kosagi NeTV2", (
-                ("Kosagi NeTV2: the board here", f"{DOCS}/netv2.html"),
-                ("The test designs the board is checked with", TEST_DESIGNS),
-            )),
-        ),
+        "links": ("Kosagi NeTV2", (
+            ("The NeTV2 here, and what its page offers", f"{DOCS}/user/boards/netv2/about.html"),
+            ("How to load a design onto it from this page", f"{DOCS}/user/boards/netv2/load.html"),
+            ("The board and its wiring", f"{DOCS}/boards/netv2/index.html"),
+            ("openXC7, an open source toolchain for its Artix-7 FPGA", "https://github.com/openXC7"),
+        )),
+    },
+    "tt": {  # only the FPGA demo board is shown here (TT_SHOWN_HERE)
+        "demos": False,
+        "links": ("Tiny Tapeout FPGA demo board", (
+            ("The same board on the Tiny Tapeout site, with the Commander and ready-made designs",
+             "https://tinytapeout.fpgas.online/"),
+            ("What the board is", f"{DOCS}/user/boards/tt-fpga/about.html"),
+            ("How to build and run your own bitstream", f"{DOCS}/user/boards/tt-fpga/own-bitstream.html"),
+        )),
     },
 }
+
+# The links every board page has, whatever the board.
+PAGE_LINKS = ("This page", (
+    ("What each part of this page does", f"{DOCS}/user/boards/board-page.html"),
+    ("What the camera shows", f"{DOCS}/user/boards/camera.html"),
+    ("How to reset the board, and what a reset clears", f"{DOCS}/user/boards/reset.html"),
+    ("How to reach the board with your own ssh client", f"{DOCS}/user/own-ssh-client.html"),
+))
 
 
 # A Tiny Tapeout board is named by what it is, which is its variant.
@@ -200,10 +211,11 @@ class Pi:
 
     @property
     def link_sections(self):
-        """The "Useful links" sections for the boards this Pi reported:
-        (heading, ((text, url), ...)) in the check's order. Empty when the
-        check named no board this site has links for."""
-        return tuple(section for kind in self.kinds for section in BOARD_PAGES.get(kind, {}).get("links", ()))
+        """The "Useful links" sections: (heading, ((text, url), ...)) for each
+        kind of board this Pi reported, in the check's order, then the links
+        every board page has."""
+        own = [BOARD_PAGES[kind]["links"] for kind in self.kinds if kind in BOARD_PAGES]
+        return (*own, PAGE_LINKS)
 
 
 def offered(hostnames=None):

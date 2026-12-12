@@ -152,7 +152,7 @@ def test_an_arty_page_has_the_arty_demos_and_the_arty_links(c):
     for button in ARTY_DEMO_BUTTONS:
         assert f'id="{button}"' in html
     assert '<script src="/demos.js"></script>' in html
-    assert "boards/arty-a7.html" in html and "digilent.com/reference/programmable-logic/arty-a7" in html
+    assert "user/boards/arty-a7/load.html" in html and "digilent.com/reference/programmable-logic/arty-a7" in html
     assert "Acorn" not in html.split("<h1>Useful links</h1>")[1]
 
 
@@ -164,7 +164,7 @@ def test_an_acorn_page_has_no_arty_demos_and_has_the_acorn_links(c):
         assert f'id="{button}"' not in html
     assert "Demos:" not in html and "demos.js" not in html
     links = html.split("<h1>Useful links</h1>")[1]
-    assert "boards/acorn/wiring.html" in links and "boards/acorn/pcie-programming.html" in links
+    assert "user/boards/acorn/load.html" in links and "/boards/acorn/index.html" in links
     assert "Arty" not in links and "arty" not in links
 
 
@@ -175,31 +175,33 @@ def test_the_page_follows_the_board_when_the_pi_reports_another(c):
     Machine.objects.filter(pk=old.pk).update(last_seen=timezone.now() - datetime.timedelta(minutes=1))
     verified_pi("pi-sw2-p46", ("arty", "a7-35"), serial="here")
     html = c.get("/fpgas/pi-sw2-p46.html").content.decode()
-    assert 'id="blink_leds"' in html and "boards/arty-a7.html" in html and "boards/acorn/" not in html
+    assert 'id="blink_leds"' in html and "boards/arty-a7/" in html and "boards/acorn/" not in html
 
 
 @pytest.mark.django_db
 def test_two_kinds_on_one_pi_show_both_kinds_links(c):
     verified_pi("pi-sw2-p9", ("fomu", "evt"), ("arty", "a7-35"))
     html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
-    assert html.index("boards/fomu-evt.html") < html.index("boards/arty-a7.html")
+    assert html.index("user/boards/fomu-evt/") < html.index("user/boards/arty-a7/")
     assert 'id="blink_leds"' in html
 
 
 @pytest.mark.django_db
-def test_a_kind_this_site_has_nothing_for_gets_no_links_and_no_demos(c):
+def test_a_tiny_tapeout_fpga_page_links_the_tiny_tapeout_site_and_has_no_arty_demos(c):
     verified_pi("pi-sw2-p9", ("tt", "tt-fpga"))
     html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
-    assert "Useful links" not in html and "Demos:" not in html and "demos.js" not in html
+    assert "Demos:" not in html and "demos.js" not in html
+    links = html.split("<h1>Useful links</h1>")[1]
+    assert 'href="https://tinytapeout.fpgas.online/"' in links and "user/boards/tt-fpga/own-bitstream.html" in links
+    assert "arty" not in links.lower()
+
+
+@pytest.mark.django_db
+def test_a_kind_this_site_has_nothing_for_gets_the_links_of_every_page_and_no_demos(c):
+    verified_pi("pi-sw2-p9", ("ulx3s", "85f"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert "Demos:" not in html and "demos.js" not in html
+    links = html.split("<h1>Useful links</h1>")[1]
+    assert links.count("<h2>") == 1 and "user/boards/board-page.html" in links
     # the controls every board has are still there
     assert 'id="reset9"' in html and 'id="wssh_if"' in html
-
-
-def test_every_link_of_a_board_page_goes_somewhere():
-    from pibfpgas.pis import BOARD_PAGES
-    for kind, page in BOARD_PAGES.items():
-        assert page["links"], kind
-        for heading, links in page["links"]:
-            assert heading and links, kind
-            for text, url in links:
-                assert text and url.startswith("https://"), (kind, text, url)
