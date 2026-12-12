@@ -180,7 +180,7 @@ def test_an_unknown_serial_is_404():
     r = Client(HTTP_HOST=WELLAND).get("/fleet/nope/")
     html = r.content.decode()
     assert r.status_code == 404 and "<h1>No Raspberry Pi with this serial</h1>" in html  # the site's own page (#201)
-    assert '<span class="mgmt-mono">nope</span>' in html and '<a href="/fleet/">All Raspberry Pis</a>' in html
+    assert '<span class="mgmt-mono mgmt-unknown-serial">nope</span>' in html and '<a href="/fleet/">All Raspberry Pis</a>' in html
     assert html.count('class="mgmt-nav"') == 2
     html = Client(HTTP_HOST=WELLAND).get("/fleet/%3Cb%3Ex/").content.decode()  # the address is shown, never run
     assert "&lt;b&gt;x" in html and "<b>x" not in html

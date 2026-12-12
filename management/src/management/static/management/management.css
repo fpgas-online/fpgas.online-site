@@ -26,7 +26,7 @@
   --m-focus: #0b4f8a;
   --m-good: #1b7a1b;
   --m-bad: #b00020;
-  --m-worst: #e00000;
+  --m-worst: #db0000;
   --m-warn: #955800;
   --m-new: #5e35b1;
   --m-reason: #933;
@@ -345,6 +345,7 @@
 .mgmt-hosts td.mgmt-c-offered a { text-decoration: none; }
 /* #127: Serial and ID in a fixed-width font, so their digits line up */
 /* a serial or an id, in a facts table too (the Pi's own page, #132) */
+.mgmt-unknown-serial { overflow-wrap: anywhere; }  /* from the address: as long as anyone types */
 .mgmt-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
 td.mgmt-c-state-word span { font-weight: 700; }
 .mgmt-hosts td.mgmt-c-serial, .mgmt-hosts td.mgmt-c-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,

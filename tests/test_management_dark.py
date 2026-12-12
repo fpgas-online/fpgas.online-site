@@ -60,7 +60,7 @@ TEXTS = ("text", "text-2", "text-3", "muted", "quiet", "link", "good", "bad", "w
     *((t, "pre") for t in ("text", "focus", "json-str", "json-num", "quiet")),
     ("good", "good-bg"), ("bad", "bad-bg"), ("text-3", "none-bg"), ("warn", "warn-bg"), ("new", "new-bg"),
     *(("bad", b) for b in BOXES),  # a port's Net mark
-    ("faint", "empty-bg"), *((t, "target") for t in ("faint", "link", "good", "bad", "warn", "muted")),
+    ("faint", "empty-bg"), *((t, "target") for t in ("faint", "link", "good", "bad", "worst", "warn", "muted")),
     *(("link", b) for b in ("head", "head-hover", "head-sorted", "stripe")),
     ("toast-text", "toast"),
     *((f"ev-{k}", f"ev-{k}-bg") for k in ("network", "service", "identify", "check", "test", "other")),
