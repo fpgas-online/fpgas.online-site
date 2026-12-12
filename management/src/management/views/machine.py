@@ -23,7 +23,7 @@ from fleet.timeago import ago_time, exact
 
 from fleet import hwid, jsonview, labelart
 
-from .. import check_docs, check_groups, e2e, fpga, localtime, netconsole, network, states
+from .. import check_docs, check_groups, e2e, fpga, localtime, netconsole, network, rootbuild, states
 from . import switches
 from .fpgas import (
     CHECK_WORDS,
@@ -39,6 +39,7 @@ from .fpgas import (
     _visitor_pages,
     boot_mark,
     plan,
+    root_cell,
 )
 from .index import _url
 
@@ -423,6 +424,7 @@ def _page(request, facts):
                                                  facts.groups)
     history_groups = facts.history_groups
     boot = boot_mark(host, timezone.localtime(host.checked).strftime("%-d %b %H:%M") if host.checked else "")[0]
+    root, root_note = root_cell(entry)
     return render(request, "management/machine.html", {
         # its switch port's row, as the switch port dashboard draws it, with the PoE and link buttons (round 6 item 6)
         "switch_port": facts.switch_port, "switch_head_titles": switches.head_titles(),
@@ -465,6 +467,7 @@ def _page(request, facts):
                            int(snap.first_seen.timestamp()),
                            _when(snap.last_confirmed), int(snap.last_confirmed.timestamp()),
                            jsonview.render(snap.document)) for snap in facts.snapshots],
+        "root": root, "root_note": root_note,
         "registration_title": REGISTRATION_TITLE, "boot_title": BOOT_TITLE,
         "events": facts.events, "event_kind_titles": EVENT_KIND_TITLES,
         "zone": localtime.zone_name(),
@@ -585,6 +588,7 @@ def _document(request, facts, console_limit=None):
             "checked": network.utc(host.checked),
             "uptime_s": entry.last_uptime_s if host.uptime else None,  # null: 0 ("none reported") or not checking in
             "boot_id": _null(entry.last_boot_id), "setup_port": host.setup_port, "cameras": _cameras(entry),
+            "root": rootbuild.entry(entry),
         },
         "boards": [{
             "type": b.type, "variant": _null(b.report["variant"]), "id": _null(b.report["id"]), "label": _null(b.label),
@@ -656,7 +660,7 @@ def machine_json(request, serial):
                  | null (not started), "offered": bool, "offered_reason": null | why not, "board_page": null | its
                  visitor page, "online": bool (its last status), "first_seen", "last_seen" | null, "checked" | null,
                  "uptime_s" | null (null once it stops checking in), "boot_id" | null, "setup_port": bool,
-                 "cameras": [as the registration lists them] | null},
+                 "cameras": [as the registration lists them] | null, "root": as registry.json's},
      "boards": [{"type", "variant" | null, "id" | null, "label" | null, "result" | null, "reason" | null,
                  "tests": {check: {"result", "reason", "reported_name"}}, "docs" | null}],         this boot's boards
      "boot_checks": [{"boot_id", "this_boot": bool, "at", "running": bool, "result" | null, "reason" | null,

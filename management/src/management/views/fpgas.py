@@ -17,7 +17,7 @@ from fleet.timeago import ago_time, duration
 from pibfpgas.pis import listed
 from ttsite.middleware import serves_ttsite
 
-from .. import check_docs, check_groups, e2e, fpga, localtime, network, states
+from .. import check_docs, check_groups, e2e, fpga, localtime, network, rootbuild, states
 from .index import _board_reason, _url
 
 # The State column's order when sorted: what needs a person first.
@@ -134,6 +134,7 @@ class Line:
     offered_title: str  # "offered" or "not offered: <why>" (#127: "the 'why not' being a popup / shown on hover")
     notes: list  # short values, one a line: "revision unreadable", "clock 2 h ahead"
     page: str  # the visitor page an offered Pi's ✓ links to
+    root: "RootCell"  # which Pi root image it registered from (#43)
 
 
 # The column headers' titles: what each column is, said once (#129: "What is the differences between Checked and
@@ -150,11 +151,49 @@ HEAD_TITLES = {
     "id": "the id on the board's label (its DNA or USB serial); its name on hover",
     "offered": "offered to visitors: ✓ links its visitor page, ✗ says why not",
     "up": "how long the Pi has been up", "seen": "its last status beat",
+    "root": "when the image of the Pi root it last registered from was built; the image's tag and commit on hover",
     "boot_check": "the boot check of the boot it is running: ✓ passed, ✗ did not pass, ⟳ running, ⊘ not started",
     "check_ran": "when the boot check of the boot it is running reported",
     "check": "✓ ran and passed, ✗ ran and failed, ⊘ should have run but did not, – not applicable",
     "notes": "what the page could not read",
 }
+
+
+@dataclass
+class RootCell:
+    """A Pi's cell in the Root column (#43): when its root's image was built, "–" when its registration names none."""
+    text: str
+    title: str
+    sort: int
+    old: bool = False  # another Pi reports a newer one
+
+
+def _built(build):
+    return timezone.localtime(build.built).strftime("%-d %b %H:%M")
+
+
+def root_cell(machine, newest=None):
+    """(RootCell, a note or ""): `newest` is the newest root any Pi reports, to mark an older one."""
+    try:
+        build = rootbuild.of(machine)
+    except ValueError as exc:  # fail loud, in this Pi's Notes: the rest of the page stands
+        return RootCell("–", f"cannot be read: {exc}", 0), "root unreadable"
+    if build is None:
+        return RootCell("–", "its registration names no root", 0), ""
+    old = newest is not None and build.built < newest.built
+    title = rootbuild.words(build) + (f"; older than the newest root a Pi reports ({_built(newest)})" if old else "")
+    return RootCell(_built(build), title, int(build.built.timestamp()), old), ""
+
+
+def _newest_root(hosts):
+    """The newest root the Pis report; one that cannot be read is said in its own row."""
+    builds = []
+    for host in hosts:
+        try:
+            builds.append(rootbuild.of(host.machine))
+        except ValueError:
+            continue
+    return rootbuild.newest(builds)
 
 
 def boot_mark(host, checked_text=""):
@@ -354,9 +393,12 @@ def _port(host, observed):
             f"{observed.switch:03d}{observed.port:03d}", note)
 
 
-def _line(host, now, pages, columns, detail, observed=None, planned=None):
+def _line(host, now, pages, columns, detail, observed=None, planned=None, newest_root=None):
     fields = fpga.pi_fields(host.machine)
     notes = [fields.note] if fields.note else []
+    root, root_note = root_cell(host.machine, newest_root)
+    if root_note:
+        notes.append(root_note)
     # a board name the page does not know is said, loud, in Notes: the Board cell's "other" is not a value
     notes.extend(f"board {b['kind']!r} not known" for b in host.boards if b["title"] == fpga.OTHER)
     notes.extend(f"board {kind!r} not known" for kind in host.registered_kinds if kind not in fpga.SNAPSHOT_KINDS)
@@ -400,7 +442,7 @@ def _line(host, now, pages, columns, detail, observed=None, planned=None):
                 [check_cell(host, name, link, planned or {}) for name in columns],
                 host.uptime, int(seconds or 0), seen, int(stamp.timestamp()) if stamp else 0, checked,
                 int(host.checked.timestamp()) if checked else 0, SEVERITY[host.condition],
-                offered, "offered" if offered else f"not offered: {why}", notes, page)
+                offered, "offered" if offered else f"not offered: {why}", notes, page, root)
 
 
 def _page(request):
@@ -425,7 +467,9 @@ def _page(request):
     planned = None
     # what needs a person first, then by switch and port (the table's own sort returns to this order)
     observed = fpga.seen_ports()
-    shown = sorted((_line(r, now, pages, columns, fleet, observed.get(r.machine.pk), planned) for r in hosts),
+    newest_root = _newest_root(rows)  # of every Pi, also those a filter hides
+    shown = sorted((_line(r, now, pages, columns, fleet, observed.get(r.machine.pk), planned, newest_root)
+                    for r in hosts),
                    key=lambda line: (line.severity, line.host.place))
     # the Pis that are here, and below them the missing ones (#127: "Move the missing into a seperate table")
     present = [line for line in shown if line.host.condition != MISSING]
@@ -437,6 +481,8 @@ def _page(request):
     off["reload"] = "off"
     return render(request, "management/fpgas.html", {
         "summary": table, "total": total, "everything": everything, "rows": shown,
+        # no column of dashes while no Pi's root says which image it is (#43)
+        "roots": newest_root is not None,
         "tables": [(title, lines) for title, lines in (("", present), ("Missing", missing)) if lines],
         "groups": [(group, len(names), ", ".join(names)) for group, names in groups],
         # a check the docs have no section for says so in its header's title (it sits under "not grouped" too)
@@ -480,6 +526,8 @@ def registry_json(request):
       "check": {"result": "pass" | "fail" | "error" | "missing" | "verifying" | "unknown" (unreadable) | ... | null,
                 "at" | null},
       "setup_port": true | false,
+      "root": null | {"built", "commit", "image" | null, "error": null}
+                   | {"built": null, "commit": null, "image": null, "error": "<what is wrong>"},
       "last_seen" | null, "cameras": [as the registration lists them] | null,
       "network": null | {"state", "administrative_state", "changed", "last_ack" | null,
                          "last_ack_source": "pi" | "gateway" | null, "boot_id", "current_boot": true | false,
@@ -491,6 +539,9 @@ def registry_json(request):
 
     "setup_port" says the machine is registered on the setup / config port (fleet.services.on_setup_port): it is never
     offered and its "check" "result" is "fail" whatever its boards' own results say.
+
+    "root" is the image of the Pi root the machine last registered from (management.rootbuild): when it was built,
+    from which fpgas.online-infra commit, and its tag; null when the registration names none.
 
     "network" is the machine's newest network-state record (management.network): the uplink's operational and
     administrative state, when the record was made, and the last DHCP ACK the Pi itself saw; null when the machine has
@@ -519,6 +570,7 @@ def registry_json(request):
                         "tests": dict(b["reported_tests"])} for b in host.boards],
             "check": {"result": host.state or None, "at": host.checked.isoformat() if host.checked else None},
             "setup_port": host.setup_port,
+            "root": rootbuild.entry(m),
             "last_seen": m.last_seen.isoformat() if m.last_seen else None,
             "cameras": _cameras(m),
             "network": network.summary(networks.get(m.serial)),

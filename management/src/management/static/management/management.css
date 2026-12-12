@@ -311,7 +311,7 @@
 /* a model, a memory, a serial, a port and a time are one value each: they do not break */
 .mgmt-hosts td.mgmt-c-model, .mgmt-hosts td.mgmt-c-memory, .mgmt-hosts td.mgmt-c-serial, .mgmt-hosts td.mgmt-c-port,
 /* every value of the Pi table is one line (#123): a board's name and its id are two columns */
-.mgmt-hosts td.mgmt-c-up, .mgmt-hosts td.mgmt-c-seen, .mgmt-hosts td.mgmt-c-check,
+.mgmt-hosts td.mgmt-c-up, .mgmt-hosts td.mgmt-c-root, .mgmt-hosts td.mgmt-c-seen, .mgmt-hosts td.mgmt-c-check,
 .mgmt-hosts td.mgmt-c-checked, .mgmt-hosts td.mgmt-c-board,
 .mgmt-hosts td.mgmt-c-id { white-space: nowrap; }
 .mgmt-hosts td.mgmt-c-memory { text-align: right; }
@@ -333,6 +333,8 @@
 .mgmt-test-fail, .mgmt-test-fail a { color: var(--m-bad); font-weight: 700; }
 .mgmt-test-none { color: var(--m-faint); }
 .mgmt-test-notrun { color: var(--m-warn); font-weight: 700; }
+/* a root older than the newest one a Pi reports (#43) */
+.mgmt-hosts td.mgmt-root-old { color: var(--m-warn); }
 /* a mark that links its check's docs page keeps its state's colour, not a link's (#132) */
 .mgmt-test-pass a, .mgmt-test-fail a, .mgmt-test-notrun a, .mgmt-test-none a { color: inherit; }
 /* #127: the State is one character, coloured as the summary's badges, the word on hover and for a screen reader */
