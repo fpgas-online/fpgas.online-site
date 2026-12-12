@@ -337,37 +337,58 @@ def test_api_bitstream_rejects_non_post(c, boards):
     assert c.get("/api/board/fpga-1/bitstream").status_code == 405
 
 
-def test_api_enable_invalidates_designs_cache(c, boards, monkeypatch):
-    calls = []
-
-    def fake_designs(b):
-        calls.append(1)
-        return 200, {"enabled": None, "designs": []}
-
-    monkeypatch.setattr(daemon, "designs", fake_designs)
-    monkeypatch.setattr(daemon, "enable", lambda b, name, body: (200, {"ok": True}))
-    c.get("/api/board/fpga-1/designs")
-    assert c.post("/api/board/fpga-1/designs/tt_um_a/enable", data="{}", content_type="application/json").status_code == 200
-    c.get("/api/board/fpga-1/designs")
-    assert len(calls) == 2
+# What the Pi answers to a request that changes its designs. It may have done all of it before an error (issue #225): the
+# board runs the design and a later step failed, or its answer was lost on the way.
+ANSWERS = [(200, {"ok": True}), (404, {"error": "no such design", "detail": ""}),
+           (502, {"error": "REPL task failed", "detail": "x"}), (502, {"error": "Pi unreachable", "detail": "timed out"})]
 
 
-def test_api_bitstream_invalidates_designs_cache(c, boards, monkeypatch):
+@pytest.fixture
+def pi_designs(monkeypatch):
+    """What the Pi says it runs: the test changes ["enabled"]."""
+    says = {"enabled": "tt_um_old"}
+    monkeypatch.setattr(daemon, "designs", lambda b: (200, {"enabled": says["enabled"], "designs": []}))
+    return says
+
+
+def runs(c):
+    return c.get("/api/board/fpga-1/designs").json()["enabled"]
+
+
+@pytest.mark.parametrize("answer", ANSWERS)
+def test_the_list_after_a_run_is_what_the_pi_says_now(c, boards, monkeypatch, pi_designs, answer):
+    def enable(b, name, body):
+        pi_designs["enabled"] = name
+        return answer
+
+    monkeypatch.setattr(daemon, "enable", enable)
+    assert runs(c) == "tt_um_old"
+    r = c.post("/api/board/fpga-1/designs/tt_um_a/enable", data="{}", content_type="application/json")
+    assert (r.status_code, r.json()) == answer
+    assert runs(c) == "tt_um_a"
+
+
+@pytest.mark.parametrize("answer", ANSWERS)
+def test_the_list_after_an_upload_is_what_the_pi_says_now(c, boards, monkeypatch, pi_designs, answer):
     from django.core.files.uploadedfile import SimpleUploadedFile
 
-    calls = []
+    def upload(b, name, fileobj, filename):
+        pi_designs["enabled"] = None  # an upload of the running design's name takes its place
+        return answer
 
-    def fake_designs(b):
-        calls.append(1)
-        return 200, {"enabled": None, "designs": []}
+    monkeypatch.setattr(daemon, "upload", upload)
+    assert runs(c) == "tt_um_old"
+    r = c.post("/api/board/fpga-1/bitstream", {"name": "my_design", "file": SimpleUploadedFile("d.bin", b"\x00")})
+    assert (r.status_code, r.json()) == answer
+    assert runs(c) is None
 
-    monkeypatch.setattr(daemon, "designs", fake_designs)
-    monkeypatch.setattr(daemon, "upload", lambda b, name, fileobj, filename: (201, {"name": name, "size": 1, "evicted": []}))
-    c.get("/api/board/fpga-1/designs")
-    f = SimpleUploadedFile("d.bin", b"\x00")
-    c.post("/api/board/fpga-1/bitstream", {"name": "my_design", "file": f})
-    c.get("/api/board/fpga-1/designs")
-    assert len(calls) == 2
+
+def test_a_run_the_site_refuses_itself_does_not_ask_the_pi_for_its_list_again(c, boards, monkeypatch, pi_designs):
+    assert runs(c) == "tt_um_old"
+    pi_designs["enabled"] = "tt_um_a"
+    r = c.post("/api/board/fpga-1/designs/tt_um_a/enable", data="[]", content_type="application/json")
+    assert r.status_code == 400
+    assert runs(c) == "tt_um_old"
 
 
 def test_api_enable_forwards_body_and_status(c, boards, monkeypatch):
@@ -789,12 +810,16 @@ def test_load_clears_designs_cache_and_passes_hides_upload(c, boards, lib_index,
     assert cache.get("ttsite:designs:fpga-1") is None
 
 
-def test_load_failure_keeps_designs_cache(c, boards, lib_index, lib_daemon, lib_bins):
+@pytest.mark.parametrize("fails", [
+    {"enables": [(502, {"error": "REPL task failed", "detail": "x"}, 1)]},  # the board may run it all the same
+    {"pushes": [(502, {"error": "Pi unreachable", "detail": "timed out"}, 1)]},  # the push may have hidden an upload
+])
+def test_a_load_that_fails_clears_designs_cache_too(c, boards, lib_index, lib_daemon, lib_bins, fails):
     cache.set("ttsite:designs:fpga-1", (200, {"designs": []}), 60)
-    lib_daemon(enables=[(502, {"error": "REPL task failed", "detail": "x"}, 1)])
+    lib_daemon(**fails)
     r = post_load(c, ROW0["id"])
-    assert r.status_code == 502 and r.json() == {"error": "REPL task failed", "detail": "x"}
-    assert cache.get("ttsite:designs:fpga-1") is not None
+    assert r.status_code == 502 and r.json()["error"] == (fails.get("enables") or fails["pushes"])[0][1]["error"]
+    assert cache.get("ttsite:designs:fpga-1") is None
 
 
 # --- the load route, failures

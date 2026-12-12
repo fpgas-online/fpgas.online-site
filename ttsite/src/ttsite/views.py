@@ -183,7 +183,9 @@ def _designs_cache_key(slug):
 
 
 def _forget_designs(b):
-    """Drop the board's cached design list, at each address it answers at (boards.page)."""
+    """Drop the board's cached design list, at each address it answers at (boards.page): after every request that
+    may have changed its designs, whatever the Pi answered. An error can come after the board took the design, or in
+    place of an answer that was lost (issue #225), and the next list then says what the Pi has."""
     cache.delete_many([_designs_cache_key(b.slug), _designs_cache_key(boards.UNLISTED_PREFIX + b.live.usb_serial)])
 
 
@@ -238,8 +240,7 @@ def api_enable(request, slug, name):
     if refusal:
         return refusal
     status, body = daemon.enable(b, name, body)
-    if status < 400:
-        _forget_designs(b)
+    _forget_designs(b)
     return JsonResponse(body, status=status)
 
 
@@ -277,8 +278,7 @@ def api_bitstream(request, slug):
     if name in _library_ids():
         return JsonResponse({"error": f"{name} is a VGA library design; pick another", "detail": ""}, status=409)
     status, body = daemon.upload(b, name, f, f.name)
-    if status < 400:
-        _forget_designs(b)
+    _forget_designs(b)
     return JsonResponse(body, status=status)
 
 
@@ -391,6 +391,7 @@ def api_library_load(request, slug, name):
         return _library_error(409, "a library load is already running on this board")
     try:
         status, body = _load_locked(b, slug, name, entry, deadline)
+        _forget_designs(b)
     finally:
         try:
             locks.delete(key)
@@ -426,7 +427,7 @@ def _held(state, name, sha256):
 
 
 def _load_locked(b, slug, name, entry, deadline):
-    """Steps 3 to 9 of the load, under the board's lock: (status, body)."""
+    """Steps 3 to 8 of the load, under the board's lock: (status, body)."""
     # 3. what the Pi holds
     try:
         status, state = daemon.library_state(b, deadline=deadline)
@@ -460,6 +461,4 @@ def _load_locked(b, slug, name, entry, deadline):
         status, body = daemon.enable(b, name, enable_body, deadline=deadline)
     if status >= 400:
         return status, body
-    # 9. the gallery's next poll sees the new design
-    _forget_designs(b)
     return status, {**body, "pushed": pushed, "hides_upload": hides_upload}
