@@ -268,3 +268,8 @@ def test_a_pi_silent_for_less_keeps_its_board(two):
     check(HOLDER, 300, "h2", USB)
     check(TAKER, 5, "t2", USB)
     assert holder_of(USB) == HOLDER[0]
+
+
+def test_a_board_that_every_pi_let_go_of_is_where_the_newest_report_says(two):
+    check(HOLDER, 4, "h2")  # and the other has been silent for 13 hours
+    assert holder_of(USB) == TAKER[0]
