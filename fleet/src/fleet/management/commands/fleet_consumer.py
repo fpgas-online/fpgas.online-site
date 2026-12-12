@@ -20,11 +20,12 @@ log = logging.getLogger(__name__)
 
 # One per broker: a second client of this name makes the broker end the first one's connection
 CLIENT_ID = "fpgas-site-fleet-consumer"
-# (topic, QoS). QoS 1 waits at the broker while the consumer is away. A status does not (QoS 0): every Pi sends one a
-# minute, they would fill the queue, and an old one would be taken for a sign of life; the broker has each Pi's newest
-# retained. A registration is retained too, but must come before the events that follow it: one of a machine that is
-# not registered is dropped.
-TOPICS = (("fpgas/+/pi/+/registration", 1), ("fpgas/+/pi/+/event", 1), ("fpgas/+/gw/+", 1), ("fpgas/+/pi/+/status", 0))
+# (topic, QoS). QoS 1 waits at the broker while the consumer is away, in a queue of 1000 messages that drops what comes
+# when it is full. So only what is rare and said once waits there. Not a status: every Pi sends one a minute, an old one
+# would be taken for a sign of life, and the broker has each Pi's newest retained. Not the gateway's records: thousands
+# of leases a day would push the check results out. A registration is retained too, but must come before the events that
+# follow it: one of a machine that is not registered is dropped.
+TOPICS = (("fpgas/+/pi/+/registration", 1), ("fpgas/+/pi/+/event", 1), ("fpgas/+/pi/+/status", 0), ("fpgas/+/gw/+", 0))
 # paho's own limit is 120 s between two tries to connect
 RECONNECT_MAX_SECONDS = 10
 

@@ -457,7 +457,7 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
             self.kwargs, self.subscribed = kwargs, []
 
         def reconnect_delay_set(self, **kwargs):
-            pass
+            self.reconnect = kwargs
 
         def subscribe(self, topics):
             self.subscribed += topics
@@ -478,6 +478,8 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
     # the broker keeps what comes while the consumer is away: not a status, of which it has the newest
     assert made[0].kwargs == {"client_id": fleet_consumer.CLIENT_ID, "clean_session": False}
     made[0].on_connect(made[0], None, {}, 0, None)
+    assert made[0].reconnect == {"max_delay": 10}
+    assert ("fpgas/+/gw/+", 0) in made[0].subscribed  # so many that they would push the events out
     kinds = {topic.split("/")[-1]: qos for topic, qos in made[0].subscribed if "/pi/" in topic}
     assert kinds == {"registration": 1, "event": 1, "status": 0} and set(kinds) == set(fleet_consumer.consumer.KINDS)
 

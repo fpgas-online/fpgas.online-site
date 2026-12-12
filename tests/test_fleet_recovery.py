@@ -48,8 +48,9 @@ def started(m, minutes):
     m.save(update_fields=["booted_at"])
 
 
-def report(m, detail, boot_id="b2", retained=False):
-    body = json.dumps({"stage": "fpga-verified", "boot_id": boot_id, "detail": detail}).encode()
+def report(m, detail, boot_id="b2", retained=False, ago=0):
+    ts = (timezone.now() - datetime.timedelta(seconds=ago)).isoformat()
+    body = json.dumps({"stage": "fpga-verified", "boot_id": boot_id, "ts": ts, "detail": detail}).encode()
     assert consumer.dispatch(f"fpgas/welland/pi/{m.serial}/event", body, retained=retained) == "event"
 
 
@@ -425,3 +426,13 @@ def test_the_hosts_page_says_what_the_site_did(settings, result, words, then, po
     assert then in said and ("The port may be off" in said) == port_may_be_off
     sent = client.get("/fleet/a1/machine.json").json()["machine"]["site_power_cycle"]
     assert (sent["result"], sent["reason"]) == (result, recovery.WHY)
+
+
+@pytest.mark.parametrize("ago, ports", [(60, [(2, 9)]), (180, [])])
+def test_a_report_that_waited_at_the_broker_for_long_cycles_nothing(cycled, caplog, ago, ports):
+    """The Pi may have started again and passed since; the site learns of that start only after this report."""
+    m = machine("1000000000000009", "pi-sw2-p9")
+    started(m, 5)
+    report(m, KEPT, ago=ago)
+    assert [port[:2] for port in cycled] == ports
+    assert ("may have started again since" in caplog.text) == (not ports)

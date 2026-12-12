@@ -35,6 +35,9 @@ WHY = "the Acorn's FPGA did not restart with its Pi"
 MAX_ATTEMPTS = 3
 # How long after a Pi's start its boot check has reported.
 BOOT_CHECK_WITHIN = datetime.timedelta(minutes=15)
+# How old a report may be, by its own time. One can wait at the broker while the site is away, and an older one may be of
+# a boot that is over: in less time than this no Pi starts again and has its boards checked.
+REPORT_WITHIN = datetime.timedelta(minutes=2)
 # How often to try to switch on a port that an unfinished power cycle may have left off, and the age at which it is
 # left as it is: by then somebody may have switched it off on purpose.
 RETRY_SECONDS, TOO_OLD = 60, datetime.timedelta(days=1)
@@ -75,7 +78,8 @@ def used_up(machine):
 
 def is_boot_check(event):
     """Whether `event` is the report of the check that its Pi ran as it started: the first one of the boot the Pi is
-    running, and that boot began minutes ago (by the gateway's clock; unknown counts as no)."""
+    running, that boot began minutes ago (by the gateway's clock; unknown counts as no), and the report is fresh (by
+    the Pi's)."""
     machine = event.machine
     if event.stage != "fpga-verified" or not event.boot_id or event.boot_id != machine.last_boot_id:
         return False
@@ -84,6 +88,10 @@ def is_boot_check(event):
     if machine.booted_at is None or timezone.now() - machine.booted_at > BOOT_CHECK_WITHIN:
         log.error("%s (%s): the first check of this start says %r, but the start was at %s, more than %s ago or not"
                   " known: no power cycle", machine.serial, machine.hostname, WHY, machine.booted_at, BOOT_CHECK_WITHIN)
+        return False
+    if timezone.now() - event.ts > REPORT_WITHIN:
+        log.error("%s (%s): the first check of this start says %r, but it is of %s, more than %s ago: the Pi may have"
+                  " started again since, no power cycle", machine.serial, machine.hostname, WHY, event.ts, REPORT_WITHIN)
         return False
     return True
 
