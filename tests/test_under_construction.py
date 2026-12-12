@@ -38,7 +38,7 @@ def test_banner_says_where_to_report_a_fault_and_sends_nobody_to_another_site(c)
     """It used to say "Broken? Try ps1.fpgas.online": other boards, and cameras that were down (2026-12-12)."""
     html = c.get("/fpgas/").content.decode()
     assert "Something broken?" in html
-    assert '<a href="https://github.com/fpgas-online/fpgas.online-site/issues/new" target="_blank"' in html  # the board's page stays open
+    assert '<a href="https://github.com/fpgas-online/fpgas.online-site/issues/new" target="_blank" rel="noopener"' in html  # the board's page stays open
     assert "ps1.fpgas.online" not in html
 
 
