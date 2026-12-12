@@ -47,6 +47,8 @@ import logging
 import re
 from dataclasses import dataclass, field, replace
 
+from django.utils import timezone
+from django.utils.timesince import timesince
 from fleet.services import SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
 
@@ -111,21 +113,24 @@ _NOT_CURRENT = {
     "verifying": "its Raspberry Pi's boot check is running",
 }
 
-# What a visitor can do about a board that is not offered (issue #216).
-WAIT = "Load this page again in a few minutes."
-POWER_CYCLE = ("The power-cycle button may help: it restarts the board and its Raspberry Pi, and the check runs again. "
-               "That takes a few minutes.")
-AT_THE_BOARD = "A power cycle does not repair that: somebody at the site has to."
-BY_US = "A power cycle does not change that: the people who run this site have to."
-# (a test of the boot check, its result) -> what that means to a visitor, and what to do. The check's own words are
-# for who repairs it (Page.check_words).
+# What a visitor can do about a board that is not offered (issue #216). A test's result does not say its cause, so each
+# of these is true whatever the cause is; the check's own words (Page.check_words) are for who repairs it.
+CHECK_AGAIN = ("The Power-cycle board button restarts it and its Raspberry Pi, and the check runs again, which takes a few "
+               "minutes. If this page then says the same, the people who run this site have to look at it.")
+WAIT = ("Load this page again in a few minutes. If it says the same after half an hour, press the Power-cycle board "
+        "button.")
+AT_THE_BOARD = "A power cycle is unlikely to repair that: somebody at the site has to look at it."
+BY_US = "The people who run this site have to look at it."
+# (a test of the boot check, its result) -> what that means to a visitor, and what to do.
 _DID_NOT_PASS = {
-    ("sdk", "fail"): ("its software is not known to work with the chip it carries", BY_US),
-    ("sdk", "error"): ("its software could not be checked", POWER_CYCLE),
+    ("sdk", "fail"): ("the check does not know its software to work with the chip it carries", BY_US),
+    ("sdk", "error"): ("its software could not be checked", CHECK_AGAIN),
     ("dip-switches", "fail"): ("a switch on it is in the wrong position", AT_THE_BOARD),
-    ("wiring", "fail"): ("a cable or a wire between it and its Raspberry Pi is not right", AT_THE_BOARD),
-    ("wiring", "error"): ("its wires could not be tested", POWER_CYCLE),
+    ("wiring", "fail"): ("something on the wires between it and its Raspberry Pi is not right (a cable, a wire, a switch "
+                         "or the chip)", AT_THE_BOARD),
+    ("wiring", "error"): ("its wires could not be tested", CHECK_AGAIN),
 }
+SILENT_FOR_LONG = datetime.timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -143,6 +148,7 @@ class Reported:
     pi: Pi  # where it is now: the Pi's own registration
     pi_serial: str
     checked_in: bool  # whether that Pi has checked in recently
+    last_seen: datetime.datetime  # when it last did
     current: bool  # whether the check named the board in the boot the Pi is running now
     waiting: str  # when not current: what the Pi's check is doing instead
     at: datetime.datetime  # when that Pi's last check that named any board reported, by the Pi's clock
@@ -217,7 +223,7 @@ def reported(usb_serials=None):
             check_reason=_said(board, "reason", MAX_REASON), tests=board["tests"],
             state=str(machine["state"])[:20], offered=current and bool(machine.get("offered")),
             pi=pi, pi_serial=machine["serial"],
-            checked_in=machine["checked_in"], current=current, waiting=waiting, at=machine["last_report_at"])
+            checked_in=machine["checked_in"], last_seen=machine["last_seen"], current=current, waiting=waiting, at=machine["last_report_at"])
     return boards
 
 
@@ -356,24 +362,28 @@ class Page:
         """For a board some Pi reported whose page offers no controls: why, and what helps, for the visitor."""
         if self.live is None or self.has_commander:
             return ""
+        if not self.live.checked_in:
+            silent = timezone.now() - self.live.last_seen
+            helps = CHECK_AGAIN if silent < SILENT_FOR_LONG else AT_THE_BOARD
+            return f"This board is not ready: {self.live.waiting}, {timesince(self.live.last_seen)} ago. {helps}"
         if not self.live.current:
-            starting = self.live.checked_in and self.live.state in _NOT_CURRENT
-            return f"This board is not ready: {self.live.waiting}. {WAIT if starting else POWER_CYCLE}"
+            return f"This board is not ready: {self.live.waiting}. {WAIT if self.live.state in _NOT_CURRENT else CHECK_AGAIN}"
         if self.on_setup_port:
-            return "This board is not offered: its Raspberry Pi is on the setup / config port."
+            return ("This board is not offered: its Raspberry Pi is on the setup / config port, and no board is offered "
+                    "from there. Somebody at the site has to move it.")
         if self.live.kind not in (FPGA, ASIC):
             return ("This board is not offered: its Raspberry Pi's boot check found it and could not read what it is. "
-                    f"{POWER_CYCLE}")
+                    f"{CHECK_AGAIN}")
         if self.live.result == "pass":  # the Pi's check is one for all its boards: another one's failed
             return ("This board is not offered: it passed, but something else on its Raspberry Pi did not. "
-                    f"{POWER_CYCLE}")
-        test = next(((name, said) for name, said in self.live.tests.items() if said in ("fail", "error")), None)
-        if test is None:
-            what, helps = "it did not pass its boot check", POWER_CYCLE
-        else:
-            what, helps = _DID_NOT_PASS.get(
-                test, (f"it did not pass one of its tests ({test[0][:MAX_FIELD]})", POWER_CYCLE))
-        return f"This board is not offered: {what}. {helps}"
+                    f"{CHECK_AGAIN}")
+        failed = [(name, said) for name, said in self.live.tests.items() if said in ("fail", "error")]
+        if not failed:
+            return f"This board is not offered: it did not pass its boot check. {CHECK_AGAIN}"
+        what, helps = _DID_NOT_PASS.get(
+            failed[0], (f"it did not pass one of its tests ({failed[0][0][:MAX_FIELD]})", CHECK_AGAIN))
+        more = " It did not pass other tests either." if len(failed) > 1 else ""
+        return f"This board is not offered: {what}.{more} {helps}"
 
     @property
     def check_words(self):

@@ -34,8 +34,7 @@
     <section class="tt-commander">
       {% if not board.has_commander %}<div class="tt-notice" id="tt-no-controls">
         <p>{{ board.why_no_controls }}</p>
-        <p>The camera still shows the board. Its controls come back when its boot check has passed. Until then:
-          <a href="/#{% if board.kind == "fpga" %}fpga{% else %}asic{% endif %}">boards you can use now</a>.</p>
+        <p><a href="/#{% if board.kind == "fpga" %}fpga{% else %}asic{% endif %}">The list of boards</a> says which ones you can use now.</p>
         {% if board.check_words %}<details id="tt-check-words"><summary>What the boot check said</summary><p>{{ board.check_words }}</p></details>{% endif %}
       </div>
       {% elif commander_version %}<div id="tt-commander"></div>

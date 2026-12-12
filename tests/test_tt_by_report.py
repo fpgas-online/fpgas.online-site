@@ -231,7 +231,9 @@ def test_a_board_the_check_could_not_read_has_a_page_that_says_why(c, commander,
     # the camera, the status and Reset are the Pi's: still there
     assert "/live/pi-sw2-p35.m3u8" in html and 'id="tt-power"' in html and 'id="tt-status"' in html
     index = c.get("/").content.decode()
-    assert '<section id="unknown">' in index and "could not read what it is" in index
+    assert '<section id="unknown">' in index and "<p>not identified</p>" in index
+    assert "Power-cycle board button" not in index  # the card has no such button
+    assert boards.CHECK_AGAIN in html
     assert "main.py is not known to be the SDK" not in index  # its page has the check's words
     r = c.get("/api/board/fpga-3/designs")
     assert r.status_code == 404 and r.json() == {"error": "not an fpga board", "detail": MAIN_PY}
@@ -457,26 +459,27 @@ def test_a_board_whose_check_did_not_pass_keeps_its_page_and_offers_no_controls(
     assert 'id="tt-commander"' not in html and 'id="tt-gallery"' not in html and 'id="tt-upload"' not in html
     assert 'data-ws-path=""' in html and 'data-commander-js=""' in html
     assert "This board is not offered: it did not pass its boot check." in html
-    assert said in html and ('id="tt-check-words"' in html) == bool(reason)
+    assert ('id="tt-check-words"' in html) == bool(reason)
+    assert not reason or said in html.split('id="tt-check-words"')[1]
     assert "/live/pi-sw2-p33.m3u8" in html and 'id="tt-power"' in html  # the camera and the power button stay
     assert controls(c, slug, monkeypatch) == [503, 503, 503, 503]
     from fleet.services import offered_hosts
     assert m.serial not in offered_hosts().values()  # welland does not offer it either: the same rule
 
 
-HELPS, SITE, US = "power-cycle button may help", "somebody at the site has to", "the people who run this site"
+AGAIN, SITE, US = boards.CHECK_AGAIN, boards.AT_THE_BOARD, boards.BY_US
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("tests, what, next_step", [
-    ("sdk=pass wiring=fail", "a cable or a wire between it and its Raspberry Pi is not right", SITE),
-    ("sdk=pass wiring=error", "its wires could not be tested", HELPS),
-    ("sdk=fail", "its software is not known to work with the chip it carries", US),
-    ("sdk=error", "its software could not be checked", HELPS),
+    ("sdk=pass wiring=fail", "something on the wires between it and its Raspberry Pi is not right (a cable, a wire, a switch or the chip)", SITE),
+    ("sdk=pass wiring=error", "its wires could not be tested", AGAIN),
+    ("sdk=fail", "the check does not know its software to work with the chip it carries", US),
+    ("sdk=error", "its software could not be checked", AGAIN),
     ("sdk=pass dip-switches=fail wiring=pass", "a switch on it is in the wrong position", SITE),
-    ("sdk=pass uart=fail", "it did not pass one of its tests (uart)", HELPS),
-    ("sdk=pass uart=not-run", "it did not pass its boot check", HELPS),  # no test says why
-    (7, "it did not pass its boot check", HELPS),  # the broker is open: any type may come
+    ("sdk=pass uart=fail", "it did not pass one of its tests (uart)", AGAIN),
+    ("sdk=pass uart=not-run", "it did not pass its boot check", AGAIN),  # no test says why
+    (7, "it did not pass its boot check", AGAIN),  # the broker is open: any type may come
 ])
 def test_a_visitor_learns_what_is_wrong_and_what_helps(c, commander, tests, what, next_step):
     """Issue #216: the page gave the check's raw words, such as a Python TimeoutExpired with the path of a script."""
@@ -486,9 +489,7 @@ def test_a_visitor_learns_what_is_wrong_and_what_helps(c, commander, tests, what
     event.detail |= {"board0_tests": tests}
     event.save()
     why = boards.page(f"tt-{FPGA4}").why_no_controls
-    assert why.startswith(f"This board is not offered: {what}.") and next_step in why
-    assert not [other for other in {HELPS, SITE, US} - {next_step} if other in why]
-    assert "TimeoutExpired" not in why
+    assert why == f"This board is not offered: {what}. {next_step}"
     html = c.get(f"/board/tt-{FPGA4}/").content.decode()
     words = html.split('id="tt-check-words"')[1].split("</details>")[0]
     assert "TimeoutExpired" in words and "TimeoutExpired" not in html.replace(words, "")
@@ -511,8 +512,23 @@ def test_a_board_whose_pi_is_silent_says_what_may_bring_it_back(c, commander):
     m = checked_pi("pi-sw2-p3", ("tt", "tt-fpga", REAL_FPGA), "pass")
     Machine.objects.filter(pk=m.pk).update(online=False, last_seen=timezone.now() - datetime.timedelta(hours=2))
     why = boards.page(f"tt-{FPGA4}").why_no_controls
-    assert why.startswith("This board is not ready: its Raspberry Pi has stopped reporting.") and HELPS in why
-    assert "pass" not in why
+    assert why == f"This board is not ready: its Raspberry Pi has stopped reporting, 2\xa0hours ago. {AGAIN}"
+    Machine.objects.filter(pk=m.pk).update(last_seen=timezone.now() - datetime.timedelta(days=56))
+    why = boards.page(f"tt-{FPGA4}").why_no_controls
+    assert why.startswith("This board is not ready: its Raspberry Pi has stopped reporting, 1\xa0month")
+    assert why.endswith(f" ago. {SITE}")
+
+
+@pytest.mark.django_db
+def test_several_failed_tests_are_not_said_as_one(c, commander):
+    m = checked_pi("pi-sw2-p3", ("tt", "tt-asic", tt(CHIP6, "asic")[2]), "fail", "x")
+    event = BootEvent.objects.get(machine=m)
+    event.detail |= {"board0_tests": "sdk=error wiring=fail"}
+    event.save()
+    why = boards.page(f"tt-{CHIP6}").why_no_controls
+    assert why == ("This board is not offered: its software could not be checked. It did not pass other tests either. "
+                   f"{AGAIN}")
+    assert 'href="/#asic"' in c.get(f"/board/tt-{CHIP6}/").content.decode()
 
 
 @pytest.mark.django_db
@@ -539,7 +555,7 @@ def test_a_board_whose_pi_has_not_reported_this_boot_is_not_ready(c, commander, 
     assert f'href="/board/{slug}/">Use this board' not in index and "not ready" in index
     html = c.get(f"/board/{slug}/").content.decode()
     assert 'id="tt-commander"' not in html and "This board is not ready: its Raspberry Pi&#x27;s boot check is running" in html
-    assert "Load this page again in a few minutes" in html and HELPS not in html
+    assert boards.WAIT in html and AGAIN not in html
     assert controls(c, slug, monkeypatch) == [503, 503, 503, 503]
 
 

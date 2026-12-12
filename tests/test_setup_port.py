@@ -144,7 +144,7 @@ def test_tinytapeout_says_setup_port_for_a_board_on_it():
     c = Client(HTTP_HOST="tinytapeout.fpgas.online")
     assert "not offered: setup port" in c.get("/").content.decode()
     html = c.get(f"/board/tt-{serial}/").content.decode()
-    assert "its Raspberry Pi is on the setup / config port" in html
+    assert "its Raspberry Pi is on the setup / config port" in html and "Somebody at the site has to move it." in html
     assert 'id="tt-commander"' not in html and 'id="tt-upload"' not in html  # no visitor controls
     assert "<dt>Boot check</dt><dd>failed: setup port, <time" in html and "until its Raspberry Pi's boot check" not in html
 

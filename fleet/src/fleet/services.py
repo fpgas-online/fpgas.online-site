@@ -283,6 +283,8 @@ def found_boards():
 _BOARD_KEY = re.compile(r"board(0|[1-9][0-9]{0,2})")
 # No Pi carries more boards than this; further entries are not read.
 MAX_BOARDS = 16
+# No board's `board<i>_tests` is longer; the rest is not read.
+MAX_TESTS = 2000
 # A `board<i>` entry that is not "<board> <variant> <result>". It is kept, so
 # that a Pi whose report cannot be read is not mistaken for one that
 # reported no board.
@@ -305,7 +307,7 @@ def _reported_boards(detail):
                     if isinstance(key, str) and key.startswith(prefix)}
         reason = detail.get(f"board{index}_reason", "")
         tests = detail.get(f"board{index}_tests", "")
-        tests = [word.partition("=") for word in tests.split()] if isinstance(tests, str) else []
+        tests = [word.partition("=") for word in tests[:MAX_TESTS].split()] if isinstance(tests, str) else []
         boards.append({"board": name, "variant": "" if variant == "-" else variant,
                        "result": result, "reason": reason if isinstance(reason, str) else "",
                        "tests": {name: said for name, _, said in tests if said}, "identity": identity})
