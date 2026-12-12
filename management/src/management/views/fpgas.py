@@ -359,6 +359,7 @@ def _line(host, now, pages, columns, detail, observed=None, planned=None):
     notes = [fields.note] if fields.note else []
     # a board name the page does not know is said, loud, in Notes: the Board cell's "other" is not a value
     notes.extend(f"board {b['kind']!r} not known" for b in host.boards if b["title"] == fpga.OTHER)
+    notes.extend(f"board {kind!r} not known" for kind in host.registered_kinds if kind not in fpga.SNAPSHOT_KINDS)
     port, port_title, sort_port, port_note = _port(host, observed)
     if port_note:
         notes.append(port_note)

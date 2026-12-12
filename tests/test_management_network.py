@@ -664,6 +664,15 @@ def test_the_expiry_is_of_the_same_ack_as_the_last_ack():
 
 
 @pytest.mark.django_db
+def test_an_older_gateway_ack_leaves_the_pis_expiry():
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    net_event(m, doc())  # acked 5 min ago, for two hours
+    with_expiry(gateway_ack(m, NOW - datetime.timedelta(minutes=9)), int(NOW.timestamp()) - 240)
+    assert network.of(m).last_ack_source == "pi"
+    assert network.of(m).expires == NOW + datetime.timedelta(hours=2)
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("expires", [None, 0], ids=["none", "without an end"])
 def test_a_gateway_ack_with_no_expiry_never_leaves_the_pis_old_one(expires):
     m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
@@ -675,7 +684,7 @@ def test_a_gateway_ack_with_no_expiry_never_leaves_the_pis_old_one(expires):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("bad", ["1791940024", -1, True, 10**30])
+@pytest.mark.parametrize("bad", ["1791940024", -1, True, 253402300799, 10**30])
 def test_a_malformed_gateway_expiry_is_that_machines_error(bad):
     m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
     net_event(m, doc())

@@ -312,14 +312,6 @@ class Host:
     setup_port: bool = False  # registered on the setup / config port (fleet.services.on_setup_port): never offered
 
     @property
-    def board_text(self):
-        """Its boards by their labels ("acorn-holly 0x00200c8664b04854 + TT FPGA 4df3..."); with no report this
-        boot, the kinds its registration names; else its board type."""
-        if self.boards:
-            return " + ".join(b["label"] for b in self.boards)
-        return " + ".join(self.registered_kinds) or self.board_type
-
-    @property
     def condition_title(self):
         return CONDITION_TITLES[self.condition]
 

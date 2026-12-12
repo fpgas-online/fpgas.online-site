@@ -24,9 +24,9 @@ and the log is the only place the Pi's bad document is named besides the page th
 
 The gateway's half: fleet.services.latest_gateway_ack(machine), the newest lease GatewayRecord of the machine with an
 acked_at (an ISO 8601 string with an offset). last_ack is the newer of the Pi's own lease.acked_at and that, compared as UTC
-datetimes, and last_ack_source says "pi" or "gateway" (null when neither exists). A machine known only from the
-gateway gets the entry with the record's fields null. A gateway acked_at that is not ISO 8601 with its offset is that
-machine's error, as a bad Pi record is."""
+datetimes, and last_ack_source says "pi" or "gateway" (null when neither exists); expires is of the same ack. A machine
+known only from the gateway gets the entry with the record's fields null. A gateway acked_at that is not ISO 8601 with
+its offset, or an expires that is not a time, is that machine's error, as a bad Pi record is."""
 
 import datetime
 import logging
@@ -219,6 +219,9 @@ def _gateway_ack(record):
         raise error from exc
 
 
+YEAR_9999 = int(datetime.datetime(9999, 1, 1, tzinfo=datetime.timezone.utc).timestamp())
+
+
 def _gateway_expiry(record):
     """When the lease of the gateway's record ends (a datetime; the record has seconds since the epoch, as dnsmasq
     gives it), None where it says none or 0, dnsmasq's lease without an end; ValueError, logged, for anything else."""
@@ -226,13 +229,9 @@ def _gateway_expiry(record):
     if value is None:
         return None
     try:
-        _check(_is_int(value) and value >= 0, value, "expires", "seconds since the epoch")
-        if value == 0:
-            return None
-        try:
-            return datetime.datetime.fromtimestamp(value, datetime.timezone.utc)
-        except (OverflowError, OSError, ValueError):  # past the last year a datetime has
-            raise ValueError(f"expires is {_r(value)}, not a time") from None
+        # the year 9999 is the last a datetime has, and a page's time zone can push the end of it over the edge
+        _check(_is_int(value) and 0 <= value < YEAR_9999, value, "expires", "seconds since the epoch, before 9999")
+        return datetime.datetime.fromtimestamp(value, datetime.timezone.utc) if value else None
     except ValueError as exc:
         error = ValueError(f"gateway lease record {record.pk} of machine {record.machine_id}: {exc}")
         log.warning("%s", error)

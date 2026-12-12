@@ -692,7 +692,7 @@ def machine_json(request, serial):
     "network" is null when the host has sent no network-state record and the gateway has acknowledged it no lease; a
     host known only from the gateway's ack has the record's fields null, "addresses" and "default_routes" empty,
     "lease" null, and "last_ack" the gateway's. "expires" is of the same ack as "last_ack" (null for a lease without
-    an end). "changed" is the record's BootEvent ts, the Pi's own stamp of the event (registry.json's "changed" is
+    an end, or an ack whose record gives none). "changed" is the record's BootEvent ts, the Pi's own stamp of the event (registry.json's "changed" is
     the same); "recorded" is the time inside the record's document ("at"). The lease's "acked_at" and "expires" are
     the record's, as UTC. Times the host stamped (events, checks, "changed") are the Pi's clock.
 
