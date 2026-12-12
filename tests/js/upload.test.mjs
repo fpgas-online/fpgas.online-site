@@ -65,8 +65,8 @@ test("the file goes without leaving the page, and the answer says where it is an
 });
 
 for (const [what, respond, words] of [
-    ["the site's own words", { status: 502, json: { error: "pi-sw2-p9 did not answer, so nothing was uploaded." } },
-        "Upload failed. pi-sw2-p9 did not answer, so nothing was uploaded."],
+    ["the site's own words", { status: 502, json: { error: "The board did not answer, so nothing was uploaded." } },
+        "Upload failed. The board did not answer, so nothing was uploaded."],
     ["the web server's status when it answers itself", { status: 413, statusText: "Request Entity Too Large",
         type: "text/html" }, "Upload failed. The site answered 413 Request Entity Too Large. The file is too large."],
     ["what to do when the page is too old to send", { status: 403, statusText: "Forbidden", type: "text/html" },

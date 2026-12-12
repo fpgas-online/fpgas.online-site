@@ -39,12 +39,14 @@ STALL_TIMEOUT = 10
 UPLOAD_TIMEOUT = 45
 
 # Pressing Reset on the board page cuts PoE and restores it, so the board
-# reboots; it is gone for about two minutes. That is the usual reason an
-# upload finds nobody home, so say so rather than leaving the visitor to
-# guess whether the site or the board is broken.
+# reboots, for about two minutes, and is offered again once its check has
+# passed, up to three later. That is the usual reason an upload finds nobody
+# home, so say so rather than leaving the visitor to guess whether the site or
+# the board is broken. The messages say "the board": a visitor knows it by the
+# name on its page, not by its Pi's hostname, which the log has.
 RETRY_HINT = (
-    "A board takes about two minutes to come back after a Reset, "
-    "so if you just reset this one, give it a moment and try again."
+    "After a Reset a board can be used again in about five minutes, its check included: "
+    "if somebody just reset this one, try again then."
 )
 
 
@@ -114,7 +116,7 @@ def not_offered(request, host):
     was uploaded, and to a visitor what the board is doing (pibfpgas.away)."""
     uploading = request.method == "POST"
     if wants_json(request):
-        return JsonResponse({"error": f"{host} cannot be used just now, so nothing was uploaded. {RETRY_HINT}"},
+        return JsonResponse({"error": f"The board cannot be used just now, so nothing was uploaded. {RETRY_HINT}"},
                             status=404)
     if serves_ttsite(request):  # it has no /fpgas/ and no /fleet/ to lead to
         raise Http404("no Pi of that name has checked in and passed its FPGA check this boot")
@@ -235,19 +237,19 @@ def handle_uploaded_file(f, pi):
         except paramiko.AuthenticationException as e:
             if "timeout" in str(e).lower():  # paramiko's word for a login nobody answered; not a refusal
                 log.exception("%s (%s): no answer to the ssh login", host, ip)
-                raise BoardUnreachable(f"{host} stopped answering, so nothing was uploaded. {RETRY_HINT}") from e
+                raise BoardUnreachable(f"The board stopped answering, so nothing was uploaded. {RETRY_HINT}") from e
             # the board is up and its sshd turned the shared login down.
             # Waiting out a reboot will not change that, so no Reset hint.
             log.exception("%s (%s): ssh login refused", host, ip)
             raise LoginRefused(
-                f"{host} answered, but refused our login, so nothing was uploaded. "
+                "The board answered, but refused our login, so nothing was uploaded. "
                 "That is our fault, not yours -- please report it."
             ) from e
         except (paramiko.SSHException, OSError) as e:
             # refused, unroutable, timed out, half-booted sshd: from here they
             # are all "the board is not there".
             log.exception("%s (%s): ssh connect failed", host, ip)
-            raise BoardUnreachable(f"{host} did not answer, so nothing was uploaded. {RETRY_HINT}") from e
+            raise BoardUnreachable(f"The board did not answer, so nothing was uploaded. {RETRY_HINT}") from e
 
         try:
             guard.moved()
@@ -271,7 +273,7 @@ def handle_uploaded_file(f, pi):
                           f"Uploads/{file_name} on the board is incomplete and must not be loaded.")
             else:
                 detail = f"Uploads/{file_name} could not be opened, so nothing was written to the board."
-            raise TransferFailed(f"{host} answered, but {detail} {RETRY_HINT}") from e
+            raise TransferFailed(f"The board answered, but {detail} {RETRY_HINT}") from e
     finally:
         guard.stop()
         client.close()
