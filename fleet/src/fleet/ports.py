@@ -59,7 +59,7 @@ def is_site_port(name):
 
 # --- the rows ---------------------------------------------------------------------------------------------------------
 
-def _replaced():
+def replaced():
     """The rows with no stamp whose serial has a stamped row on the port its host name says: each is then that
     machine's own history, from before the stamps. A stamped row on another port says nothing about it: any Pi can
     claim any serial, and must not hide a row by that."""
@@ -72,10 +72,10 @@ def _replaced():
 
 def rows():
     """The machines the site knows: what every listing starts from. Setting off: the rows with no stamp, all of them.
-    On: also the stamped ones, and not a row that a stamped one has replaced (_replaced)."""
+    On: also the stamped ones, and not a row that a stamped one has replaced (replaced)."""
     if not port_prefix_on():
         return Machine.objects.filter(verified_port="")
-    return Machine.objects.exclude(_replaced())
+    return Machine.objects.exclude(replaced())
 
 
 def places(serial):
@@ -84,7 +84,32 @@ def places(serial):
     found = Machine.objects.filter(serial=serial).order_by("verified_port")
     if not port_prefix_on():
         return found.filter(verified_port="")
-    return found.annotate(replaced=ExpressionWrapper(_replaced(), BooleanField()))
+    return found.annotate(replaced=ExpressionWrapper(replaced(), BooleanField()))
+
+
+class Several(Exception):
+    """A serial number that more than one port has reported, asked for without a port: which machine is meant is not
+    for the site to choose, as any Pi can claim any serial. `ports` names them ("" for a row with no stamp)."""
+
+    def __init__(self, found):
+        self.ports = [m.verified_port for m in found]
+        super().__init__("more than one switch port has reported this serial number; say which one with ?port=: "
+                         + ", ".join(port or "(empty: from before the gateway named ports)" for port in self.ports))
+
+
+def one(serial, port=None):
+    """The machine that an address with this serial number and `?port=` (None: not given) means, with its
+    latest_snapshot, or None. Several when it could be more than one: a row that a stamped one has replaced is not
+    counted, a Pi that is silent is. With the setting off, `port` is not read."""
+    found = places(serial).select_related("latest_snapshot")
+    if not port_prefix_on():
+        return next(iter(found), None)
+    if port is not None:
+        return next((m for m in found if m.verified_port == port), None)
+    current = [m for m in found if not m.replaced]
+    if len(current) > 1:
+        raise Several(current)
+    return current[0] if current else None
 
 
 def query(verified_port):

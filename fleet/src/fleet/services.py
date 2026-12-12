@@ -13,12 +13,13 @@ import hashlib
 import ipaddress
 import json
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass
 
 from django.conf import settings
-from django.db.models import F, Max, OuterRef, Q, Subquery, TextField
+from django.db.models import F, Max, Min, OuterRef, Q, Subquery, TextField
 from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -548,6 +549,36 @@ def naming(texts):
     return set(events.order_by().values_list("machine_id", flat=True).distinct())
 
 
+def holder(machines, text):
+    """Which of `machines` (reporting_machines()' entries, each naming the board in its last report that named any) a
+    board is on, with ports.port_prefix_on(): `text` is its USB serial, which any Pi can send. The newest report cannot
+    decide it then: a Pi would take another Pi's board by naming it.
+
+    The board stays on the machine that has named it longest without naming other boards instead, until that machine's
+    own check finds no board (its state is "missing"), or it has been silent for MISSING_AFTER. A machine that only
+    restarts, hangs or fails its check keeps its board. So a board that is moved is on its new Pi once the old one has
+    run its check without it. When every machine has let go of it, the newest report says where it was, as without stamps.
+    """
+    now = timezone.now()
+    keeping = [m for m in machines if m["state"] != "missing" and now - m["last_seen"] <= MISSING_AFTER]
+    if len(machines) == 1 or not keeping:
+        return max(machines, key=lambda m: m["last_report"])
+    return min(keeping, key=lambda m: _naming_since(m["machine"], text))
+
+
+def _naming_since(machine, text):
+    """The id of the report with which that machine began to name `text` without naming other boards instead since: its
+    place in the order of arrival. The machine's row from before the stamps (ports.replaced) counts with it, or every
+    Pi would lose its boards to one that claimed them while it registered again."""
+    row = Machine.objects.get(pk=machine)
+    before = Machine.objects.filter(ports.replaced(), serial=row.serial) if row.verified_port else Machine.objects.none()
+    rows = [row.pk, *(m.pk for m in before if m.hostname.split(".")[0] == row.verified_port)]
+    reports = _naming_reports().filter(machine__in=rows).annotate(text=Cast("detail", TextField())).order_by()
+    other = reports.exclude(text__contains=text).aggregate(last=Max("id"))["last"] or 0
+    first = reports.filter(text__contains=text, id__gt=other).aggregate(first=Min("id"))["first"]
+    return math.inf if first is None else first  # it names the board in a form that its JSON does not have
+
+
 # --- the gateway's records (switch poller: fpgas/<site>/gw/port; dnsmasq script: fpgas/<site>/gw/lease and /netboot) ---
 
 PORT_LINKS = ("up", "down", "bounced")
@@ -666,8 +697,8 @@ def match_machine(mac, hostname):
     A MAC is in a registration, so it is what a Pi says, and two rows can have one: a Pi that claims another's, or one
     machine on the port it left and the port it is on. The record names its port by the gateway's own word. So with
     ports.port_prefix_on() it belongs to the row stamped with that very port; only when none there has the MAC, to a
-    row with no stamp, and not to one whose host name is another port's: a Pi that takes over a MAC would put that
-    machine on its own port."""
+    row with no stamp whose host name is that port: of any other, a Pi that takes over its MAC would put the machine on
+    its own port."""
     if not mac:
         return newest_machines().get(hostname) if hostname else None
     found = _machines_with(mac)
@@ -675,9 +706,7 @@ def match_machine(mac, hostname):
         here = [m for m in found if m.verified_port and m.verified_port == hostname]
         if here:
             return max(here, key=lambda m: m.last_seen)
-        found = [m for m in found if not m.verified_port
-                 and (not hostname or not ports.PORT.fullmatch(m.hostname.split(".")[0])
-                      or m.hostname.split(".")[0] == hostname)]
+        found = [m for m in found if not m.verified_port and m.hostname.split(".")[0] == hostname]
     return found[-1] if found else None
 
 
