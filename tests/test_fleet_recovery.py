@@ -8,7 +8,7 @@ from django.core.management import call_command
 from django.test import Client
 from django.utils import timezone
 from fleet.management.commands import fleet_consumer
-from fleet.models import BootEvent, Machine, SitePowerCycle
+from fleet.models import BoardHold, BootEvent, Machine, SitePowerCycle
 from pibfpgas.checks import poe_package_can_cycle_a_port
 from snmp_switch import switches
 from snmp_switch import views as poe
@@ -299,6 +299,42 @@ def test_an_operator_can_switch_it_off_without_a_restart(settings, cycled, tmp_p
     off.unlink()
     boots(m, KEPT)
     assert len(cycled) == 1
+
+
+WILLOW = "0x0054b48664b04854"
+
+
+@pytest.mark.parametrize("end", [{"until": -1}, {"cleared": True}])
+def test_a_check_that_fails_while_the_board_is_held_is_not_made_up_for_when_the_hold_ends(cycled, caplog, end):
+    """Site issue #256: from the end of a hold on, the site does what it does for any board, and nothing late."""
+    m = machine("acorn", "pi-sw2-p4")
+    kept = {**KEPT, "board0_identity_dna": WILLOW}
+    now = timezone.now()
+    hold = BoardHold.objects.create(board=WILLOW, kind="acorn", label="acorn-willow", pi_serial=m.serial, by="x", why="y",
+                                    until=now + datetime.timedelta(minutes=1))
+    report(m, kept)
+    assert cycled == [] and results(m) == [] and "its board is held" in caplog.text
+    if "until" in end:
+        hold.until = now + datetime.timedelta(seconds=end["until"])
+    else:
+        hold.cleared_at = now
+    hold.save()
+    consumer.dispatch(f"fpgas/welland/pi/{m.serial}/status", b"online", retained=False)
+    recovery.finish_interrupted()
+    report(m, kept)  # the same start, checked again by hand
+    assert cycled == [] and results(m) == []
+    boots(m, kept)  # its next start fails too: as for any board, once
+    assert cycled == [(2, 4, recovery.WHY)] and results(m) == ["done"]
+    boots(m, kept)
+    assert len(cycled) == 1
+
+
+def test_a_port_the_site_switched_off_before_the_hold_is_switched_on_during_it(cut_short):
+    port = cut_short.answers("on")
+    BoardHold.objects.create(board=WILLOW, kind="acorn", label="acorn-willow", pi_serial=cut_short.serial, by="x", why="y",
+                             until=timezone.now() + datetime.timedelta(minutes=9))
+    recovery.finish_interrupted()
+    assert port.sent == [True] and results(cut_short) == ["failed"]
 
 
 def test_a_switch_off_file_that_cannot_be_looked_at_counts_as_there(settings, cycled, tmp_path, caplog):
