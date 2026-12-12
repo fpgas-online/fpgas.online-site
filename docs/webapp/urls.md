@@ -28,7 +28,7 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 |---|---|---|
 | `/` | nginx | Redirects to `/fpgas`, which redirects to `/fpgas/` |
 | `/fpgas/` | `pibfpgas` | The list of the offered boards |
-| `/fpgas/HOST.html` | `pibfpgas` | The board's page. When the list does not show that Pi: a page with status 404 that says whether the board is restarting, is being checked or did not pass its check, or that no board has this address. While the board may come back by itself, the page reloads every 30 seconds, until 15 minutes after the Pi stopped or started |
+| `/fpgas/HOST.html` | `pibfpgas` | The board's page. When the list does not show that Pi: a page with status 404 that says whether the board is restarting, is being checked or did not pass its check, or that no board has this address. While the board may come back by itself, the page reloads every 30 seconds, until 15 minutes after the Pi stopped or started, or its network connection came up |
 | `/fpgas/tt.html` | `pibfpgas` | Redirects to `/fpgas/` |
 | `/pibup/upload?host=HOST` | `pibup` | The upload form; a POST copies the file, at most 64 MB, into `Uploads` on the Pi. It answers a redirect to the next row, or [JSON](#answers-of-pibupupload) |
 | `/pibup/success?host=HOST` | `pibup` | The page shown after an upload from a browser without JavaScript: the board's page sends the file itself and stays open |
@@ -66,7 +66,7 @@ the catalogue names the board, its page redirects to the first form.
 | URL | Served by | What it does |
 |---|---|---|
 | `/` | `ttsite` | The boards, grouped by kind; in each group, the boards a visitor can use come first, and the newest chip first among them. A line at the top names the chips and the FPGA boards that can be used now, the newest chip first. KianV boards have cards only when one is connected |
-| `/board/SLUG/` | `ttsite` | The board's page |
+| `/board/SLUG/` | `ttsite` | The board's page. While its Pi restarts or checks the board, the page looks again every 30 seconds and loads itself when that has changed, until 15 minutes after the Pi stopped or started, or its network connection came up |
 | `/board/SLUG/status.json` | `ttsite` | Whether the daemon on the board's Pi answers, and what it reports; kept for five seconds |
 | `/docs/` | `ttsite` | Links to documentation |
 | `/api/board/SLUG/designs` | `ttsite` | The designs on an FPGA board, from the daemon |

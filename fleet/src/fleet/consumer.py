@@ -9,7 +9,6 @@ A topic that begins `port/<port>/` carries the gateway's stamp (fleet.ports).
 It is as foreign as any other while FLEET_MQTT["port_prefix"] is off.
 """
 
-import json
 import logging
 import re
 
@@ -17,7 +16,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from pistat.consumers import SWITCH_EVENTS_GROUP
 
-from . import ports, recovery, services
+from . import ports, recovery, sentjson, services
 
 log = logging.getLogger(__name__)
 
@@ -87,7 +86,7 @@ def _bridge_gateway(record):
 
 def _gateway(topic, kind, site, payload):
     try:
-        doc = json.loads(payload)
+        doc = sentjson.loads(payload)
     except (ValueError, UnicodeDecodeError):
         log.warning("malformed JSON on %s ignored", topic)
         return "ignored"
@@ -142,7 +141,7 @@ def dispatch(topic, payload, retained=False):
     if kind not in KINDS:
         return "ignored"
     try:
-        doc = json.loads(payload)
+        doc = sentjson.loads(payload)
     except (ValueError, UnicodeDecodeError):
         log.warning("malformed JSON on %s ignored", topic)
         return "ignored"

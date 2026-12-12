@@ -4,12 +4,18 @@ A board's page, with its controls, exists only while its Pi has checked in and i
 (fleet.services.is_offered). Just after a Reset that is not so for some minutes, and a visitor who reloads then needs to
 read that the board is restarting, not that the address does not exist. The answer stays a 404 for a program."""
 
-import datetime
-
 from django.shortcuts import render
 from django.utils import timezone
-from fleet.models import BootEvent, Machine
-from fleet.services import machine_hosts, on_setup_port, reporting_machines
+from fleet.models import BootEvent
+from fleet.services import (
+    RELOAD_SECONDS,
+    RESTART_WITHIN,
+    busy_since,
+    link_up_since,
+    machine_hosts,
+    on_setup_port,
+    reporting_machines,
+)
 from fleet.timeago import said_ago_time
 from management.fpga import report_boards
 
@@ -30,31 +36,19 @@ ELSEWHERE = "elsewhere"  # its board is on the Tiny Tapeout site, never on this 
 # The states that end by themselves: their page loads itself again until the board is back, or until a time below ends
 # the state.
 WAITING = (RESTARTING, STARTING, CHECKING)
-RELOAD_SECONDS = 30
-
-# Longer than any restart, and than any boot check: a Pi is back about two minutes after a Reset, and the longest check,
-# a Tiny Tapeout board's, gets three more.
-RESTART_WITHIN = datetime.timedelta(minutes=15)
 
 
-def busy_since(pi):
-    """When the Pi of that machine id began what it is doing while its board is not offered yet: its start, or its boot
-    check when that was run again later. None when it has said neither."""
-    check = BootEvent.objects.filter(machine=pi, stage="fpga-verifying").order_by("-id").first()
-    times = [Machine.objects.get(pk=pi).booted_at, check and check.ts]
-    return max((time for time in times if time is not None), default=None)
-
-
-def away_state(machine, since, tt_url, now=None):
+def away_state(machine, since, tt_url, now=None, link_up=None):
     """The state of one of fleet.services.reporting_machines() that no board page is made for. `since`: busy_since() of
-    it; `tt_url`: its board's page on the Tiny Tapeout site, or ""."""
+    it; `tt_url`: its board's page on the Tiny Tapeout site, or ""; `link_up`:
+    link_up_since() of it."""
     now = now or timezone.now()
     if on_setup_port(machine["hostname"]):
         return SETUP
     if tt_url and not any(shown_here(board) for board in machine["last_boards"]):
         return ELSEWHERE
     if not machine["checked_in"]:
-        return RESTARTING if now - machine["last_seen"] <= RESTART_WITHIN else GONE
+        return RESTARTING if link_up is not None or now - machine["last_seen"] <= RESTART_WITHIN else GONE
     if machine["state"] == "pass":
         # A check that passed offers its Pi, and pibfpgas.pis.listed leaves out only one with nothing to show. Anything
         # else: the check ended between the question whether the board is offered and this one, so the next load has it
@@ -92,7 +86,9 @@ def away(request, hostname, uploading=False):
     machine = machines[0]
     name, tt_url = board_names(machine)
     since = busy_since(pi)
-    state = away_state(machine, since, tt_url)
+    now = timezone.now()
+    link_up = None if machine["checked_in"] else link_up_since(pi, machine["last_seen"], now)
+    state = away_state(machine, since, tt_url, now, link_up)
     return render(request, "visitor/away.html",
             {
                 "state": state,
@@ -102,6 +98,7 @@ def away(request, hostname, uploading=False):
                 "serial": machine["serial"],
                 "query": machine["query"],
                 "last_seen": said_ago_time(machine["last_seen"]) if state in (RESTARTING, GONE) else "",
+                "link_up": said_ago_time(link_up) if link_up is not None else "",
                 "since": said_ago_time(since) if state == STUCK else "",
                 "reload_seconds": RELOAD_SECONDS if state in WAITING and not uploading else None,
                 "tt_url": tt_url,

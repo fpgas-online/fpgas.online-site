@@ -115,11 +115,39 @@ function mount() {
     connect();
   });
 
+  // A board whose Pi restarts or checks it: the same page is read every so often, and loaded again once it says
+  // something else. Not while a power cycle is being asked for, whose answer would be lost with the page.
+  let cutting = false;
+  const notice = document.getElementById('tt-no-controls');
+  if (notice && notice.dataset.waiting) {
+    setInterval(async () => {
+      if (cutting) return;
+      let now;
+      try {
+        const r = await fetch(location.pathname, { cache: 'no-store' });
+        if (r.status === 404) return location.reload();  // another Pi took its place: no such page any more
+        if (!r.ok) return;  // the site itself restarts: the next look finds it
+        now = new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('tt-no-controls');
+      } catch {
+        return;  // no answer just now
+      }
+      if (cutting) return;
+      if (!now || now.dataset.waiting !== notice.dataset.waiting) location.reload();
+      else notice.replaceChildren(...now.childNodes);  // the same, with the time that has passed
+    }, Number(notice.dataset.again) * 1000);
+  }
+  // what a visitor would lose if the page were loaded again: the shell they have open, its tab shown or not, or a file they chose
+  const inUse = () => {
+    const upload = document.getElementById('tt-upload');
+    return Boolean(shellOpen || (upload && upload.elements.file.files.length));
+  };
+
   // power-cycle via the existing snmp_switch toggle endpoint
   const power = document.getElementById('tt-power');
   if (power && d.port) {
     power.onclick = async () => {
-      if (!confirm('Power-cycle this board? Anyone else using it will be interrupted.')) return;
+      if (!confirm('Power-cycle this board? Everyone using it will be interrupted, and the files on its Raspberry Pi, uploads included, will be lost.')) return;
+      cutting = true;
       appendLog('power-cycle requested');
       answer('Cutting the power…');
       try {
@@ -131,8 +159,13 @@ function mount() {
           body: JSON.stringify({ port: d.port, switch: Number(d.switch) }),
         });
         if (r.ok) {
-          // the page does not reload itself, and what it offers was decided when it was loaded
-          const done = 'The power was cut and restored. The board is checked again and should be back in about two minutes: reload this page then.';
+          // what the page offers was decided when it was loaded. Two minutes for the Pi to start and three for the
+          // check; a page loaded before they are over loads itself again until the board is back (ttsite/board.html)
+          const done = 'The power was cut and restored. The board starts and is checked, which takes about five minutes. This page loads again then.';
+          setTimeout(() => {
+            if (inUse()) answer('The board should be ready. Load this page again when you have finished here.');
+            else location.reload();
+          }, 5 * 60 * 1000);
           appendLog('power-cycle: done. ' + done);
           answer(done);
         } else {
@@ -150,6 +183,8 @@ function mount() {
       } catch (e) {
         appendLog('power-cycle: failed: ' + e);
         answer('The site did not answer: the power may or may not have been cut.');
+      } finally {
+        cutting = false;
       }
     };
   }
@@ -219,10 +254,22 @@ function mount() {
     const IDLE_NAME = 'idle_display';  // the daemon's name for the pattern it loads itself; library.py has it too
     const clearLists = () => { list.innerHTML = ''; uploads.innerHTML = ''; running.hidden = true; };
     const msg = document.getElementById('tt-gallery-msg');
-    const showMsg = (text, isError) => { msg.hidden = !text; msg.textContent = text || ''; msg.className = 'tt-msg' + (isError ? ' tt-msg--error' : ''); };
+    // ttsite.css keeps it in view whichever button below it was pressed. `watch`: with a way to the camera, which is
+    // far above the designs and shows what the one just loaded does.
+    const showMsg = (text, isError, watch) => {
+      msg.hidden = !text;
+      msg.textContent = (text || '') + (watch ? ' ' : '');
+      msg.className = 'tt-msg' + (isError ? ' tt-msg--error' : '');
+      if (!watch) return;
+      const a = document.createElement('a'); a.href = '#tt-camera'; a.textContent = 'Watch the camera'; a.className = 'tt-design-link';
+      msg.appendChild(a);
+    };
     const fmtErr = (b) => (b && b.error ? b.error + (b.detail ? ' — ' + b.detail : '') : 'unexpected error');
     // nginx/Django error pages (413, 502, 504, 403, 405, ...) aren't JSON: fall back to the status line
     const readJson = async (r) => { try { return await r.json(); } catch { return null; } };
+    // no answer in time, or none that can be read: the Pi may have done what it was asked
+    const noAnswer = (r) => r.status === 502 || r.status === 504;
+    const unreadable = ', and the list of designs could not be read either. Load this page again to see what the board has.';
     const errMsg = (b, r) => (b ? fmtErr(b) : 'HTTP ' + r.status + ' ' + r.statusText);
     // only render Docs/Source links whose URL we trust enough to point a click at
     const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//i.test(u.trim()) ? u.trim() : null);
@@ -236,7 +283,6 @@ function mount() {
     // the VGA library panel, when the page has one (TTSITE_LIBRARY_BASE_URL set) and library.js loaded
     const librarySection = document.getElementById('tt-library');
     const libraryBody = document.getElementById('tt-library-body');
-    const libraryMsg = document.getElementById('tt-library-msg');
     let lastDesigns = null;
     let panel = null;
     if (librarySection && libraryBody && window.ttsiteLibrary) {
@@ -247,10 +293,7 @@ function mount() {
         fetch: (url, init) => fetch(url, init),
         apiBase: api,
         csrf,
-        showMsg: (text, isError) => {
-          libraryMsg.hidden = !text; libraryMsg.textContent = text || '';
-          libraryMsg.className = 'tt-msg' + (isError ? ' tt-msg--error' : '');
-        },
+        showMsg,  // one answer in one place: what it says of a design that another has replaced would be wrong
         setHidden: (hidden) => { librarySection.hidden = hidden; },
         // a library load disables every Run button too; as in enable(), a re-rendered gallery has fresh buttons
         setBusy: (on) => {
@@ -264,16 +307,19 @@ function mount() {
           await loadDesigns();
           await (window.ttCommander && window.ttCommander.refreshDesigns ? window.ttCommander.refreshDesigns() : Promise.resolve());
         },
+        onFailed: loadDesigns,
       });
       panel.loadIndex();
     }
+    // Resolves to whether the lists show what the board has now; if not, they are empty and the message says why.
     async function loadDesigns() {
       try {
         const r = await fetch(api + '/designs', { cache: 'no-store' });
         const b = await readJson(r);
-        if (!r.ok) { clearLists(); showMsg(errMsg(b, r), true); return; }
+        if (!r.ok) { clearLists(); showMsg(errMsg(b, r), true); return false; }
         render(b);
-      } catch (e) { clearLists(); showMsg('Could not reach the Pi: ' + e, true); }
+        return true;
+      } catch (e) { clearLists(); showMsg('Could not reach the Pi: ' + e, true); return false; }
     }
     function render(b) {
       lastDesigns = b;
@@ -318,7 +364,11 @@ function mount() {
         run.textContent = isRunning ? 'Running' : 'Run';
         run.disabled = isRunning;
         run.onclick = () => enable(design.name, design.clock_hz);
-        li.append(h, p, run);
+        // what the camera shows while it runs; no such line for an upload, or from a Pi with an older package
+        const camera = document.createElement('p'); camera.className = 'tt-design-camera';
+        camera.textContent = design.camera ? 'On the camera: ' + design.camera : '';
+        camera.hidden = !design.camera;
+        li.append(h, p, camera, run);
         [['Docs', design.docs_url], ['Source', design.repo_url]].forEach(([label, url]) => {
           const safe = safeUrl(url);
           if (!safe) return;
@@ -330,9 +380,10 @@ function mount() {
     }
     // Run a design. Resolves to "" when it runs, else to why it does not, which the page then shows.
     async function enable(name, clockHz, failed = (why) => why) {
-      const refused = async (why) => {
-        await loadDesigns();  // the lists are as they are now, also after a refusal; first, as it has a message of its own
-        showMsg(failed(why), true);
+      const refused = async (why, perhaps = '') => {
+        // the lists are as they are now, also after a refusal; first, as it has a message of its own
+        const listed = await loadDesigns();
+        showMsg(failed(why + (listed ? perhaps : unreadable)), true);
         return why;
       };
       showMsg('Loading ' + name + '…', false);
@@ -350,10 +401,9 @@ function mount() {
           return await refused('Could not reach the Pi: ' + e);
         }
         const b = await readJson(r);
-        // no answer in time, or none that can be read: the Pi may have done it
-        const unsure = r.status === 502 || r.status === 504 ? '. It may be loaded all the same: the list shows what runs.' : '';
-        if (!r.ok) return await refused(errMsg(b, r) + unsure);
-        showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false);
+        const unsure = noAnswer(r) ? '. It may be loaded all the same: the list shows what runs.' : '';
+        if (!r.ok) return await refused(errMsg(b, r), unsure);
+        showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false, true);
         appendLog('design ' + name + ' loaded');
         await loadDesigns();
         // its own list of the designs: the design runs whether or not that can be read again
@@ -391,10 +441,19 @@ function mount() {
       // re-enabling them is a no-op, so the fresh 'Running' button stays disabled
       const releaseUpload = holdRuns();
       if (panel) panel.busy(true);
+      // an upload replaces an older one of its name, and the list does not tell the two apart
+      const again = ((lastDesigns && lastDesigns.designs) || []).some((design) => design.name === form.elements.name.value);
+      const arrived = again
+        ? '. The board may have this file or the older one of the same name: upload it again to be sure.'
+        : '. The file may have arrived all the same: it is in the list of uploads then.';
+      const failed = async (why, perhaps = '') => {  // in this order, as in enable()
+        const listed = await loadDesigns();
+        showMsg(why + (listed ? perhaps : unreadable), true);
+      };
       try {
         const r = await fetch(api + '/bitstream', { method: 'POST', headers: { 'X-CSRFToken': csrf() }, body: fd });
         const b = await readJson(r);
-        if (!r.ok) { showMsg(errMsg(b, r), true); return; }
+        if (!r.ok) { await failed(errMsg(b, r), noAnswer(r) ? arrived : ''); return; }
         const evicted = b.evicted || [];
         showMsg('Uploaded ' + b.name + ' (' + b.size + ' bytes)' + (evicted.length ? '; evicted ' + evicted.join(', ') : ''), false);
         appendLog('uploaded ' + b.name);
@@ -403,7 +462,7 @@ function mount() {
         const why = await enable(b.name, clockHz, (reason) => `Uploaded ${b.name}, but it could not be loaded: ${reason}`);
         if (!why) form.reset();
       } catch (e) {
-        showMsg('Upload failed: ' + e, true);
+        await failed('Upload failed: ' + e, arrived);
       } finally {
         releaseUpload();
         if (panel) panel.busy(false);

@@ -10,12 +10,14 @@ nothing; a board moved to another port keeps its page; a board the check could n
 """
 
 import datetime
+import re
 
 import pytest
 from django.contrib.staticfiles import finders
 from django.test import Client
 from django.utils import timezone
-from fleet.models import BootEvent, Machine
+from fleet.models import BootEvent, GatewayRecord, Machine
+from fleet.services import RESTART_WITHIN
 from ttsite.models import Board
 
 from ttsite import boards, daemon
@@ -496,6 +498,49 @@ def test_a_visitor_learns_what_is_wrong_and_what_helps(c, commander, tests, what
 
 
 @pytest.mark.django_db
+def test_a_board_that_restarts_is_waited_for_not_power_cycled_again(c, commander, settings):
+    """Until 12 Dec 2026 the page of a board power-cycled two minutes ago said to power-cycle it, which starts the
+    wait again."""
+    m = checked_pi("pi-sw2-p3", ("tt", "tt-fpga", REAL_FPGA), "pass")
+
+    def page():
+        html = c.get(f"/board/tt-{FPGA4}/").content.decode()
+        waiting = re.search(r'id="tt-no-controls" data-waiting="(\w*)" data-again="30"', html)
+        # the script looks again (board.js); without scripts the browser does, at an address without a fragment
+        refresh = f'<noscript><meta http-equiv="refresh" content="30; url=/board/tt-{FPGA4}/"></noscript>'
+        assert (refresh in html) == ("This page looks again every 30 seconds" in html) == bool(waiting and waiting[1])
+        return waiting and waiting[1], html
+
+    def now(**fields):
+        Machine.objects.filter(pk=m.pk).update(**fields)
+        return page()
+
+    def ago(**time):
+        return timezone.now() - datetime.timedelta(**time)
+
+    assert page()[0] is None  # it works: nobody's page goes from under them
+    state, html = now(online=False, last_seen=ago(minutes=4))
+    assert state == "restarting" and boards.SILENT not in html
+    assert "was last heard from 4\xa0minutes ago. If somebody pressed Power-cycle board, it is restarting" in html
+    # longer than any restart takes: it does not come back by itself, and the button is what is left
+    state, html = now(last_seen=timezone.now() - RESTART_WITHIN - datetime.timedelta(minutes=1))
+    assert state == "" and boards.SILENT in html
+    # back, and then its check runs
+    state, html = now(online=True, last_seen=timezone.now(), last_boot_id="b-next", booted_at=ago(minutes=1))
+    assert state == "starting" and boards.WAIT in html
+    check = BootEvent.objects.create(machine=m, boot_id="b-next", stage="fpga-verifying", detail={}, ts=timezone.now())
+    state, html = page()
+    assert state == "checking" and boards.WAIT in html
+    # a check that has not ended for longer than any takes
+    BootEvent.objects.filter(pk=check.pk).update(ts=ago(hours=5))
+    state, html = now(booted_at=ago(hours=5))
+    assert state == "" and boards.STUCK in html and boards.WAIT + "<" not in html
+    # on the port for setting up SD cards no wait brings it back
+    settings.SETUP_PORT = 3
+    assert now(online=False, last_seen=ago(minutes=4))[0] == ""
+
+
+@pytest.mark.django_db
 def test_the_checks_own_words_are_whole(c, commander):
     """tt08 said "or a chip output .": cut at 300 characters, in the middle of a sentence."""
     long = "ui_in[1] is held low on the demo board; " * 20 + "the end"
@@ -515,6 +560,14 @@ def test_a_board_whose_pi_is_silent_says_what_may_bring_it_back(c, commander):
     Machine.objects.filter(pk=m.pk).update(last_seen=timezone.now() - datetime.timedelta(days=56))
     why = boards.page(f"tt-{FPGA4}").why_no_controls
     assert why == f"This board is not ready: its Raspberry Pi has stopped reporting, 1\xa0month ago. {boards.SILENT}"
+    # its power was cut and restored: the switch says so before the Pi can (#238)
+    GatewayRecord.objects.create(site="welland", kind="port", machine=m, doc={"link": "up"},
+                                 at=timezone.now() - datetime.timedelta(minutes=1))
+    page = boards.page(f"tt-{FPGA4}")
+    assert page.waiting == "restarting"
+    assert page.why_no_controls == (
+        "This board is not ready: its Raspberry Pi was last heard from 1\xa0month ago. Its network connection came up "
+        f"1\xa0minute ago, so it is probably starting: {boards.RESTARTING}")
 
 
 @pytest.mark.django_db

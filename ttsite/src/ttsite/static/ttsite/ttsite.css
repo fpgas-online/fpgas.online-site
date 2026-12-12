@@ -251,6 +251,7 @@ pre.copy {
 .tt-design--enabled { border-color: var(--tt-primary); box-shadow: 0 0 0 2px var(--tt-secondary); }
 .tt-design--loading { color: #595959; }
 .tt-design h4 { margin: 0 0 0.3rem; font-size: 1rem; }
+.tt-design-camera { color: #595959; font-size: 0.9rem; }
 .tt-badge { font-size: 0.7rem; margin-left: 0.4rem; padding: 0.1rem 0.4rem; border-radius: 3px; background: #eee; }
 .tt-badge--demo { background: var(--tt-secondary); }
 .tt-badge--library { background: #e4e1f7; }
@@ -260,6 +261,10 @@ pre.copy {
 .tt-design-link { margin-left: 0.6rem; font-size: 0.85rem; }
 .tt-msg { padding: 0.5rem 0.8rem; border-radius: 6px; background: #eef; }
 .tt-msg--error { background: #fde8e8; }
+/* the answer to a Run or an upload stays at the bottom of the window while any of the designs is in view, whichever
+   button was pressed; the top belongs to the page's own header */
+#tt-gallery-msg { position: sticky; bottom: 0.5rem; z-index: 2; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+#tt-camera { scroll-margin-top: 6.5rem; }  /* below the header, which is two lines high on a phone */
 #tt-upload label { display: block; margin: 0.4rem 0; }
 
 /* the VGA library panel (library.js): controls, one page of cards, the pager */

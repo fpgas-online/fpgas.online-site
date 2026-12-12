@@ -171,29 +171,117 @@ test("after a restart of the Pi an open shell connects again, and one never open
 });
 
 // the page of a board whose Pi is on a switch port, with the power button; `answer` is the site's to /snmp/toggle
-async function powerCycled(answer) {
+async function powerCycled(answer, upload = null, more = {}) {
   const elements = {
     "ttsite-board": { dataset: { port: "35", switch: "2" } },
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
     "tt-last": { textContent: "" },
     "tt-power": {},
+    ...(upload && { "tt-upload": upload }), ...more,
   };
-  const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null };
-  vm.runInNewContext(SOURCE, { document, fetch: async () => answer, window: {}, location: {}, console, setInterval() {}, setTimeout() {}, confirm: () => true });
+  const timers = [];
+  let asked = "", reloads = 0;
+  const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null, createElement: () => ({}) };
+  vm.runInNewContext(SOURCE, { document, fetch: async () => answer, window: {}, location: { reload: () => { reloads++; } }, console, setInterval() {}, setTimeout: (f, ms) => timers.push([f, ms]), confirm: (text) => { asked = text; return true; } });
   await elements["tt-power"].onclick();
-  return { log: elements["tt-log"].value, last: elements["tt-last"].textContent };
+  return { log: elements["tt-log"].value, last: elements["tt-last"].textContent, timers, asked, reloads: () => reloads, now: () => elements["tt-last"].textContent };
 }
 
 test("a power cycle says that the board is away for a while, in the log and beside the button", async () => {
   const p = await powerCycled({ ok: true });
   // "power-cycle: done" is what the user docs say the log shows (fpgas.online-docs user/boards/reset.md)
-  assert.match(p.log, /UTC: power-cycle: done\. The power was cut and restored\. The board is checked again and should be back in about two minutes: reload this page then\.\n$/);
-  assert.match(p.last, /^The power was cut and restored\. .*about two minutes: reload this page then\.$/);
+  assert.match(p.log, /UTC: power-cycle: done\. The power was cut and restored\. .*takes about five minutes\. This page loads again then\.\n$/);
+  assert.match(p.last, /^The power was cut and restored\. .*about five minutes\. This page loads again then\.$/);
+  assert.match(p.asked, /Everyone using it will be interrupted.*uploads included, will be lost/);
+  assert.deepEqual(p.timers.map(([, ms]) => ms), [300000]);
+  p.timers[0][0]();
+  assert.equal(p.reloads(), 1);
+});
+
+test("five minutes after a power cycle the page stays when a file was chosen meanwhile", async () => {
+  const files = [];
+  const p = await powerCycled({ ok: true }, { elements: { file: { files } } });
+  files.push({});
+  p.timers[0][0]();
+  assert.equal(p.reloads(), 0);
+  assert.match(p.now(), /^The board should be ready\. Load this page again when you have finished here\.$/);
+});
+
+test("five minutes after a power cycle the page stays when a shell was opened, whichever tab is shown", async () => {
+  const tab = () => ({ setAttribute() {} });
+  const tabs = {
+    "tt-shell-panel": { hidden: true, dataset: { src: "/wssh/" } }, "tt-shell": { replaceChildren() {} }, "tt-commander-panel": {},
+    "tt-show-commander": tab(), "tt-show-shell": tab(), "tt-shell-restart": {},
+  };
+  const p = await powerCycled({ ok: true }, null, tabs);
+  tabs["tt-show-shell"].onclick();
+  tabs["tt-show-commander"].onclick();
+  p.timers[0][0]();
+  assert.equal(p.reloads(), 0);
+});
+
+// the page of a board whose Pi restarts; `pages` are what the site answers to the looks at it: {waiting, words}, null
+// for a page with the board's controls, or a function that throws
+async function waitingPage(pages) {
+  const nodes = [];
+  const elements = {
+    "ttsite-board": { dataset: { port: "35", switch: "2" } }, "tt-log": { value: "" }, "tt-last": {}, "tt-power": {},
+    "tt-no-controls": { dataset: { waiting: "restarting", again: "30" }, replaceChildren: (...now) => nodes.push(...now) },
+  };
+  const looks = [], asked = [];
+  let reloads = 0, cut;
+  vm.runInNewContext(SOURCE, {
+    document: { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null },
+    fetch: (url) => {
+      asked.push(url);
+      if (url === "/snmp/toggle") return new Promise((resolve) => { cut = resolve; });
+      const page = pages.shift();
+      return Promise.resolve(typeof page === "function" ? page() : { ok: true, text: async () => page });
+    },
+    DOMParser: class { parseFromString(page) { return { getElementById: () => page && { dataset: { waiting: page.waiting }, childNodes: [page.words] } }; } },
+    window: {}, location: { pathname: "/board/fpga-1/", reload: () => { reloads++; } }, console, confirm: () => true,
+    setInterval: (f, ms) => { if (ms === 30000) looks.push(f); }, setTimeout() {},
+  });
+  return { look: looks[0], asked, nodes, reloads: () => reloads, press: () => elements["tt-power"].onclick(), cut: () => cut({ ok: true }) };
+}
+
+test("the page of a restarting board looks again, and loads itself only when something has changed", async () => {
+  const p = await waitingPage([
+    { waiting: "restarting", words: "3 minutes ago" }, () => { throw new Error("no network"); }, () => ({ ok: false }),
+    { waiting: "checking", words: "" }, null,
+  ]);
+  await p.look();
+  assert.deepEqual([p.nodes, p.reloads()], [["3 minutes ago"], 0]);
+  await p.look();
+  await p.look();
+  assert.equal(p.reloads(), 0, "a site that does not answer changes nothing");
+  await p.look();
+  assert.equal(p.reloads(), 1);
+  await p.look();
+  assert.equal(p.reloads(), 2, "the board's controls are there");
+});
+
+test("the page of a board that is gone is loaded again, which says so", async () => {
+  const p = await waitingPage([() => ({ ok: false, status: 404 })]);
+  await p.look();
+  assert.equal(p.reloads(), 1);
+});
+
+test("the page does not load itself while a power cycle is being asked for", async () => {
+  const p = await waitingPage([null]);
+  const pressed = p.press();
+  await p.look();
+  assert.deepEqual([p.asked, p.reloads()], [["/snmp/toggle"], 0]);
+  p.cut();
+  await pressed;
+  await p.look();
+  assert.equal(p.reloads(), 1);
 });
 
 test("a refused power cycle says why beside the button", async () => {
   const p = await powerCycled({ ok: false, status: 429, json: async () => ({ error: "switched a moment ago" }) });
   assert.equal(p.last, "The power-cycle did not work: switched a moment ago");
+  assert.deepEqual(p.timers, [], "nothing was cut, so the page stays");
   assert.match(p.log, /UTC: power-cycle refused \(HTTP 429\): switched a moment ago\n$/);
   const page502 = await powerCycled({ ok: false, status: 502, json: async () => { throw new Error("not JSON"); } });
   assert.equal(page502.last, "The power-cycle did not work: HTTP 502");
@@ -201,21 +289,23 @@ test("a refused power cycle says why beside the button", async () => {
 
 // --- the designs and the upload
 
+const WATCH = " Watch the camera";
+
 // as much of an element as board.js uses for the designs
 class El {
   constructor(tag) { Object.assign(this, { tag, children: [], className: "", hidden: false, disabled: false, text: "" }); }
   append(...nodes) { this.children.push(...nodes); }
   appendChild(node) { this.children.push(node); }
   set innerHTML(html) { assert.equal(html, "", "the page builds its lists from elements"); this.children = []; }
-  set textContent(text) { this.text = text; }
+  set textContent(text) { this.text = text; this.children = []; }
   get textContent() { return this.text + this.children.map((child) => child.textContent).join(" "); }
   all(tag) { return this.children.flatMap((child) => [...(child.tag === tag ? [child] : []), ...child.all(tag)]); }
   querySelectorAll(tag) { return this.all(tag); }
 }
 
 // an FPGA board's page; `designs` is the site's answer to /designs, `fields` what stands in the upload form,
-// `refusal` the site's answer to a load, if it refuses it
-async function designsPage(designs, fields = {}, refusal = null, window = {}, status = null) {
+// `refusal` the site's answer to a load, if it refuses it, and `noUpload` the one to an upload
+async function designsPage(designs, fields = {}, refusal = null, window = {}, status = null, noUpload = null) {
   const elements = Object.fromEntries(
     ["tt-gallery-list", "tt-upload-list", "tt-gallery-msg", "tt-running"].map((id) => [id, new El(id)]));
   const form = { elements: { name: { value: "mine" }, file: { files: [{ size: 104090 }] }, clock_hz: { value: "" }, ...fields }, resets: 0, reset() { this.resets++; } };
@@ -233,9 +323,14 @@ async function designsPage(designs, fields = {}, refusal = null, window = {}, st
   }
   const fetch = async (url, options) => {
     if (url === "/status.json") return { json: async () => status };
-    if (url.endsWith("/designs")) { sent.push("designs"); return { ok: true, json: async () => designs }; }
+    if (url.endsWith("/designs")) {
+      sent.push("designs");
+      const gone = { ok: false, status: 502, json: async () => ({ error: "Pi unreachable", detail: "" }) };
+      return designs.goneAfter && sent.length > 1 ? gone : { ok: true, json: async () => designs };
+    }
     sent.push([url, options.body instanceof FormData ? options.body.keys : JSON.parse(options.body)]);
     if (refusal && url.endsWith("/enable")) return refusal();
+    if (noUpload && url.endsWith("/bitstream")) return noUpload();
     return { ok: true, json: async () => ({ name: "mine", size: 104090, evicted: [] }) };
   };
   vm.runInNewContext(SOURCE, { document, fetch, FormData, window, location: {}, console, setInterval() {}, setTimeout() {} });
@@ -255,11 +350,12 @@ test("the clock of an upload goes with its load, and only when one was given", a
     "designs",
   ]);
   assert.equal(p.form.resets, 1);
-  assert.equal(p.el("tt-gallery-msg").textContent, "mine is running, with a clock of 12000000 Hz");
+  assert.equal(p.el("tt-gallery-msg").textContent, "mine is running, with a clock of 12000000 Hz" + WATCH);
+  assert.equal(p.el("tt-gallery-msg").all("a")[0].href, "#tt-camera", "the camera is far above the designs");
   const none = await designsPage(ONE);
   await none.submit();
   assert.deepEqual(none.sent[1], ["/api/board/fpga-1/designs/mine/enable", {}], "the board clocks it at 100 Hz, as the page says");
-  assert.equal(none.el("tt-gallery-msg").textContent, "mine is running");
+  assert.equal(none.el("tt-gallery-msg").textContent, "mine is running" + WATCH);
 });
 
 const LISTED = [
@@ -279,6 +375,15 @@ test("visitors' uploads stand apart from the ready-made designs", async () => {
   assert.equal(p.el("tt-running").hidden, true, "the list itself shows what runs");
   const none = await designsPage({ enabled: "tt_um_a", designs: LISTED.slice(0, 1) });
   assert.deepEqual(titles(none.el("tt-upload-list")), ["No uploads on this board now."]);
+});
+
+test("a card says what the camera will show, when the Pi says it", async () => {
+  const camera = "A digit counts <b>0 to 9</b>.";
+  const p = await designsPage({ enabled: null, designs: [
+    { ...LISTED[0], camera }, { ...LISTED[0], name: "older" }, { ...LISTED[1], camera: "" }] });
+  const lines = (id) => p.el(id).children.map((li) => { const [, line] = li.all("p"); return [line.text, line.hidden]; });
+  assert.deepEqual(lines("tt-gallery-list"), [["On the camera: " + camera, false], ["", true]], "as text; none from an older Pi");
+  assert.deepEqual(lines("tt-upload-list"), [["", true]]);
 });
 
 test("what runs and is in no list is said", async () => {
@@ -343,11 +448,43 @@ test("an upload the Pi keeps and the board does not load is listed, and the form
   assert.equal(run.el("tt-gallery-msg").textContent, "another task is running", "a Run is no upload");
 });
 
+test("no list is named as the place to look when it cannot be read either, or when it cannot tell", async () => {
+  const late = () => ({ ok: false, status: 502, json: async () => ({ error: "Pi unreachable", detail: "" }) });
+  const unreadable = ", and the list of designs could not be read either. Load this page again to see what the board has.";
+  const gone = { designs: [], enabled: null, goneAfter: true };
+  const upload = await designsPage(gone, {}, null, {}, null, late);
+  await upload.submit();
+  assert.equal(upload.el("tt-gallery-msg").textContent, "Pi unreachable" + unreadable);
+  const run = await designsPage(gone, {}, late);
+  await run.submit();
+  assert.equal(run.el("tt-gallery-msg").textContent, "Uploaded mine, but it could not be loaded: Pi unreachable" + unreadable);
+  const twice = await designsPage({ designs: [{ name: "mine", source: "upload" }], enabled: null }, {}, null, {}, null, late);
+  await twice.submit();
+  assert.equal(twice.el("tt-gallery-msg").textContent,
+    "Pi unreachable. The board may have this file or the older one of the same name: upload it again to be sure.");
+});
+
+test("after an upload that failed the lists are read again: the file may be on the Pi", async () => {
+  const perhaps = ". The file may have arrived all the same: it is in the list of uploads then.";
+  for (const [answer, says] of [
+    [() => ({ ok: false, status: 400, json: async () => ({ error: "bad name", detail: "" }) }), "bad name"],
+    [() => ({ ok: false, status: 502, json: async () => ({ error: "Pi unreachable", detail: "timed out" }) }), "Pi unreachable — timed out" + perhaps],
+    [() => { throw new Error("no network"); }, "Upload failed: Error: no network" + perhaps],
+  ]) {
+    const p = await designsPage(ONE, {}, null, {}, null, answer);
+    await p.submit();
+    assert.deepEqual(p.sent, [["/api/board/fpga-1/bitstream", ["name", "file"]], "designs"], "read again, and nothing is run");
+    assert.equal(p.el("tt-gallery-msg").textContent, says);
+    assert.match(p.el("tt-gallery-msg").className, /error/);
+    assert.equal(p.form.resets, 0);
+  }
+});
+
 test("an upload that runs is not called a failure when the Commander cannot read its list again", async () => {
   const ttCommander = { refreshDesigns: async () => { throw new Error("HTTP 504"); } };
   const p = await designsPage(ONE, {}, null, { ttCommander });
   await p.submit();
-  assert.equal(p.el("tt-gallery-msg").textContent, "mine is running");
+  assert.equal(p.el("tt-gallery-msg").textContent, "mine is running" + WATCH);
   assert.equal(p.form.resets, 1);
   assert.match(p.el("tt-log").value, /HTTP 504/);
 });

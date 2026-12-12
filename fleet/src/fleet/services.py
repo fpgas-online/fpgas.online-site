@@ -273,6 +273,11 @@ def is_offered(state, has_checked_in):
 
 # A Pi not heard from for longer than this is missing, not merely offline: it is not coming back by itself.
 MISSING_AFTER = datetime.timedelta(hours=6)
+# Longer than any restart, and than any boot check: a Pi is back about two minutes after a Reset, and the longest check,
+# a Tiny Tapeout board's, gets three more.
+RESTART_WITHIN = datetime.timedelta(minutes=15)
+# How often the page of a board that is restarting or being checked loads itself again.
+RELOAD_SECONDS = 30
 OPERATIONAL, ATTENTION, MISSING, UNKNOWN = "operational", "attention", "missing", "unknown"
 CONDITIONS = (OPERATIONAL, ATTENTION, MISSING, UNKNOWN)
 
@@ -442,6 +447,30 @@ def fpga_checks(machines=None):
             state, boards, detail = "unknown", [], {}
         checks[machine] = Check(serial, setup_port_state(state, hostname), boards, detail, ts, ports.query(port))
     return checks
+
+
+def busy_since(pi):
+    """When the Pi of that machine id began what it is doing while its board is not offered yet: its start, or its boot
+    check when that was run again later. None when it has said neither."""
+    check = BootEvent.objects.filter(machine=pi, stage="fpga-verifying").order_by("-id").first()
+    times = [Machine.objects.get(pk=pi).booted_at, check and check.ts]
+    return max((time for time in times if time is not None), default=None)
+
+
+LINK_DOWN = datetime.timedelta(minutes=1)  # longer than the link of a Pi that starts is down for
+
+
+def link_up_since(pi, last_seen, now):
+    """When the switch port of the Pi of that machine id came up, when that says that a Pi silent since `last_seen` is
+    probably starting: the port came up (its power was cut and restored, usually) within RESTART_WITHIN and has not
+    gone down again. None otherwise, and when the port came up in the RESTART_WITHIN before that as well: the Pi has had
+    its time to start, or starts over and over."""
+    said = list(GatewayRecord.objects.filter(machine=pi, kind="port", at__gt=max(last_seen, now - 2 * RESTART_WITHIN),
+                                             at__lte=now).order_by("at", "id"))
+    ups = [record.at for record in said if record.doc["link"] in ("up", "bounced")]
+    if not ups or now - ups[0] > RESTART_WITHIN:
+        return None
+    return None if said[-1].doc["link"] == "down" and now - said[-1].at > LINK_DOWN else ups[0]
 
 
 def verified_boards():

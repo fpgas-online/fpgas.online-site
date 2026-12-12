@@ -268,6 +268,35 @@ test("a finished reset says in words what happens next, and the switch's answer 
     assert.match(page.log(), /UTC: reset: the power was cut and restored\. The board is back in about two minutes/);
     assert.doesNotMatch(page.log(), /off then on/);
     assert.ok(page.logged.includes(answer));
+    assert.match(page.el("reset-answer").textContent, /^The power was cut and restored\. The board is back in about two minutes/);
+});
+
+test("an empty box sends nothing to anybody", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.el(`log-text${PI}`).placeholder = "say something to everyone on this page";
+    for (const typed of ["", "  "]) {
+        page.el(`log-text${PI}`).value = typed;
+        page.click(`log-submit${PI}`);
+    }
+    assert.deepEqual(page.sockets[0].sent, []);
+});
+
+test("a ping's answer stands beside its button", async () => {
+    for (const [answer, says] of [
+        [{ status: 200, json: { stdouts: ["PING x", "64 bytes from x: icmp_seq=1"] } }, "Its Raspberry Pi answered."],
+        [{ status: 200, json: { stdouts: ["PING x", "1 packets transmitted, 0 received"] } }, "Its Raspberry Pi did not answer."],
+        [{ status: 404 }, "Not asked: the board is not offered just now."],
+        [{ status: 500 }, "The site did not ask: HTTP 500."],
+        [{ status: 200, json: null }, "The ping failed: the site gave no answer that can be read."],
+    ]) {
+        const page = loadPage();
+        page.answers[`/pistat/ping/${PI_NAME}`] = answer;
+        page.click("pi-ping");
+        assert.equal(page.el("ping-answer").textContent, "Asking its Raspberry Pi…");
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(page.el("ping-answer").textContent, says);
+    }
 });
 
 test("a message typed while disconnected is sent once the socket is back", () => {
@@ -329,5 +358,6 @@ for (const [status, error] of [
         const sent = page.fetches.find((f) => f.url === "/snmp/toggle");
         assert.deepEqual(JSON.parse(sent.body), { port: PI, switch: 2 });
         assert.ok(page.log().includes(`reset failed (${status}): ${error}`), page.log());
+        assert.equal(page.el("reset-answer").textContent, `The reset did not work: ${error}`);
     });
 }
