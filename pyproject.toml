@@ -9,23 +9,26 @@ description = "Django web application for fpgas.online"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
+# The gateway installs this package with pip, which takes the newest release of each that this list allows and reads no
+# lock file. So each has an upper limit: the newest major version (for Django: feature version) that the tests run on,
+# which is the one in uv.lock. To raise one, `uv lock --upgrade` and let the tests run (issue #210).
 dependencies = [
-    "django>=4.2",
-    "channels[daphne]>=4.0",
-    "paho-mqtt>=2",
-    "paramiko",
-    "requests>=2.31",
+    "django>=4.2,<6.2",
+    "channels[daphne]>=4.0,<5",
+    "paho-mqtt>=2,<3",
+    "paramiko<6",
+    "requests>=2.31,<3",
     # ttsite/library.py's deadline watchdog hooks urllib3 2.x pool internals (pool_classes_by_scheme, _get_conn,
     # ConnectionCls, _new_conn); tests/test_library.py checks the hook is in place
     "urllib3>=2,<3",
-    "PyYAML>=6",
+    "PyYAML>=6,<7",
     # the "poe" cache in pib/settings.py (the PoE power-cycle rate limit)
-    "redis>=4.6",
+    "redis>=4.6,<9",
     # builds and renders rpi-hwid's labels (fleet/hwid.py); a hard dependency
     "rpi-hwid[labels]>=0.0.post581",
     "fpgas-online-poe @ git+https://github.com/fpgas-online/fpgas.online-poe.git",
     # draws rpi-hwid's label PDFs as images for the device page (fleet/labelart.py)
-    "pypdfium2>=4.30",
+    "pypdfium2>=4.30,<6",
 ]
 
 [dependency-groups]

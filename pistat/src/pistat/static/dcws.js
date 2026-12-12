@@ -23,11 +23,12 @@ function PiStatus(PiID, PiSwitch, PiName) {
     // with a 4xx/5xx otherwise. Put either in the status box, so a refused
     // power cycle no longer looks like a successful one. The box says what a
     // power cycle means for a visitor; the answer itself is in the console.
-    function show_poe_result(what){
+    function show_poe_result(what, tell = function(){}){
         return function(response){
             return response.json().then(function(json){
                 if (!response.ok) {
                     addTextAndScrollToBottom(what + ' failed (' + response.status + '): ' + json.error);
+                    tell('The ' + what + ' did not work: ' + json.error);
                 } else if (json.state !== undefined) {
                     addTextAndScrollToBottom(what + ': PoE ' + json.state);
                 } else if (Array.isArray(json[PiID])) {
@@ -35,10 +36,18 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     addTextAndScrollToBottom(what + ': the power was cut and restored. The board is back in about two '
                         + 'minutes, and is then checked before it can be used. The terminal and the camera connect '
                         + 'again by themselves; if one does not, use its button under "Only this page".');
+                    tell('The power was cut and restored. The board is back in about two minutes, and is then checked '
+                        + 'before it can be used.');
                 }
                 console.log(json);
             });
         };
+    };
+
+    // Beside a button, the answer to pressing it: the log is far below the buttons on a phone, and holds everybody's
+    // lines (#216 point 7, for this page).
+    function answer(button){
+        return function(text){ document.getElementById(button + '-answer').textContent = text; };
     };
 
     function addTextAndScrollToBottom(newText){
@@ -61,7 +70,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
     function pi_ping(){
 
         // the replies come by the log's socket, to everyone with the page open
+        const tell = answer('ping');
         addTextAndScrollToBottom('ping: asking the Raspberry Pi');
+        tell('Asking its Raspberry Pi…');
         fetch('/pistat/ping/'+PiName, {
           method: 'POST',
           }
@@ -71,11 +82,21 @@ function PiStatus(PiID, PiSwitch, PiName) {
                 addTextAndScrollToBottom('ping failed (' + response.status + ')' + (response.status === 404
                     ? ': the board is not offered just now. After a Reset it is back in about two minutes and is then '
                         + 'checked; a ping works after that.' : ''));
+                tell(response.status === 404 ? 'Not asked: the board is not offered just now.'
+                    : 'The site did not ask: HTTP ' + response.status + '.');
                 return;
             }
-            return response.json().then((json) => console.log(json));
+            return response.json().then(function(json){
+                console.log(json);
+                // `ping`'s own lines: one "64 bytes from ..." for each answer
+                tell(json.stdouts.some((line) => line.includes(' bytes from '))
+                    ? 'Its Raspberry Pi answered.' : 'Its Raspberry Pi did not answer.');
+            });
           })
-          .catch((error) => addTextAndScrollToBottom('ping failed: ' + error));
+          .catch(function(error){
+            addTextAndScrollToBottom('ping failed: ' + error);
+            tell('The ping failed: the site gave no answer that can be read.');
+          });
     };
 
     // The log socket reconnects by itself: 1 s after it drops, doubling up
@@ -195,6 +216,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
         // to everyone with the page open: their terminal is about to go
         send('pressed Reset');
+        const tell = answer('reset');
+        tell('Cutting the power…');
 
         fetch('/snmp/toggle', {
           method: 'POST',
@@ -202,8 +225,11 @@ function PiStatus(PiID, PiSwitch, PiName) {
           body: poe_body()
           }
         )
-          .then(show_poe_result('reset'))
-          .catch((error) => addTextAndScrollToBottom('reset failed: ' + error));
+          .then(show_poe_result('reset', tell))
+          .catch(function(error){
+            addTextAndScrollToBottom('reset failed: ' + error);
+            tell('The site gave no answer that can be read: the power may or may not have been cut.');
+          });
     };
 
     document.getElementById('status'+PiID).onclick = function(e) {
@@ -213,9 +239,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     document.getElementById('log-submit'+PiID).onclick = function(e) {
         const o = document.getElementById('log-text'+PiID);
-        message = o.value;
-        if (message == ''){ message=o.placeholder };
-        send(message);
+        if (o.value.trim() === '') { return; }  // nothing to say to everyone
+        send(o.value);
         o.value = '';
     };
 

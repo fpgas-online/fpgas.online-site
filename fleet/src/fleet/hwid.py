@@ -78,6 +78,18 @@ TT_FIELDS = {
 # which get no label but are in the document, so the two sides compare equal.
 TT_KINDS = ("tt",)
 UNLABELLED_KINDS = ("fomu",)
+ABOUT_SHOWN = 50  # the longest value a note gives a table's cell (Note.about)
+
+
+class Note(str):
+    """A sentence about what the site read, with the same as a table cell holds it (issue #163): `about`, the event or
+    source it is about and, where a Pi has several boards, which board. `wrong` is False for a fact that no label
+    waits for."""
+
+    def __new__(cls, text, about, wrong=True):
+        note = super().__new__(cls, text)
+        note.about, note.wrong = about, wrong
+        return note
 
 
 @dataclass
@@ -86,7 +98,8 @@ class Built:
     (rpi-hwid's `missing` says what each label still needs)."""
 
     document: dict
-    notes: list = field(default_factory=list)
+    notes: list = field(default_factory=list)  # [Note]
+    unread: dict = field(default_factory=dict)  # {field: why the Pi did not read it}, where the Pi said so
 
 
 def shown(value, limit=60):
@@ -177,7 +190,7 @@ def registration_summary(doc, notes):
     machine = machine if isinstance(machine, dict) else {}
     found = {}
     keys = (("model", "model"), ("serial", "serial"), ("revision", "revision_code"))
-    notes.extend(f"registration {name}: not read by the Pi" for name, key in
+    notes.extend(Note(f"registration {name}: not read by the Pi", f"registration {name}") for name, key in
                  (*keys, ("memory", "mem_total_kb"), ("macs", "macs")) if key in machine and machine[key] is None)
     for name, key in keys:
         if machine.get(key):
@@ -194,7 +207,7 @@ def registration_summary(doc, notes):
     for name, value in found.items():
         problems = refused({name: value})
         if problems:
-            notes.append(f"registration {name}: {'; '.join(problems)}: ignored")
+            notes.append(Note(f"registration {name}: {'; '.join(problems)}: ignored", f"registration {name}"))
         else:
             summary[name] = value
     if "macs" in machine and macs is None:
@@ -217,15 +230,17 @@ def pi_facts(machine, notes):
     """The newest usable `pi-identified` event's Summary fields, or {}. An
     event with any field rpi-hwid would refuse is dropped whole, with a
     note, and the one before it is tried."""
+    def note(text):
+        notes.append(Note(text, PI_STAGE))
+
     for event in latest(machine, PI_STAGE)[:PI_EVENTS_TRIED]:
         detail = event.detail
         if schema_major(detail, PI_SCHEMA) != SCHEMA_MAJOR:
-            notes.append(f"{named(event)} has schema {shown(_schema(detail))}, "
-                         f"not {PI_SCHEMA}/{SCHEMA_MAJOR}: ignored")
+            note(f"{named(event)} has schema {shown(_schema(detail))}, not {PI_SCHEMA}/{SCHEMA_MAJOR}: ignored")
             continue
         if detail.get("reader") == "none":
-            notes.append(f"{named(event)}: rpi-hwid is not installed on this Pi, so nothing read "
-                         "its power class, fan, RTC battery or HAT EEPROM")
+            note(f"{named(event)}: rpi-hwid is not installed on this Pi, so nothing read "
+                 "its power class, fan, RTC battery or HAT EEPROM")
             return event, {}
         if "reader_error" in detail:
             # rpi-hwid ran and failed (fpgas-verify reports the boot as an error too, td #76): said with its whole
@@ -233,21 +248,21 @@ def pi_facts(machine, notes):
             # #153). A reason that is not text is a malformed event, dropped as any other (the broker is open).
             why = detail["reader_error"]
             if not isinstance(why, str) or not why.strip():
-                notes.append(f"{named(event)}: reader_error: not a reason: {shown(why)}: ignored")
+                note(f"{named(event)}: reader_error: not a reason: {shown(why)}: ignored")
                 continue
-            notes.append(f"{named(event)}: rpi-hwid on the Pi could not read its facts: {shown(why, READER_ERROR_SHOWN)}")
+            note(f"{named(event)}: rpi-hwid on the Pi could not read its facts: {shown(why, READER_ERROR_SHOWN)}")
             return event, {}
         try:
             facts = pick(detail, PI_FIELDS)
         except ValueError as exc:
-            notes.append(f"{named(event)}: {exc}: ignored")
+            note(f"{named(event)}: {exc}: ignored")
             continue
         problems = refused(facts)
         if problems:
-            notes.append(f"{named(event)}: {'; '.join(problems)}: ignored")
+            note(f"{named(event)}: {'; '.join(problems)}: ignored")
             continue
         return event, facts
-    notes.append(f"no usable {PI_STAGE} event from this Pi")
+    note(f"no usable {PI_STAGE} event from this Pi")
     return None, {}
 
 
@@ -258,22 +273,38 @@ def board_key(detail):
     return text("board", "kind"), text("serial", "bdf", "usb", "usb_serial")
 
 
-def board(event, notes):
+def about_board(key, keys):
+    """The note's value for an event about the board of `key`, one of a boot's `keys` (board_key): the event, the board
+    when the Pi has several, and what tells two boards of one name apart. Anything on the site's network can send an
+    event, so it is cut to a cell's length: in the middle, as a serial number's end tells two of a kind apart."""
+    if len(keys) < 2:
+        return FPGA_STAGE
+    name, which = key
+    parts = [name, which] if sum(other == name for other, _ in keys) > 1 else [name]
+    about = " ".join([FPGA_STAGE, *(part for part in parts if part)])
+    return about if len(about) <= ABOUT_SHOWN else f"{about[:ABOUT_SHOWN - 13]}…{about[-12:]}"
+
+
+def board(event, notes, about=FPGA_STAGE):
     """(list, record) for one fpga-board-identified event: ("fpga", ...),
     ("tinytapeout", ...), or (None, None) for one that gets no place in the
-    document, with a note saying why."""
+    document, with a note saying why. `about` names the event in that note."""
+    def note(text, about=about, wrong=True):
+        notes.append(Note(text, about, wrong))
+
     detail = event.detail
     kind = detail.get("kind")
     where = detail.get("board") if isinstance(detail.get("board"), str) else None
     where = where or (kind if isinstance(kind, str) else None) or "a board"
     if not kind:
-        notes.append(f"{named(event)} for {where} has no kind: ignored")
+        note(f"{named(event)} for {where} has no kind: ignored")
         return None, None
     if not isinstance(kind, str):
-        notes.append(f"{named(event)} for {where}: kind: not a string: {shown(kind)}: ignored")
+        note(f"{named(event)} for {where}: kind: not a string: {shown(kind)}: ignored")
         return None, None
     if kind in UNLABELLED_KINDS:
-        notes.append(f"{named(event)}: a {kind} board ({where}) was identified; it gets no label")
+        note(f"{named(event)}: a {kind} board ({where}) was identified; it gets no label",
+             f"rpi-hwid makes no label for a {kind} board.", wrong=False)
         return None, None
     try:
         if kind in TT_KINDS:
@@ -282,8 +313,7 @@ def board(event, notes):
             part, record = "tinytapeout", pick(detail, TT_FIELDS, drop_none=True)
             if not record.get("usb_serial"):
                 # rpi-hwid drops it on the Pi too (label contract §31)
-                notes.append(f"{named(event)} for {where}: "
-                             "tinytapeout board without usb_serial: no label")
+                note(f"{named(event)} for {where}: tinytapeout board without usb_serial: no label")
                 return None, None
         else:
             part, record = "fpga", pick(detail, FPGA_FIELDS, drop_none=True)
@@ -292,11 +322,11 @@ def board(event, notes):
                 # fpgas-verify's reading on a board (fpga.merge_dna, §32)
                 record["dna_sources"] = ["fpgas-verify"]
     except ValueError as exc:
-        notes.append(f"{named(event)} for {where}: {exc}: ignored")
+        note(f"{named(event)} for {where}: {exc}: ignored")
         return None, None
     problems = refused({part: [record]})
     if problems:
-        notes.append(f"{named(event)} for {where}: {'; '.join(problems)}: ignored")
+        note(f"{named(event)} for {where}: {'; '.join(problems)}: ignored")
         return None, None
     return part, record
 
@@ -315,29 +345,32 @@ def fpga_boards(machine, notes):
         .values_list("boot_id", flat=True)[:FPGA_BOOTS_TRIED]
     for boot_id in boots:
         good = []
-        for event in events.filter(boot_id=boot_id)[:FPGA_EVENTS_PER_BOOT]:
+        sent = list(events.filter(boot_id=boot_id)[:FPGA_EVENTS_PER_BOOT])
+        keys = {board_key(event.detail) for event in sent if isinstance(event.detail, dict)}
+        for event in sent:
             if schema_major(event.detail, FPGA_SCHEMA) == SCHEMA_MAJOR:
                 good.append(event)
             else:
-                notes.append(f"{named(event)} has schema {shown(_schema(event.detail))}, "
-                             f"not {FPGA_SCHEMA}/{SCHEMA_MAJOR}: ignored")
+                about = about_board(board_key(event.detail), keys) if isinstance(event.detail, dict) else FPGA_STAGE
+                notes.append(Note(f"{named(event)} has schema {shown(_schema(event.detail))}, "
+                                  f"not {FPGA_SCHEMA}/{SCHEMA_MAJOR}: ignored", about))
         if not good:
             continue
         if machine.last_boot_id and boot_id != machine.last_boot_id:
-            notes.append(f"the FPGA boards were last identified in boot {boot_id}, "
-                         f"not in the boot running now ({machine.last_boot_id})")
+            notes.append(Note(f"the FPGA boards were last identified in boot {boot_id}, "
+                              f"not in the boot running now ({machine.last_boot_id})", f"{FPGA_STAGE} of this boot"))
         placed, found = set(), {"fpga": [], "tinytapeout": []}
         for event in good:
             key = board_key(event.detail)
             if key in placed:
                 continue
-            part, record = board(event, notes)
+            part, record = board(event, notes, about_board(key, keys))
             if part is not None:
                 placed.add(key)
                 found[part].append(record)
         # oldest first, as the boards were found
         return found["fpga"][::-1], found["tinytapeout"][::-1], boot_id
-    notes.append(f"no usable {FPGA_STAGE} event from this Pi")
+    notes.append(Note(f"no usable {FPGA_STAGE} event from this Pi", FPGA_STAGE))
     return [], [], None
 
 
@@ -356,7 +389,7 @@ def build(machine):
     notes = []
     snapshot = machine.latest_snapshot
     if snapshot is None:
-        notes.append("no registration from this Pi")
+        notes.append(Note("no registration from this Pi", "registration"))
         registered = {}
     else:
         registered = registration_summary(snapshot.document, notes)
@@ -368,6 +401,13 @@ def build(machine):
     # "read, no HAT", so a header nothing read is an explicit null, which
     # missing() lists and the Pi label refuses (label contract §17).
     summary.setdefault("header", None)
+    unread = {}
+    if pi_event is not None and "header" not in facts:
+        # the boot check says what became of its search for a HAT that has no ID EEPROM: never where a board's own
+        # wires are on GPIO2/3 (fpgas.online-test-designs docs/identity.md, "The user-bus scan"; #153)
+        user_bus = pi_event.detail.get("user_bus")
+        if isinstance(user_bus, str) and user_bus.strip():
+            unread["header"] = f"no HAT names itself on the ID bus, and the scan of GPIO2/3: {user_bus[:READER_ERROR_SHOWN]}"
     fpga, tinytapeout, fpga_boot = fpga_boards(machine, notes)
     if fpga:
         summary["fpga"] = fpga
@@ -385,12 +425,12 @@ def build(machine):
         # Each part was checked on its own; this is the last guard, for a
         # combination of them rpi-hwid refuses. The registration alone was
         # checked field by field.
-        notes.append(f"rpi-hwid refuses the document built from the events "
-                     f"({'; '.join(problems)}): only the registration is used")
+        notes.append(Note(f"rpi-hwid refuses the document built from the events "
+                          f"({'; '.join(problems)}): only the registration is used", "events that fit together"))
         summary = dict(registered, header=None)
     document = {"schema": DOCUMENT_SCHEMA, "version": DOCUMENT_VERSION,
                 "host": host(machine), "summary": summary, "sources": sources}
-    return Built(document=document, notes=notes)
+    return Built(document=document, notes=notes, unread=unread)
 
 
 def dumps(document):

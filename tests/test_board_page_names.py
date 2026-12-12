@@ -39,7 +39,7 @@ def test_the_list_says_the_boards_name_its_type_and_when_its_check_passed(c):
     html = c.get("/fpgas/").content.decode()
     assert "<h1>acorn-willow</h1>" in html and '<p class="type">Acorn CLE-215+</p>' in html
     # the check runs when the Pi starts, so an old one is of a board that has run since (issue #217)
-    assert "Passed its boot check <time datetime=" in html and ">5 h ago</time>, running since</p>" in html
+    assert "Passed its boot check <time datetime=" in html and ">5 h ago</time>, and has been running since</p>" in html
     assert f"<h1>{ACORN}" not in html
 
 

@@ -249,6 +249,11 @@ def is_offered(state, has_checked_in):
 
 # A Pi not heard from for longer than this is missing, not merely offline: it is not coming back by itself.
 MISSING_AFTER = datetime.timedelta(hours=6)
+# Longer than any restart, and than any boot check: a Pi is back about two minutes after a Reset, and the longest check,
+# a Tiny Tapeout board's, gets three more.
+RESTART_WITHIN = datetime.timedelta(minutes=15)
+# How often the page of a board that is restarting or being checked loads itself again.
+RELOAD_SECONDS = 30
 OPERATIONAL, ATTENTION, MISSING, UNKNOWN = "operational", "attention", "missing", "unknown"
 CONDITIONS = (OPERATIONAL, ATTENTION, MISSING, UNKNOWN)
 
@@ -418,6 +423,14 @@ def fpga_checks(machines=None):
     return checks
 
 
+def busy_since(pi):
+    """When the Pi of that machine id began what it is doing while its board is not offered yet: its start, or its boot
+    check when that was run again later. None when it has said neither."""
+    check = BootEvent.objects.filter(machine=pi, stage="fpga-verifying").order_by("-id").first()
+    times = [Machine.objects.get(pk=pi).booted_at, check and check.ts]
+    return max((time for time in times if time is not None), default=None)
+
+
 def verified_boards():
     """{machine id: boards} of the machines whose `fpga-verified` event of this
     boot reported boards (fpga_reports)."""
@@ -437,15 +450,23 @@ def offered_checks(names=None):
 
 
 def boot_event(serial, payload):
-    """Record one boot-stage event ({"stage","boot_id","ts","detail"})."""
+    """Record one boot-stage event ({"stage","boot_id","ts","detail"}), once: the same one again is None.
+
+    A Pi sends an event until the broker has acknowledged it, so one can come twice, the second time after newer
+    ones. Stored again it would be the newest: an old "fpga-verifying" after the result, and a board that passed is
+    under test for the rest of the boot. `ts` is the Pi's own stamp, to the microsecond."""
     machine = Machine.objects.filter(serial=serial).first()
     if machine is None:
         log.warning("boot event for unknown machine %s dropped", serial)
         return None
-    ts = parse_datetime(payload.get("ts") or "") or timezone.now()
-    return BootEvent.objects.create(
-        machine=machine, boot_id=payload.get("boot_id", ""),
-        stage=payload["stage"], detail=payload.get("detail") or {}, ts=ts)
+    sent = parse_datetime(payload.get("ts") or "")
+    event = {"machine": machine, "boot_id": payload.get("boot_id", ""), "stage": payload["stage"]}
+    detail = payload.get("detail") or {}
+    if sent and any(stored == detail for stored in
+                    BootEvent.objects.filter(**event, ts=sent).values_list("detail", flat=True)):
+        log.info("%s: event %s of %s came again, not stored twice", serial, event["stage"], sent)
+        return None
+    return BootEvent.objects.create(**event, detail=detail, ts=sent or timezone.now())
 
 
 def reporting_machines(machines=None):

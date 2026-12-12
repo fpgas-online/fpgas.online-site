@@ -360,7 +360,7 @@ function harness(answers) {
   const box = doc.createElement("div");
   const calls = [];
   const msgs = [];
-  const log = { hidden: [], loaded: 0, busy: [], indexes: 0 };
+  const log = { hidden: [], loaded: 0, failed: 0, busy: [], indexes: 0 };
   const fetch = async (url, init = {}) => {
     calls.push({ url, method: init.method || "GET", headers: init.headers || {}, body: init.body });
     const a = answers.shift();
@@ -375,6 +375,7 @@ function harness(answers) {
     setBusy: (b) => log.busy.push(b),
     onIndex: () => { log.indexes++; },
     onLoaded: async () => { log.loaded++; },
+    onFailed: async () => { log.failed++; },
   });
   return { panel, box, calls, msgs, log };
 }
@@ -474,6 +475,23 @@ test("load posts with the CSRF token, says what happened, then refreshes the gal
   assert.equal(h.log.loaded, 1);
   assert.deepEqual(h.log.busy, [true, false]);
   assert.ok(buttons(h.box, "Load").every((b) => !b.disabled));
+});
+
+test("after a load that failed the gallery is read again, but not after one the site refused itself", async () => {
+  const after = async (answer) => {
+    const h = harness([resp(200, WIRE), answer, resp(200, WIRE)]);
+    await h.panel.loadIndex();
+    buttons(byClass(h.box, "tt-library-card")[0], "Load")[0].onclick();
+    await h.panel.idle();
+    assert.equal(h.log.loaded, 0);
+    assert.equal(h.msgs.at(-1)[1], true);
+    return h.log.failed;
+  };
+  assert.equal(await after(resp(502, { error: "REPL task failed", detail: "x" })), 1, "the board may run it all the same");
+  assert.equal(await after(resp(504, { error: "the load ran out of time; try again", detail: "" })), 1);
+  assert.equal(await after(new TypeError("network down")), 1);
+  assert.equal(await after(resp(404, { error: "no such library design", detail: "" })), 0);
+  assert.equal(await after(resp(404, { error: "VGA library not enabled", detail: "" })), 0);
 });
 
 test("load reports inputs the board held high", async () => {
