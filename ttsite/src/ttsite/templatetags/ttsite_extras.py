@@ -8,7 +8,16 @@ from urllib.parse import urlsplit
 
 from django import template
 
+from ttsite import boards
+
 register = template.Library()
+
+
+@register.simple_tag
+def kianv_connected():
+    """For the menu, which the pages of other apps show too (management)."""
+    return boards.kianv_connected()
+
 
 ALLOWED_SCHEMES = {"http", "https", "mailto"}
 

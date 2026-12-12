@@ -40,15 +40,41 @@ def boards(db):
 def test_index_lists_sections(c, boards):
     html = c.get("/").content.decode()
     assert "Tiny Tapeout 6" in html and "KianV uLinux SoC" in html and "TT FPGA emulation board 1" in html
-    # tt03 and kianv-1 are rows no Pi reports; tt06, tt07 and fpga-1 are live
-    assert html.count("not connected") == 2
+    # tt03 is a row no Pi reports; tt06, tt07 and fpga-1 are live
+    assert html.count("not connected") == 1
     assert "/board/tt06/" in html
+
+
+def test_index_names_the_kianv_rows_in_a_line_while_none_is_connected(c, boards):
+    """Issue #216: the section was eight cards, all "not connected"."""
+    html = c.get("/").content.decode()
+    section = html.split('<section id="kianv">')[1].split("</section>")[0]
+    assert "<article" not in section and "No board set up for it is connected yet" in section
+    assert '<a href="/board/kianv-1/">KianV uLinux SoC</a>' in section
+    for path in ("/", "/docs/", "/board/tt06/", "/management/"):
+        assert 'href="/#kianv"' not in c.get(path).content.decode(), path
+
+
+def test_index_has_a_card_and_a_menu_entry_for_a_connected_kianv_board(c, boards):
+    Board.objects.create(slug="kianv-2", usb_serial="0c0c0c0c0c0c0c0c", kind="kianv", title="KianV, connected")
+    verified_pi("pi-sw2-p9", tt("0c0c0c0c0c0c0c0c", "asic", shuttle="ttsky25b"))
+    html = c.get("/").content.decode()
+    section = html.split('<section id="kianv">')[1].split("</section>")[0]
+    assert section.count("<article") == 1 == html.count('<article id="card-kianv-2"') and "Use this board" in section
+    assert "No board set up for it" not in section and '<a href="/board/kianv-1/">KianV uLinux SoC</a>' in section
+    for path in ("/", "/docs/", "/board/tt06/", "/management/"):
+        assert 'href="/#kianv" data-section="kianv"' in c.get(path).content.decode(), path
+
+
+def test_a_kianv_page_promises_nothing(c, boards):
+    with_memory = Board.objects.create(slug="kianv-3", kind="kianv", title="K", pmods=[{"name": "QSPI", "url": ""}])
+    html = c.get(f"/board/{with_memory.slug}/").content.decode()
+    assert "can boot Linux" in html and "later phase" not in html
+    assert "boot Linux" not in c.get("/board/kianv-1/").content.decode()
 
 
 def test_index_cards_of_boards_no_pi_reports_link_to_their_page(c, boards):
     html = c.get("/").content.decode()
-    # kianv-1 is a row no Pi reports: it still has a page worth reading
-    assert '<a href="/board/kianv-1/">Read about it' in html
     # tt03 is a catalogue row: chip page AND board page
     assert '<a href="/board/tt03/">Read about it' in html
     assert "tinytapeout.com/chips/tt03/" in html
@@ -67,7 +93,7 @@ def test_index_asic_card_without_shuttle_has_no_chip_link(c, boards, db):
 def test_nav_active_state_and_scrollspy_hooks(c, boards):
     html = c.get("/").content.decode()
     assert 'class="is-active" aria-current="page">Boards</a>' in html
-    assert 'data-section="asic"' in html and 'data-section="fpga"' in html and 'data-section="kianv"' in html
+    assert 'data-section="asic"' in html and 'data-section="fpga"' in html
     docs = c.get("/docs/").content.decode()
     assert 'class="is-active" aria-current="page">Docs</a>' in docs
     assert 'aria-current="page">Boards</a>' not in docs
@@ -181,7 +207,7 @@ def test_page_of_a_board_no_pi_reports_has_no_status_polling(c, boards):
     assert 'id="tt-status"' not in html
 
 
-def test_docs_page(c):
+def test_docs_page(c, db):
     html = c.get("/docs/").content.decode()
     assert "tinytapeout.com/guides/get-started-demoboard" in html
     assert "tt-micropython-firmware" in html
@@ -242,8 +268,6 @@ def test_board_page_video_js_has_sri(c, boards):
 def test_index_orders_fpga_section_before_kianv(c, boards):
     html = c.get("/").content.decode()
     assert html.index('id="fpga"') < html.index('id="kianv"')
-    nav = html[: html.index("<main")]
-    assert nav.index('href="/#fpga"') < nav.index('href="/#kianv"')
 
 
 def test_api_designs_proxies(c, boards, monkeypatch):

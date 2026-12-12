@@ -593,7 +593,7 @@ def test_an_empty_shuttle_and_a_row_of_another_kind_match_no_board(c, row):
     verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="-" if row.get("shuttle") == "" else "tt06"))
     html = c.get("/").content.decode()
     assert "Tiny Tapeout 6, board" not in html and f"Tiny Tapeout board {CHIP6}" in html
-    assert "not connected" in html  # the row is still there
+    assert "not connected" in html or "No board set up for it is connected yet" in html  # the row is still there
 
 
 @pytest.mark.django_db

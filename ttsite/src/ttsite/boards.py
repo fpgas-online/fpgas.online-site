@@ -263,6 +263,12 @@ class Page:
         return self.live.kind if self.live else self.row.kind
 
     @property
+    def for_kianv(self):
+        """Whether the index files it under KianV: a catalogue row says the board is set up for that processor, and
+        what some Pi reported of it, if any did, is a board with a chip. Its page is that of what was reported."""
+        return self.row is not None and self.row.kind == "kianv" and self.kind in (ASIC, "kianv")
+
+    @property
     def kind_title(self):
         return KIND_TITLES.get(self.kind, self.kind)
 
@@ -439,6 +445,12 @@ def pages(usb_serials=None):
     # a chip's carriers: every board that said it has that chip, also one with a row of its own
     return [replace(p, carriers=tuple(q for q in boards if q.live and q.kind == ASIC and q.die == p.row.shuttle))
             if p.row and _is_chip_row(p.row) else p for p in boards]
+
+
+def kianv_connected():
+    """Whether some Pi reported a board set up for KianV: the menu of every page names that section only then."""
+    serials = set(Board.objects.filter(kind="kianv").exclude(usb_serial="").values_list("usb_serial", flat=True))
+    return bool(serials) and any(board.kind == ASIC for board in reported(serials).values())
 
 
 def usable(every):

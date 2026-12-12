@@ -69,7 +69,6 @@ USEFUL_ALL = (
     ("The Commander's source, as used here", "https://github.com/fpgas-online/tt-commander-app"),
     ("Tiny Tapeout", "https://tinytapeout.com/"),
 )
-HOW_TO["kianv"] = HOW_TO["asic"]  # a KianV SoC is a design on such a chip
 
 SECTIONS = [
     {"title": "Using the boards here", "links": [

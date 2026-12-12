@@ -30,14 +30,16 @@
   </div>
 </section>
 
-<section id="kianv">
+{% if kianv_boards or kianv_rows %}<section id="kianv">
   <h2>KianV RISC-V boards</h2>
-  <div class="tt-grid">
+  <p>KianV is a RISC-V processor, one of the designs on several Tiny Tapeout chips.{% if not kianv_boards %} No board set up for it is connected yet.{% endif %}{% if kianv_rows %} Read about {% if kianv_boards %}the others, not connected yet{% else %}them{% endif %}:
+     {% for b in kianv_rows %}<a href="/board/{{ b.slug }}/">{{ b.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
+  {% if kianv_boards %}<div class="tt-grid">
     {% for b in kianv_boards %}
       {% include "ttsite/_card.html" %}
     {% endfor %}
-  </div>
-</section>
+  </div>{% endif %}
+</section>{% endif %}
 
 {% if unknown_boards %}
 <section id="unknown">
