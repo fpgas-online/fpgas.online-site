@@ -164,12 +164,17 @@ def test_banner_also_covers_the_tinytapeout_host(site_settings):
     assert BANNER_TEXT in r.content.decode()
 
 
+def test_bare_fragments_are_left_alone(rf, site_settings):
+    # No <html>/<body>, so there is no sane place to put a banner.
+    r = UnderConstructionMiddleware(lambda request: HttpResponse("<form></form>"))(rf.get("/"))
+
+    assert r.content == b"<form></form>"
+
+
 @pytest.mark.django_db
-def test_bare_fragments_are_left_alone(c):
-    # pibup's templates are bare forms with no <html>/<body>, so there is no
-    # sane place to put a banner. Accepted: they are transient upload pages.
+def test_the_upload_page_is_a_page_and_carries_the_banner(c):
     verified_pi("pi9")
     r = c.get("/pibup/upload?host=pi9")
 
     assert r.status_code == 200
-    assert BANNER_TEXT not in r.content.decode()
+    assert BANNER_TEXT in r.content.decode()
