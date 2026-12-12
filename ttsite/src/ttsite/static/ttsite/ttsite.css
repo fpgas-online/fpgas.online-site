@@ -193,6 +193,20 @@ pre.copy {
 /* the Commander embed paints its own panels (dark text); keep the mount light */
 #tt-commander { width: 100%; min-height: 320px; }
 .tt-commander { background: #f4f4f8; border-radius: 6px; }
+.tt-tabs { display: flex; gap: 0.25rem; padding: 0.5rem 0.5rem 0; border-bottom: 2px solid #544ead; }
+.tt-tab {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid #c9c7e4;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: #fff;
+  color: #3a357f;
+  font: inherit;
+  cursor: pointer;
+}
+.tt-tab[aria-pressed="true"] { background: #544ead; border-color: #544ead; color: #fff; }
+#tt-shell-panel > .tt-help { margin: 0.5rem; }
+.tt-shell iframe { display: block; width: 100%; height: 60vh; min-height: 320px; border: 0; background: #000; }
 
 .tt-info dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; }
 .tt-info dt { font-weight: 500; }

@@ -37,8 +37,14 @@
         <p><a href="/#{% if board.kind == "fpga" %}fpga{% else %}asic{% endif %}">The list of boards</a> says which ones you can use now.</p>
         {% if board.check_words %}<details id="tt-check-words"><summary>What the boot check said</summary><p>{{ board.check_words }}</p></details>{% endif %}
       </div>
-      {% elif commander_version %}<div id="tt-commander"></div>
-      {% else %}<p class="tt-notice">Commander bundle not deployed on this server yet (TTSITE_COMMANDER{% if board.commander == "legacy" %}_LEGACY{% endif %}_VERSION is empty).</p>{% endif %}
+      {% else %}<div class="tt-tabs"><button type="button" id="tt-show-commander" class="tt-tab" aria-pressed="true">Commander</button><button type="button" id="tt-show-shell" class="tt-tab" aria-pressed="false">Linux shell</button></div>
+      <div id="tt-commander-panel">{% if commander_version %}<div id="tt-commander"></div>
+      {% else %}<p class="tt-notice">Commander bundle not deployed on this server yet (TTSITE_COMMANDER{% if board.commander == "legacy" %}_LEGACY{% endif %}_VERSION is empty).</p>{% endif %}</div>
+      <div id="tt-shell-panel" data-src="{{ shell_url }}" hidden>
+        <p class="tt-help">A terminal on the Raspberry Pi that hosts the board. Do not open the board's serial port here: its bytes would mix with the Commander's, for everybody connected. A board that has stopped answering comes back with "Power-cycle board" above; restarting the Pi from here may not reset it.</p>
+        <p class="tt-help"><button type="button" id="tt-shell-restart" class="tt-btn" title="Ends this terminal's session and opens a new one">Restart the shell</button></p>
+        <div id="tt-shell" class="tt-shell"></div>
+      </div>{% endif %}
     </section>
   </div>
   {% if board.has_gallery %}
@@ -88,7 +94,7 @@
     <p>The camera, in your own player:</p>
     <pre class="copy">vlc https://{{ site_host }}{{ board.stream_url }}</pre>
     {% if board.has_commander %}<p>The board's Raspberry Pi, with your own ssh client. User pi, password <code id="ssh-password">{{ pw_plain }}</code>:</p>
-    <pre class="copy">ssh -4 -p {{ board.ssh_port }} pi@{{ domain_name }}</pre>
+    <pre class="copy">ssh -p {{ board.ssh_port }} pi@{{ domain_name }}</pre>
     <p class="tt-help">The board's serial port belongs to a service on the Pi. For the board itself use the Commander{% if board.has_gallery %} or the designs{% endif %} above, not <code>/dev/ttboard</code>.</p>{% endif %}
     {% if board.has_gallery %}<p>The designs on the board and which one is running, as JSON:</p>
     <pre class="copy">curl https://{{ site_host }}{{ board.api_base }}/designs</pre>{% endif %}

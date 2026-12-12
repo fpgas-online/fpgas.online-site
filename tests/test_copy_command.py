@@ -26,8 +26,8 @@ def test_copy_command_js_behaviour():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("path, commands", [
-    ("/fpgas/pi-sw9-p21.html", ("vlc https://site.example/live/pi-sw9-p21.m3u8", "ssh -4 -p 92122 pi@site.example",
-                                "scp -4 -P 92122 * pi@site.example:Uploads")),
+    ("/fpgas/pi-sw9-p21.html", ("vlc https://site.example/live/pi-sw9-p21.m3u8", "ssh -p 92122 pi@site.example",
+                                "scp -P 92122 * pi@site.example:Uploads")),
 ])
 def test_each_command_is_a_copyable_line_and_no_page_borrows_f4pgas_files(settings, path, commands):
     settings.DOMAIN_NAME = "site.example"
