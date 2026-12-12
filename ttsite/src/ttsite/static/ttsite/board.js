@@ -96,6 +96,22 @@ function mount() {
       }
     };
   }
+  // the pings themselves come into the status log by its socket, for everyone with the page open
+  const ping = document.getElementById('tt-ping');
+  if (ping) {
+    ping.onclick = async () => {
+      ping.disabled = true;  // each takes a few seconds of one of the site's few workers
+      appendLog('ping requested');
+      try {
+        const r = await fetch('/pistat/ping/' + ping.dataset.host, { method: 'POST' });
+        if (!r.ok) appendLog(`ping refused (HTTP ${r.status})`);
+      } catch (e) {
+        appendLog('ping: failed: ' + e);
+      } finally {
+        ping.disabled = false;
+      }
+    };
+  }
   const vreset = document.getElementById('refresh-tt-video');
   if (vreset) {
     vreset.onclick = () => {

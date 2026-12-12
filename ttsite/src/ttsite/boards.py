@@ -339,6 +339,7 @@ class Page:
     ip = property(lambda self: self._pi("ip"))
     switch = property(lambda self: self._pi("switch"))
     port = property(lambda self: self._pi("port"))
+    ssh_port = property(lambda self: self._pi("ssh_port"))
     stream_url = property(lambda self: self._pi("stream_url"))
     whep_url = property(lambda self: self._pi("whep_url"))
 

@@ -1,3 +1,4 @@
+import base64
 import json
 import logging
 import time
@@ -95,6 +96,9 @@ def board(request, slug):
         # the Pi's status log group is its hostname: the fleet bridge sends there
         pistat_groups=[b.hostname] if b.live else [],
         can_power_cycle=b.can_power_cycle,
+        # the Pis' login is public by design, as on the /fpgas/ pages (pibfpgas.views.render_pi)
+        pw_plain=base64.b64decode(settings.PI_PW, validate=True).decode() if b.has_commander else "",
+        domain_name=settings.DOMAIN_NAME if b.has_commander else "",
         # the VGA library panel: off while the setting is empty (the routes answer 404 then too)
         library_enabled=bool(settings.TTSITE_LIBRARY_BASE_URL),
         library_base_url=settings.TTSITE_LIBRARY_BASE_URL,

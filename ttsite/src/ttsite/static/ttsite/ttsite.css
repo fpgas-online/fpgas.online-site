@@ -131,6 +131,14 @@ a { color: var(--tt-primary); }
   gap: 0.8rem;
 }
 
+pre.copy {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 0.5rem 0.5rem 0;
+  overflow-x: auto;
+  vertical-align: middle;
+}
+
 .tt-kind {
   font-size: 0.65em;
   font-weight: 400;
