@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from django.test import Client
 from django.utils import timezone
-from fleet.models import BootEvent, Machine
+from fleet.models import BootEvent, GatewayRecord, Machine
 from management.views import index as index_page
 from management.views import switches as page
 
@@ -246,6 +246,18 @@ def test_the_pis_are_a_count_per_condition_each_linking_the_pi_table_filtered_to
     assert by["missing"]["title"] == "10000000f536c51f (no model registered): missing 7 h"
     # no row names a single Pi when nothing is wrong with the page's data
     assert not [r for r in boards if r["item"] not in fpga.CONDITION_TITLES.values()]
+
+
+@pytest.mark.django_db
+def test_a_pi_that_keeps_restarting_is_under_needs_attention_with_that_reason(switches, browser):
+    switches([as_inventory_says(1)])
+    m = pi("pi-sw2-p4", REAL["pi-sw2-p46"], seen_ago=60 * 7, serial="10000000f536c51f")
+    GatewayRecord.objects.create(site="welland", kind="lease", switch=2, port=4, hostname=m.hostname, machine=m,
+                                 at=timezone.now(), doc={"event": "old", "acked_at": "2026-12-12T13:30:00+10:30"})
+    by = {r["item"]: r for r in table() if r["area"] == "Raspberry Pis"}
+    assert "missing" not in by
+    assert by["needs attention"]["title"] == (
+        "10000000f536c51f (no model registered): asks for an address, does not check in")
 
 
 @pytest.mark.django_db
