@@ -1,14 +1,15 @@
-{% load fleet_time %}<article class="tt-card {% if not b.live %}tt-card--soon{% endif %}">
+{% load fleet_time %}<article id="card-{{ b.slug }}" class="tt-card {% if not b.live %}tt-card--soon{% endif %}">
   <h3>{{ b.title }}</h3>
   {% if b.live %}
     <video id="tt-thumb-{{ b.slug }}" class="video-js tt-thumb" muted autoplay playsinline preload="none" data-setup='{"fluid":true, "sources": [{"src": "{{ b.stream_url }}", "type": "application/x-mpegURL"}]}'></video>
-    <p>{{ b.blurb }}</p>
+    <p>{{ b.card_words }}</p>
     {% if b.has_commander %}<p class="tt-help">Boot check passed {{ b.live.at|said_ago_time }}</p>
     <a class="tt-btn" href="/board/{{ b.slug }}/">Use this board</a>
     {% else %}<p class="tt-soon">{{ b.card_status }}</p>
     {% if b.live.current %}<p class="tt-help">Boot check ran {{ b.live.at|said_ago_time }}</p>{% endif %}
     <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>{% endif %}
   {% else %}
+    <p>{{ b.card_words }}</p>
     <p class="tt-soon">not connected</p>
     {% if b.chip_url and b.kind == "asic" %}<a href="{{ b.chip_url }}" target="_blank" rel="noopener">{{ b.shuttle }} chip page &#8599;</a><br>{% endif %}
     <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>

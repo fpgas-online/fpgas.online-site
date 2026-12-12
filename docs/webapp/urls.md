@@ -63,7 +63,7 @@ the catalogue names the board, its page redirects to the first form.
 
 | URL | Served by | What it does |
 |---|---|---|
-| `/` | `ttsite` | The boards, grouped by kind; in each group, the boards a visitor can use come first |
+| `/` | `ttsite` | The boards, grouped by kind; in each group, the boards a visitor can use come first, and the newest chip first among them. A line at the top names the chips and the FPGA boards that can be used now |
 | `/board/SLUG/` | `ttsite` | The board's page |
 | `/board/SLUG/status.json` | `ttsite` | Whether the daemon on the board's Pi answers, and what it reports; kept for five seconds |
 | `/docs/` | `ttsite` | Links to documentation |

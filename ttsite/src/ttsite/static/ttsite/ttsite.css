@@ -93,7 +93,10 @@ a { color: var(--tt-primary); }
   border-radius: 8px;
   padding: 0.9rem;
   background: #fafafa;
+  scroll-margin-top: 7rem;  /* below the header, for a link to one card */
 }
+.tt-card:target { border-color: var(--tt-primary); box-shadow: 0 0 0 2px var(--tt-secondary); }
+.tt-main h2 small { font-size: 0.65em; font-weight: 400; }
 
 .tt-card--soon { opacity: 0.6; background: #f2f2f2; }
 .tt-card h3 { margin: 0 0 0.5rem; font-size: 1rem; }

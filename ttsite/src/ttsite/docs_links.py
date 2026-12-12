@@ -12,6 +12,26 @@ CHIP_PAGES = {
     "ttgf0p3": "GF 0.3",
 }
 
+# Every shuttle, the oldest first, with the name that follows "Tiny Tapeout": the list's order, and how a page names a
+# chip. Order and names are those of https://index.tinytapeout.com/index.json, the list the Commander reads, on 12 December
+# 2026 (with "0.3" for its "0p3"). tt01 and tt10 are not in it; each stands by its number.
+SHUTTLES = {
+    "tt01": "1", "tt02": "2", "tt03": "3", "tt03p5": "3.5", "tt04": "4", "tt05": "5", "tt05of": "5 Open Frame",
+    "tt06": "6", "tt07": "7", "ttihp0p1": "IHP 0.1", "tt08": "8", "ttihp0p2": "IHP 0.2", "tt09": "9", "tt10": "10",
+    "ttihp25a": "IHP 25a", "ttihp0p3": "IHP 0.3", "ttcad25a": "CAD 25a", "ttihp25b": "IHP 25b", "ttsky25a": "SKY 25a",
+    "ttgf0p1": "GF 0.1", "ttsky25b": "SKY 25b", "ttgf0p2": "GF 0.2", "ttihp26a": "IHP 26a", "ttihp0p4": "IHP 0.4",
+    "ttsky26a": "SKY 26a", "ttsky26b": "SKY 26b", "ttgf26a": "GF 26a", "ttgf26b": "GF 26b", "ttgf0p3": "GF 0.3",
+    "ttsky26c": "SKY 26c", "ttihp26b": "IHP 26b", "ttsky26d": "SKY 26d", "ttsky26e": "SKY 26e", "ttboat26": "BOAT 26",
+    "ttgf26c": "GF 26c", "ttgf26d": "GF 26d", "ttgf26e": "GF 26e", "ttgf26f": "GF 26f",
+}
+_LAUNCHED = {shuttle: place for place, shuttle in enumerate(SHUTTLES)}
+
+
+def launched(shuttle):
+    """A shuttle's place in the order of SHUTTLES. One this list does not have is taken for newer than it, so a new chip
+    is first in the list and not lost at its end; a board that named no shuttle ("") is older than all."""
+    return _LAUNCHED.get(shuttle, len(SHUTTLES)) if shuttle else -1
+
 
 def chip_url(shuttle):
     """The Tiny Tapeout site's page of a shuttle's chip, or ""."""

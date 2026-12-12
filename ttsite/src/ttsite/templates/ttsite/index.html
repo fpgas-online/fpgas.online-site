@@ -6,10 +6,13 @@
   <p>This is a community-run instance of <a href="https://tinytapeout.com/" target="_blank" rel="noopener">Tiny Tapeout</a>
      hardware, hosted at Welland, South Australia. Anyone can drive these boards &mdash; no login required. Be nice:
      others may be driving the same board at the same time.</p>
+  {% include "ttsite/_usable.html" %}
 </section>
 
 <section id="asic">
-  <h2>Tiny Tapeout ASIC boards</h2>
+  <h2>Tiny Tapeout ASIC boards <small>the real chips (ASIC: a chip made for what it does)</small></h2>
+  <p>Each chip holds many people's designs. Choose one of them, set its inputs and its clock, and watch its outputs on
+     the camera.</p>
   <div class="tt-grid">
     {% for b in asic_boards %}
       {% include "ttsite/_card.html" %}
@@ -18,7 +21,8 @@
 </section>
 
 <section id="fpga">
-  <h2>FPGA emulation boards</h2>
+  <h2>FPGA emulation boards <small>a chip that becomes the design you load into it</small></h2>
+  <p>Run one of the ready-made designs or upload your own, drive its inputs, and watch its outputs on the camera.</p>
   <div class="tt-grid">
     {% for b in fpga_boards %}
       {% include "ttsite/_card.html" %}

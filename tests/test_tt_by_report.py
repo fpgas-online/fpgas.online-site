@@ -102,8 +102,7 @@ def test_a_catalogue_row_names_the_page_and_does_not_decide_its_features(c, comm
     moved = c.get(f"/board/tt-{FPGA4}/")
     assert (moved.status_code, moved["Location"]) == (302, "/board/fpga-4/")
     index = c.get("/").content.decode()
-    card = index.index("TT FPGA emulation board 4")
-    assert index.index('<section id="fpga">') < card < index.index('<section id="kianv">')
+    assert "TT FPGA emulation board 4" in section(index, "fpga")
     assert [p.slug for p in boards.pages() if p.kind == "fpga"] == ["fpga-4"]
 
 
@@ -670,3 +669,83 @@ def test_a_board_that_is_not_offered_says_when_its_check_ran(c):
     tiles = section(c.get("/").content.decode(), "asic")
     assert tiles.count("<article") == 1 and "not offered: boot check fail" in tiles and "Boot check ran <time" in tiles
     assert "Boards here with this chip" in c.get("/board/tt06/").content.decode()
+
+
+# --- the order, and what can be used now (issue #216) -------------------------------------------------
+
+
+def usable_line(html, name):
+    return html.split(f'id="tt-usable-{name}">')[1].split("</p>")[0]
+
+
+def serials(*, start=0x10):
+    """A USB serial for each call, unlike any other here."""
+    while True:
+        yield f"{start:016x}"
+        start += 1
+
+
+@pytest.mark.django_db
+def test_in_each_group_the_newest_chip_comes_first(c):
+    new = serials()
+    for host, shuttle in enumerate(("tt07", "ttgf0p2", "tt99", "tt03p5", "ttgf0p3", "", "tt10"), 1):
+        verified_pi(f"pi-sw2-p{host}", tt(next(new), "asic", shuttle=shuttle))
+    checked_pi("pi-sw2-p20", tt(next(new), "asic", shuttle="tt08"), "fail")
+    checked_pi("pi-sw2-p21", tt(next(new), "asic", shuttle="ttsky25b"), "fail")
+    for shuttle in ("tt04", "ttsky25a", "tt09"):
+        chip_row(shuttle, title=f"Row {shuttle}")
+    with_controls, reported, not_connected = [], [], []
+    for card in section(c.get("/").content.decode(), "asic").split("<article")[1:]:
+        group = with_controls if "Use this board" in card else not_connected if "Row " in card else reported
+        assert not (reported and group is with_controls) and not (not_connected and group is not not_connected)
+        group.append(next((s for s in ("tt03p5", "tt04", "tt07", "tt08", "tt09", "tt10", "tt99", "ttgf0p2", "ttgf0p3",
+                                       "ttsky25a", "ttsky25b") if f"({s})" in card or f"Row {s}" in card), ""))
+    # tt99 is in no list: newer than the list. A board that named no chip is last.
+    assert with_controls == ["tt99", "ttgf0p3", "ttgf0p2", "tt10", "tt07", "tt03p5", ""]
+    assert reported == ["ttsky25b", "tt08"]
+    assert not_connected == ["ttsky25a", "tt09", "tt04"]
+
+
+@pytest.mark.django_db
+def test_a_rows_own_place_wins_over_the_age_of_its_chip(c):
+    for shuttle, order in (("tt04", 2), ("tt05", 1), ("ttgf0p3", 0)):
+        chip_row(shuttle, title=f"Row {shuttle}", sort_order=order)
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert tiles.index("Row tt05") < tiles.index("Row tt04") < tiles.index("Row ttgf0p3")
+
+
+@pytest.mark.django_db
+def test_the_top_of_the_list_names_the_chips_and_fpga_boards_that_can_be_used(c):
+    chip_row("tt05", title="Tiny Tapeout 5")
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    verified_pi("pi-sw2-p7", tt(CHIP6B, "asic", shuttle="tt06"))
+    verified_pi("pi-sw2-p9", tt("00000000000000f1", "asic", shuttle="ttgf0p2", tinytapeout_die="ttgf0p2-powergate"))
+    checked_pi("pi-sw2-p8", tt("00000000000000f2", "asic", shuttle="tt08"), "fail")
+    verified_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA))
+    html = c.get("/").content.decode()
+    assert usable_line(html, "chips") == (
+        'Chips you can use now: <a href="/#card-tt-00000000000000f1">Tiny Tapeout GF 0.2 (ttgf0p2-powergate)</a>, '
+        f'<a href="/#card-tt-{min(CHIP6, CHIP6B)}">Tiny Tapeout 6</a> (2 boards).')
+    assert f'<a href="/#card-tt-{FPGA4}">TT FPGA demo board {FPGA4}</a>.' in usable_line(html, "fpga")
+    for link in (f"card-tt-{CHIP6}", f"card-tt-{FPGA4}", "card-tt-00000000000000f1"):
+        assert f'<article id="{link}"' in html
+
+
+@pytest.mark.django_db
+def test_the_top_of_the_list_says_when_nothing_can_be_used(c):
+    chip_row()
+    html = c.get("/").content.decode()
+    assert "No board with a Tiny Tapeout chip can be used just now" in usable_line(html, "chips")
+    assert "No FPGA board can be used just now" in usable_line(html, "fpga")
+
+
+@pytest.mark.django_db
+def test_every_card_has_a_line_about_its_board(c):
+    Board.objects.create(slug="tt05", kind="asic", shuttle="tt05", title="Tiny Tapeout 5", blurb="The row's line")
+    Board.objects.create(slug="tt04", kind="asic", shuttle="tt04", title="Tiny Tapeout 4")
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    verified_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA))
+    html = c.get("/").content.decode()
+    tiles = section(html, "asic")
+    assert tiles.count("many people&#x27;s designs on one chip") == 2 and "The row&#x27;s line" in tiles
+    assert "it runs the design you load into it" in section(html, "fpga")

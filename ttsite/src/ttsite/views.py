@@ -57,11 +57,12 @@ def _common(request):
 def index(request):
     """Every board, filed by what it is: a board some Pi's boot check reported by what that check read from it,
     a catalogue row nothing reported by the row's own kind. In each section the boards a visitor can use come first,
-    then the other reported ones, then those not connected."""
+    then the other reported ones, then those not connected; in each of the three the newest chip first (Page.place)."""
     ctx = _common(request)
     every = [p for p in boards.pages() if not p.carriers]  # a chip some board carries is that board's tile
     every.sort(key=lambda p: 0 if p.has_commander else 1 if p.live else 2)  # stable: pages()'s order within each
     ctx.update(
+        usable=boards.usable(every),
         asic_boards=[p for p in every if p.kind == boards.ASIC],
         kianv_boards=[p for p in every if p.kind == "kianv"],
         fpga_boards=[p for p in every if p.kind == boards.FPGA],
