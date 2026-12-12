@@ -458,7 +458,7 @@ def test_a_board_whose_check_did_not_pass_keeps_its_page_and_offers_no_controls(
     assert "/live/pi-sw2-p33.m3u8" in html and 'id="tt-power"' in html  # the camera and the power button stay
     assert controls(c, slug, monkeypatch) == [503, 503, 503, 503]
     from fleet.services import offered_hosts
-    assert m.serial not in offered_hosts().values()  # welland does not offer it either: the same rule
+    assert m.pk not in offered_hosts().values()  # welland does not offer it either: the same rule
 
 
 @pytest.mark.django_db

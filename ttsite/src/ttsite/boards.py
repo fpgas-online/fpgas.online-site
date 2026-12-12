@@ -137,10 +137,10 @@ def _address(pi):
     return True
 
 
-def _named(serials=None):
+def _named(machines=None):
     """(machine, its Pi, a Tiny Tapeout board of the machine's last report that named any board, its serial)
-    for every such board on every registered machine that has an address (`serials`: on those machines only)."""
-    for machine in reporting_machines(serials):
+    for every such board on every registered machine that has an address (`machines`: on those machine ids only)."""
+    for machine in reporting_machines(machines):
         pi = Pi.from_hostname(machine["hostname"])
         if pi is None or not _address(pi):
             continue

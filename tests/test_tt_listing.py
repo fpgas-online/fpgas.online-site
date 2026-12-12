@@ -12,7 +12,7 @@ from fleet.models import BootEvent
 from fleet.services import MAX_BOARDS, verified_boards
 from pibfpgas.pis import board_title, listed, offered, shown_here
 
-from tests.fleet_pis import machine, verified_detail, verified_pi, verifying
+from tests.fleet_pis import by_serial, machine, verified_detail, verified_pi, verifying
 
 # fpga-verified as three Welland Pis sent it on 2026-10-04 (fpgas-verify 0.0.post1013), copied from the public
 # /fleet/<serial>/ pages: the two Acorn hosts, which passed, and a Tiny Tapeout FPGA host, which failed.
@@ -46,9 +46,10 @@ def test_verified_boards_come_from_the_verified_event_of_this_boot():
     m = machine("now")
     _verified(m, [("acorn", "cle-215+")], boot_id="b1")  # an earlier boot's
     _verified(m, [("tt", "tt-asic", {"shuttle": "tt06", "usb_serial": "E661", "sdk": "2.0.4"})])
-    assert verified_boards() == {"now": [{"board": "tt", "variant": "tt-asic", "result": "pass", "reason": "",
-                                          "identity": {"board": "tt", "kind": "tt", "variant": "tt-asic",
-                                                       "shuttle": "tt06", "usb_serial": "E661", "sdk": "2.0.4"}}]}
+    assert by_serial(verified_boards()) == {"now": [{
+        "board": "tt", "variant": "tt-asic", "result": "pass", "reason": "",
+        "identity": {"board": "tt", "kind": "tt", "variant": "tt-asic", "shuttle": "tt06", "usb_serial": "E661",
+                     "sdk": "2.0.4"}}]}
 
 
 @pytest.mark.django_db
@@ -63,7 +64,7 @@ def test_a_check_that_is_running_again_has_no_verified_boards():
 def test_boards_keep_the_checks_order_and_no_variant_is_empty():
     m = machine("two")
     _verified(m, [("arty", "a7-35"), ("tt", None)])
-    assert [(b["board"], b["variant"]) for b in verified_boards()["two"]] == [("arty", "a7-35"), ("tt", "")]
+    assert [(b["board"], b["variant"]) for b in by_serial(verified_boards())["two"]] == [("arty", "a7-35"), ("tt", "")]
 
 
 @pytest.mark.django_db
@@ -83,7 +84,7 @@ def test_an_entry_that_cannot_be_read_is_kept_as_unreadable_not_dropped():
     BootEvent.objects.create(machine=m, boot_id="b2", stage="fpga-verified", ts=m.last_seen,
                              detail={"result": "pass", "board0": 7, "board1": "tt", "board2": "tt tt-asic x pass",
                                      "board3": "acorn cle-215+ pass"})
-    assert [b["board"] for b in verified_boards()["bad"]] == ["", "", "", "acorn"]
+    assert [b["board"] for b in by_serial(verified_boards())["bad"]] == ["", "", "", "acorn"]
 
 
 @pytest.mark.django_db
@@ -93,7 +94,7 @@ def test_a_key_too_long_to_be_a_number_breaks_nothing(c):
     BootEvent.objects.create(machine=m, boot_id="b2", stage="fpga-verified", ts=m.last_seen,
                              detail={"result": "pass", "board" + "9" * 5000: "tt tt-asic pass",
                                      "board0": "acorn cle-215+ pass"})
-    assert [b["board"] for b in verified_boards()["huge"]] == ["acorn"]
+    assert [b["board"] for b in by_serial(verified_boards())["huge"]] == ["acorn"]
     assert c.get("/fpgas/").status_code == 200
 
 
@@ -102,7 +103,7 @@ def test_no_more_boards_are_read_than_a_pi_can_carry():
     m = machine("many")
     BootEvent.objects.create(machine=m, boot_id="b2", stage="fpga-verified", ts=m.last_seen,
                              detail={"result": "pass", **{f"board{i}": "arty a7-35 pass" for i in range(400)}})
-    assert len(verified_boards()["many"]) == MAX_BOARDS
+    assert len(by_serial(verified_boards())["many"]) == MAX_BOARDS
 
 
 # -- which boards this site shows -----------------------------------------------------------------------------
@@ -210,7 +211,7 @@ def test_a_real_failing_tiny_tapeout_host_is_read_but_not_offered(c):
     m = machine("pi-sw2-p33", "pi-sw2-p33")
     BootEvent.objects.create(machine=m, boot_id="b2", stage="fpga-verified", ts=m.last_seen,
                              detail=REAL["pi-sw2-p33"])
-    (board,) = verified_boards()["pi-sw2-p33"]
+    (board,) = by_serial(verified_boards())["pi-sw2-p33"]
     assert (board["board"], board["variant"], board["result"]) == ("tt", "tt-fpga", "fail")
     assert board["identity"]["usb_serial"] == "4df39a7a6856f86f"
     assert offered() == [] and c.get("/fpgas/pi-sw2-p33.html").status_code == 404  # its check failed
@@ -223,7 +224,7 @@ def test_the_identity_kind_does_not_rename_or_unhide_a_board():
     _verified(m, [("acorn", "cle-215+", {"kind": "pcileech"})])
     asic = machine("liar", "pi-sw2-p6")
     _verified(asic, [("tt", "tt-asic", {"kind": "arty"})])
-    assert [b["board"] for b in verified_boards()["pcileech"]] == ["acorn"]
+    assert [b["board"] for b in by_serial(verified_boards())["pcileech"]] == ["acorn"]
     assert [pi.hostname for pi in listed()] == ["pi-sw2-p44"]  # the ASIC stays hidden whatever its kind says
 
 

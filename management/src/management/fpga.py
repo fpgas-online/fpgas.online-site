@@ -406,28 +406,28 @@ def report_boards(detail):
     return boards
 
 
-def hosts(now=None, serials=None):
-    """Every registered machine, by switch and port, with its check of the boot it is running. `serials`: those
-    machines only, by the same rules (a machine's row depends on its own rows alone)."""
+def hosts(now=None, machines=None):
+    """Every registered machine, by switch and port, with its check of the boot it is running. `machines`: those
+    machine ids only, by the same rules (a machine's row depends on its own rows alone)."""
     now = now or timezone.now()
-    live = checked_in(serials)
+    live = checked_in(machines)
     checks = {}
     events = BootEvent.objects.filter(stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id"))
-    if serials is not None:
-        events = events.filter(machine__serial__in=list(serials))
-    events = events.exclude(boot_id="").values_list("machine__serial", "stage", "detail", "ts").order_by("id")
-    for serial, stage, detail, ts in events:
+    if machines is not None:
+        events = events.filter(machine__in=list(machines))
+    events = events.exclude(boot_id="").values_list("machine_id", "stage", "detail", "ts").order_by("id")
+    for machine, stage, detail, ts in events:
         if stage == "fpga-verifying":
-            checks[serial] = ("verifying", {}, ts)
+            checks[machine] = ("verifying", {}, ts)
         elif isinstance(detail, dict) and detail.get("result"):
-            checks[serial] = (_text(str(detail["result"]), 20), detail, ts)
+            checks[machine] = (_text(str(detail["result"]), 20), detail, ts)
         else:
-            checks[serial] = ("unknown", {}, ts)
+            checks[machine] = ("unknown", {}, ts)
     rows = []
-    asking = asking_for_address(serials, now)
-    machines = Machine.objects.select_related("latest_snapshot").order_by("hostname", "serial")
-    for m in machines if serials is None else machines.filter(serial__in=list(serials)):
-        state, detail, ts = checks.get(m.serial, ("", {}, None))
+    asking = asking_for_address(machines, now)
+    registered = Machine.objects.select_related("latest_snapshot").order_by("hostname", "serial")
+    for m in registered if machines is None else registered.filter(pk__in=list(machines)):
+        state, detail, ts = checks.get(m.pk, ("", {}, None))
         state = setup_port_state(state, m.hostname)
         boards = report_boards(detail)
         kinds = []
@@ -436,8 +436,8 @@ def hosts(now=None, serials=None):
         else:
             kinds = _snapshot_kinds(m.latest_snapshot.document if m.latest_snapshot else {})
             board_type = " + ".join(dict.fromkeys(SNAPSHOT_KINDS.get(k, OTHER) for k in kinds if k)) or NO_BOARD
-        has_checked_in = m.serial in live
-        asking_at = None if has_checked_in else asking.get(m.serial)
+        has_checked_in = m.pk in live
+        asking_at = None if has_checked_in else asking.get(m.pk)
         rows.append(Host(machine=m, state=state, asking_at=asking_at,
                          condition=condition(state, has_checked_in, m.last_seen, now, asking_at is not None),
                          checked=ts, boards=boards, board_type=board_type, checked_in=has_checked_in,
@@ -455,7 +455,7 @@ def registered_words(host):
 
 def host_of(machine, now=None):
     """One machine's Host, as hosts() gives it, from that machine's rows alone (its own page, machine.json)."""
-    return next(iter(hosts(now, serials=[machine.serial])), None)
+    return next(iter(hosts(now, machines=[machine.pk])), None)
 
 
 def summary(rows):
