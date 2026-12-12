@@ -551,6 +551,15 @@ def test_two_dies_with_one_shuttle_name_are_not_shown_as_one_chip(c, commander):
 
 
 @pytest.mark.django_db
+def test_a_chip_is_not_connected_when_only_the_other_die_of_its_shuttle_is(c, commander):
+    chip_row("ttgf0p2", title="Tiny Tapeout GF 0.2")
+    verified_pi("pi-sw2-p7", tt(CHIP6B, "asic", shuttle="ttgf0p2", tinytapeout_die="ttgf0p2-powergate"))
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert tiles.count(f"Tiny Tapeout board {CHIP6B} (ttgf0p2-powergate)") == 1
+    assert tiles.count("Tiny Tapeout GF 0.2") == 1 and tiles.count("not connected") == 1
+
+
+@pytest.mark.django_db
 def test_a_die_the_check_does_not_know_is_not_taken_for_the_usual_one(c, commander):
     chip_row("ttgf0p2", title="Tiny Tapeout GF 0.2")
     verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="ttgf0p2", tinytapeout_die="ttgf0p2-unknown"))
@@ -559,8 +568,9 @@ def test_a_die_the_check_does_not_know_is_not_taken_for_the_usual_one(c, command
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("said", [{}, {"tinytapeout_die": "-"}, {"tinytapeout_die": "<b>x</b>"}])
-def test_a_board_that_names_no_die_is_filed_under_its_shuttle(c, commander, said):
+@pytest.mark.parametrize("said", [{}, {"tinytapeout_die": "-"}, {"tinytapeout_die": "<b>x</b>"},
+                                  {"tinytapeout_die": "ttgf0p2"}, {"tinytapeout_die": "ttgf0p2-powergate"}])
+def test_a_board_that_names_no_die_of_its_shuttle_is_filed_under_its_shuttle(c, commander, said):
     chip_row()
     verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06", **said))
     html = c.get("/").content.decode()

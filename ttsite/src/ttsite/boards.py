@@ -275,10 +275,11 @@ class Page:
     @property
     def die(self):
         """The chip's die, the name a chip row goes by. It is the shuttle's, unless the check told apart two dies
-        whose ROMs give one shuttle name (the identity's `tinytapeout_die`)."""
+        whose ROMs give one shuttle name (the identity's `tinytapeout_die`). A die of another shuttle's name is
+        not believed: the report contradicts itself."""
         if self.live:
             said = _said(self.live.identity, "tinytapeout_die").lower()
-            if _DIE.fullmatch(said):
+            if _DIE.fullmatch(said) and said.split("-")[0] == self.shuttle:
                 return said
         return self.shuttle
 
