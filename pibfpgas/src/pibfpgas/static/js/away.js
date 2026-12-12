@@ -8,11 +8,13 @@
  * data-again>: the switch port ("" for the switch at a flat site), the
  * address of the board's page, the state this page was made for and the
  * seconds between two looks. After the power was cut that page is read again
- * until it says something else, and then opened. The answer stands in
+ * until it says something else, and then opened: that is the page of a board
+ * that restarts, usually, which waits by itself. The answer stands in
  * #away-answer.
  */
 (function () {
   const GIVE_UP_MS = 15 * 60 * 1000; // as long as the site waits for a restart (fleet.services.RESTART_WITHIN)
+  const LOOK_MS = 20 * 1000; // a look that takes longer has failed
 
   const button = document.getElementById("away-reset");
   if (!button) return;
@@ -23,7 +25,7 @@
     let r;
     let html;
     try {
-      r = await fetch(button.dataset.page, { cache: "no-store" });
+      r = await fetch(button.dataset.page, { cache: "no-store", signal: AbortSignal.timeout(LOOK_MS) });
       html = await r.text();
     } catch {
       return false;
@@ -36,8 +38,13 @@
 
   function wait() {
     const until = Date.now() + GIVE_UP_MS;
+    let looking = false;
     const timer = setInterval(async () => {
-      if (await changed()) {
+      if (looking) return;
+      looking = true;
+      const other = await changed();
+      looking = false;
+      if (other) {
         clearInterval(timer);
         location.href = button.dataset.page;
       } else if (Date.now() >= until) {
@@ -49,7 +56,7 @@
   }
 
   button.addEventListener("click", async () => {
-    if (!confirm("Reset this board? Its power is cut and restored, and the files on its Raspberry Pi, uploads included, will be lost.")) return;
+    if (!confirm("Reset this board? Everyone using it will be interrupted, and the files on its Raspberry Pi, uploads included, will be lost.")) return;
     button.disabled = true;
     says("Cutting the power…");
     const port = { port: Number(button.dataset.port) };
@@ -67,15 +74,25 @@
       says("The site gave no answer that can be read: the power may or may not have been cut.");
       return;
     }
+    if (r.status === 429) {
+      // somebody else's reset: another one now would cut the start short
+      says("Somebody reset this board a moment ago. This page goes on by itself when the board answers.");
+      wait();
+      return;
+    }
     if (!r.ok) {
       console.error(r.status, answer);
       button.disabled = false;
-      const seconds = r.status === 429 ? Number(r.headers.get("Retry-After")) : 0;
-      says(seconds > 0 ? `Its power was cut a moment ago: try again in ${seconds} seconds.`
-        : `The reset did not work: ${answer.error}`);
+      says(`The reset did not work: ${answer.error}`);
       return;
     }
-    says("The power was cut and restored. If that helps, the board is back in about five minutes, its check included: this page opens it then.");
+    if (Object.values(answer)[0][0] !== "off") { // the two states the switch reported, after "off" and after "on"
+      console.error(answer);
+      button.disabled = false;
+      says("The reset did not work: the switch did not cut the power.");
+      return;
+    }
+    says("The power was cut and restored. If that helps, the board is back in about five minutes, its check included. This page goes on by itself when the board answers.");
     wait();
   });
 })();

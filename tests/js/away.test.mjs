@@ -19,7 +19,7 @@ function page(toggle, pages = [], data = {}) {
   const answer = { textContent: "" };
   const p = { asked, location, button, confirms: true, said: () => answer.textContent, press: () => click(), ticks: 0 };
   vm.runInNewContext(SOURCE, {
-    document: { getElementById: (id) => ({ "away-reset": button, "away-answer": answer })[id] },
+    AbortSignal, document: { getElementById: (id) => ({ "away-reset": button, "away-answer": answer })[id] },
     confirm: () => p.confirms, console: { error() {} }, location, Date: { now: () => now },
     setInterval: (f, ms) => { assert.equal(ms, 30000); look = f; return 1; },
     clearInterval: () => { look = null; },
@@ -27,7 +27,7 @@ function page(toggle, pages = [], data = {}) {
     fetch: async (url, options) => {
       if (url === "/snmp/toggle") { asked.push(JSON.parse(options.body)); if (toggle instanceof Error) throw toggle; return toggle; }
       assert.equal(url, "/fpgas/pi-sw2-p46.html");
-      const next = pages.shift();
+      const next = await pages.shift();
       if (next instanceof Error) throw next;
       const status = typeof next === "number" ? next : 404;
       return { ok: status === 200, status, text: async () => next };
@@ -69,10 +69,10 @@ test("a board that does not come back is said so after a quarter of an hour", as
 });
 
 test("a reset that was not done says why, and can be pressed again", async () => {
-  const refused = (status, error, after) => ({ ok: false, status, json: async () => ({ error }), headers: { get: () => after } });
+  const refused = (status, error) => ({ ok: false, status, json: async () => ({ error }) });
   for (const [toggle, said] of [
-    [refused(429, "switch 2 port 46 was switched a moment ago", "47"), /^Its power was cut a moment ago: try again in 47 seconds\.$/],
-    [refused(502, "switch: no answer", null), /^The reset did not work: switch: no answer$/],
+    [refused(502, "switch: no answer"), /^The reset did not work: switch: no answer$/],
+    [{ ...CUT, json: async () => ({ 46: ["on", "on"] }) }, /the switch did not cut the power/],
     [new Error("no network"), /may or may not have been cut/],
   ]) {
     const p = page(toggle);
@@ -80,6 +80,28 @@ test("a reset that was not done says why, and can be pressed again", async () =>
     assert.match(p.said(), said);
     assert.deepEqual([p.button.disabled, p.looking()], [false, false]);
   }
+});
+
+test("after somebody else's reset the page waits, and offers no second one into the start", async () => {
+  const p = page({ ok: false, status: 429, json: async () => ({ error: "switch 2 port 46 was switched a moment ago" }) }, ["restarting"]);
+  await p.press();
+  assert.match(p.said(), /^Somebody reset this board a moment ago/);
+  assert.equal(p.button.disabled, true);
+  await p.look();
+  assert.equal(p.location.href, "/fpgas/pi-sw2-p46.html");
+});
+
+test("one look at a time", async () => {
+  let answer;
+  const p = page(CUT, [new Promise((resolve) => { answer = resolve; }), 200]);
+  await p.press();
+  const first = p.look();
+  await p.look();
+  assert.equal(p.location.href, "", "the second look was not made while the first had no answer");
+  answer("gone");
+  await first;
+  await p.look();
+  assert.equal(p.location.href, "/fpgas/pi-sw2-p46.html");
 });
 
 test("nothing is sent without a yes, and a flat site has no switch to name", async () => {

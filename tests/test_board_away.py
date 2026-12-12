@@ -10,7 +10,7 @@ from fleet.models import GatewayRecord, Machine
 from fleet.services import RESTART_WITHIN
 
 from pibfpgas import away
-from tests.fleet_pis import machine, registered, verified_pi, verifying
+from tests.fleet_pis import machine, registered, verified, verified_pi, verifying
 
 HOST = "pi-sw2-p46"
 PAGE = f"/fpgas/{HOST}.html"
@@ -126,13 +126,38 @@ RESET = (
 
 
 def test_a_board_that_does_not_come_back_by_itself_has_a_reset(c, settings):
+    """Each state in turn: a power cut helps none of those without the button, and makes a start longer."""
     m = acorn(online=False, last_seen=ago(days=1))
-    html = page(c)
-    assert RESET % away.GONE in html and "js/away.js" in html
+    assert RESET % away.GONE in page(c) and "js/away.js" in page(c)
     Machine.objects.filter(pk=m.pk).update(last_seen=ago(minutes=3))
-    assert "away-reset" not in page(c), "it is restarting: a second power cut only makes that longer"
+    assert "not answering just now" in page(c) and "away-reset" not in page(c)
+    Machine.objects.filter(pk=m.pk).update(online=True, last_seen=timezone.now(), last_boot_id="b2")
+    assert "is starting" in page(c) and "away-reset" not in page(c)
+    verifying(m)
+    assert "is being checked" in page(c) and "away-reset" not in page(c)
+    m.events.filter(stage="fpga-verifying").update(ts=ago(minutes=20))
+    assert RESET % away.STUCK in page(c)
+    verified(m, "fail")
+    assert RESET % away.FAILED in page(c)
     settings.SETUP_PORT = 46
-    assert "away-reset" not in page(c), "the setup port is not a visitor's"
+    assert "sets up its Raspberry Pis" in page(c) and "away-reset" not in page(c)
+
+
+@pytest.mark.parametrize("result", ["fail", None])
+def test_while_the_pi_still_counts_as_checked_in_its_port_says_that_it_was_reset(c, result):
+    """Somebody else's reset: a second one would cut the start short."""
+    m = acorn(last_boot_id="b2", booted_at=ago(minutes=40))
+    verifying(m, minutes=-39)
+    if result:
+        verified(m, result, minutes=-35)
+    link(m, "up", minutes=41)  # of that start
+    assert "away-reset" in page(c)
+    link(m, "up", seconds=20)
+    html = page(c)
+    assert "acorn-holly is not answering just now" in html and RELOAD in html and "away-reset" not in html
+    verifying(m, boot_id="b3")
+    Machine.objects.filter(pk=m.pk).update(last_boot_id="b3", booted_at=timezone.now())
+    assert "is being checked" in page(c)
 
 
 def test_a_pi_on_the_setup_port_is_not_said_to_have_failed(c, settings):

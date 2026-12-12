@@ -91,6 +91,12 @@ def away(request, hostname, uploading=False):
     now = timezone.now()
     link_up = None if machine["checked_in"] else link_up_since(pi, machine["last_seen"], now)
     state = away_state(machine, since, tt_url, now, link_up)
+    if state in (STUCK, FAILED) and since is not None:
+        # its Pi counts as checked in for some minutes after the power was cut (CHECKED_IN_WITHIN); the switch knows at
+        # once. A port that came up after that check began is a new start, and a Reset now would cut it short.
+        link_up = link_up_since(pi, since, now)
+        if link_up is not None:
+            state = RESTARTING
     return render(request, "visitor/away.html",
             {
                 "state": state,
