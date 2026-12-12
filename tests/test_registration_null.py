@@ -104,7 +104,7 @@ def test_null_in_any_field_leaves_every_page_standing_and_is_said(field, checked
         json.loads(get(path))
     assert SERIAL in get("/management/switches.json")  # it is on a port there, so its registration was read
     html = get(f"/fleet/{SERIAL}/")
-    assert f"not read: {field}<" in html
+    assert f"not read: {fpga.field_words(field)}<" in html
     sent = json.loads(get(f"/fleet/{SERIAL}/machine.json"))["registrations"][0]["document"]
     section, name = field.split(".")
     assert sent[section][name] is None
@@ -130,6 +130,8 @@ def test_a_whole_registration_says_nothing_was_unread():
 def test_the_pi_table_names_the_fields_that_were_not_read():
     register(without("software.packages", "connection.addresses"))
     assert row(get("/fleet/"))["Notes"] == "not read: addresses, packages"
+    register(without("connection.ssh_host_keys"))
+    assert row(get("/fleet/"))["Notes"] == "not read: SSH host keys"
 
 
 def test_a_model_not_read_is_not_a_model_never_registered():
@@ -159,6 +161,14 @@ def test_boards_not_read_is_not_no_board():
         assert "its registration could not read which boards it has" in get(f"/fleet/{SERIAL}/")
     register({**FULL, "fpga": {"tt_board_present": False, "boards": []}})
     assert fpga.hosts()[0].board_type == fpga.NO_BOARD
+
+
+def test_a_check_that_found_no_board_is_the_answer():
+    """Also where the Pi's Tiny Tapeout bridge never says anything."""
+    register(without("fpga.tt_board_present", fpga__boards=[]), {"result": "missing"})
+    line = row(get("/fleet/"))
+    assert (line["Board"], fpga.hosts()[0].state) == (fpga.NO_BOARD, "missing")
+    assert "could not read which boards" not in get(f"/fleet/{SERIAL}/")
 
 
 def test_a_board_that_was_read_stands_beside_a_tt_bridge_that_was_not():

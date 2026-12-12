@@ -88,6 +88,22 @@ def board_label(board):
     return " ".join(part for part in board_parts(board) if part)
 
 
+# the fields of a registration in a page's words; one not in this list is shown by its own name
+FIELD_WORDS = {
+    "machine.macs": "MAC addresses", "machine.mem_total_kb": "memory", "machine.revision_code": "revision code",
+    "software.os_release": "Debian release", "software.os_version_id": "Debian version",
+    "software.nfsroot_build": "root record", "connection.hostname": "host name",
+    "connection.ssh_host_keys": "SSH host keys", "connection.login_password": "login password",
+    "peripherals.usb": "USB devices", "peripherals.pcie": "PCIe devices", "peripherals.hats": "HATs",
+    "fpga.tt_board_present": "whether it has a Tiny Tapeout board",
+}
+
+
+def field_words(name):
+    """"SSH host keys" for "connection.ssh_host_keys"."""
+    return FIELD_WORDS.get(name, name.partition(".")[2])
+
+
 def not_read(doc):
     """["software.packages", ...]: the fields of a registration that are null, which its Pi could not read."""
     return [f"{section}.{name}" for section, fields in sorted(doc.items()) if isinstance(fields, dict)
@@ -466,7 +482,8 @@ def hosts(now=None, serials=None):
             board_type = " + ".join(dict.fromkeys(b["title"] for b in boards))
         else:
             doc = m.latest_snapshot.document if m.latest_snapshot else {}
-            kinds, unread = _snapshot_kinds(doc), _boards_unread(doc)
+            # a check that found no board has looked for every kind itself
+            kinds, unread = _snapshot_kinds(doc), state != "missing" and _boards_unread(doc)
             board_type = " + ".join(dict.fromkeys(SNAPSHOT_KINDS.get(k, OTHER) for k in kinds if k)) \
                 or (NOT_READ if unread else NO_BOARD)
         has_checked_in = m.serial in live

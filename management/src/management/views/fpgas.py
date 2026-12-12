@@ -414,7 +414,7 @@ def _line(host, now, pages, columns, detail, observed=None, planned=None, newest
     snap = host.machine.latest_snapshot
     unread = [name for name in fpga.not_read(snap.document if snap else None) if name not in SAID_IN_THEIR_CELLS]
     if unread:
-        notes.append("not read: " + ", ".join(name.partition(".")[2] for name in unread))
+        notes.append("not read: " + ", ".join(map(fpga.field_words, unread)))
     # a board name the page does not know is said, loud, in Notes: the Board cell's "other" is not a value
     notes.extend(f"board {b['kind']!r} not known" for b in host.boards if b["title"] == fpga.OTHER)
     notes.extend(f"board {kind!r} not known" for kind in host.registered_kinds if kind not in fpga.SNAPSHOT_KINDS)
