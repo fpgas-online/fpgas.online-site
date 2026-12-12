@@ -10,6 +10,7 @@ from django.test import Client
 
 from tests.test_tt_by_report import DIP, FPGA4, REAL_FPGA, checked_pi
 
+REAL_POPEN = subprocess.Popen
 JS_TEST = Path(__file__).parent / "js" / "tt-board.test.mjs"
 
 
@@ -44,6 +45,9 @@ def test_an_offered_board_shows_its_camera_and_ssh_commands(c, chip, designs):
     assert '<pre class="copy">ssh -4 -p 23522 pi@welland.fpgas.online</pre>' in section
     assert '<code id="ssh-password">password</code>' in section and "/dev/ttboard" in section
     assert ("or the designs" in section) is designs
+    curl = f'<pre class="copy">curl https://tinytapeout.fpgas.online/api/board/tt-{FPGA4}/designs</pre>'
+    assert (curl in section) is designs
+    assert "<h2>Useful links</h2>" in html
     assert 'id="tt-ping"' in html and 'data-host="pi-sw2-p35"' in html
     assert 'js/copy-command.js"' in html
 
@@ -55,6 +59,22 @@ def test_a_board_not_offered_shows_its_camera_only(c):
     html = c.get(f"/board/tt-{FPGA4}/").content.decode()
     assert "vlc https://" in direct(html) and "ssh " not in direct(html) and "password" not in direct(html)
     assert 'id="tt-ping"' not in html
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("result, status", [("pass", 200), ("fail", 404)])
+def test_ping_on_this_host_reaches_a_chip_boards_pi_only_when_it_is_offered(c, monkeypatch, result, status):
+    checked_pi("pi-sw2-p7", ("tt", "tt-fpga", {**REAL_FPGA, "chip": "asic"}), result)
+    asked = []
+
+    def popen(cmd, **kwargs):
+        asked.append(cmd[-1])
+        return REAL_POPEN(["echo", "3 packets transmitted"], **kwargs)
+
+    monkeypatch.setattr("pistat.views.subprocess.Popen", popen)
+    answer = c.post("/pistat/ping/pi-sw2-p7")
+    assert answer.status_code == status
+    assert asked == (["10.21.2.7"] if status == 200 else [])
 
 
 @pytest.mark.django_db

@@ -69,6 +69,7 @@
         {% if live %}<dt>Board</dt><dd>USB serial {{ board.live.usb_serial }}{% if board.facts.demoboard %}, {{ board.facts.demoboard }}{% endif %}{% if board.facts.sdk %}, SDK {{ board.facts.sdk }}{% endif %}</dd>
         <dt>Boot check</dt><dd>{% if board.live.current %}{{ board.check_text }}, {{ board.live.at|said_ago_time }}{% else %}{{ board.live.waiting }}{% endif %}</dd>
         <dt>Where now</dt><dd>Welland, on {{ board.hostname }}</dd>{% endif %}</dl>
+    <h2>Useful links</h2>
     <ul class="tt-links">
       {% for l in board.links %}<li><a href="{{ l.url|safe_url }}" target="_blank" rel="noopener">{{ l.label }} &#8599;</a></li>{% endfor %}
       <li><a href="https://tinytapeout.com/guides/get-started-demoboard/" target="_blank" rel="noopener">Demo board guide &#8599;</a></li>
@@ -82,10 +83,12 @@
   {% if live %}<section class="tt-direct" id="tt-direct">
     <h2>Accessing directly</h2>
     <p>The camera, in your own player:</p>
-    <pre class="copy">vlc https://{{ request.get_host }}{{ board.stream_url }}</pre>
-    {% if board.has_commander %}<p>The board's Raspberry Pi, with your own ssh client. User pi, password <code id="ssh-password">{{ pw_plain }}</code>. Over IPv4 only, which the <code>-4</code> is for:</p>
+    <pre class="copy">vlc https://{{ site_host }}{{ board.stream_url }}</pre>
+    {% if board.has_commander %}<p>The board's Raspberry Pi, with your own ssh client. User pi, password <code id="ssh-password">{{ pw_plain }}</code>:</p>
     <pre class="copy">ssh -4 -p {{ board.ssh_port }} pi@{{ domain_name }}</pre>
     <p class="tt-help">The board's serial port belongs to a service on the Pi. For the board itself use the Commander{% if board.has_gallery %} or the designs{% endif %} above, not <code>/dev/ttboard</code>.</p>{% endif %}
+    {% if board.has_gallery %}<p>The designs on the board and which one is running, as JSON:</p>
+    <pre class="copy">curl https://{{ site_host }}{{ board.api_base }}/designs</pre>{% endif %}
   </section>{% endif %}
   {% if live %}<section class="tt-log"><h2>Status log</h2>
     <textarea id="tt-log" rows="6" readonly></textarea></section>{% endif %}
