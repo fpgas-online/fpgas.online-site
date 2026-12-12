@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('fleet', '0006_bootevent_machine_stage_index'),
+        ('fleet', '0007_gatewayrecord_netboot'),
     ]
 
     operations = [
