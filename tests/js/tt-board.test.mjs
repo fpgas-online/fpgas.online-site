@@ -1,4 +1,4 @@
-// Behaviour tests for ttsite's board.js: the Ping button. Run with `node --test`; the page is a small fake.
+// Behaviour tests for ttsite's board.js: the Ping button, the status pill, the status log's connection. Run with `node --test`; the page is a small fake.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,4 +41,51 @@ test("a refusal and a dead connection are said in the log, and the button comes 
   await dead.button.onclick();
   assert.match(dead.log(), /ping: failed: Error: no network/);
   assert.equal(refused.button.disabled || dead.button.disabled, false);
+});
+
+// the page with a status pill and a status log group; the test fires its timers and moves its clock
+function livePage(statuses) {
+  const elements = {
+    "ttsite-board": { dataset: { statusUrl: "/board/tt06/status.json", pistatGroups: "pi-sw1-p6" } },
+    "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-status": { className: "tt-pill tt-pill--unknown", textContent: "status…", title: "" },
+  };
+  const timers = [], sockets = [];
+  let clock = 1000;
+  const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null };
+  class WebSocket { constructor(url) { this.url = url; sockets.push(this); } }
+  class FakeDate extends Date { static now() { return clock; } }
+  vm.runInNewContext(SOURCE, {
+    document, WebSocket, Date: FakeDate, window: {}, location: { protocol: "https:", host: "tt" }, console,
+    fetch: async () => ({ json: async () => statuses.shift() }), setInterval() {}, setTimeout: (f, ms) => timers.push([f, ms]),
+  });
+  return { pill: elements["tt-status"], timers, sockets, pass: (ms) => { clock += ms; } };
+}
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("an answer still pending leaves the pill as it is and is asked for again", async () => {
+  const p = livePage([{ reachable: false, error: "pending" }, { reachable: true, board: { present: true } }]);
+  await settled();
+  assert.equal(p.pill.textContent, "status…", "not 'Pi offline'");
+  const [again, ms] = p.timers.shift();
+  assert.equal(ms, 2000);
+  await again();
+  assert.equal(p.pill.textContent, "board present");
+});
+
+test("the status log's connection is tried less and less often, and at 5 s again after one that lasted", () => {
+  const p = livePage([]);
+  const drop = () => {
+    p.sockets.at(-1).onclose();
+    const [connect, ms] = p.timers.pop();
+    connect();
+    return ms;
+  };
+  assert.deepEqual([drop(), drop(), drop(), drop(), drop(), drop()], [5000, 10000, 20000, 40000, 60000, 60000]);
+  p.sockets.at(-1).onopen();
+  p.pass(1000);
+  assert.equal(drop(), 60000, "accepted and dropped at once is not a connection that lasted");
+  p.sockets.at(-1).onopen();
+  p.pass(30000);
+  assert.equal(drop(), 5000);
 });

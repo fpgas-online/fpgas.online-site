@@ -17,7 +17,8 @@ from .docs_links import SECTIONS
 log = logging.getLogger(__name__)
 
 STATUS_CACHE_SECONDS = 5
-STATUS_PENDING_SECONDS = 3
+# as long as a call to the daemon can take, so a slow one never lets a second one start beside it
+STATUS_PENDING_SECONDS = 2 * daemon.HEALTH_TIMEOUT + 1
 NOT_CONNECTED = {"reachable": False, "error": "not connected"}
 # nginx's one internal location for a board's serial bridge (fpgas.online-infra roles/ttsite ws-board.conf.j2);
 # the Pi's address follows it.

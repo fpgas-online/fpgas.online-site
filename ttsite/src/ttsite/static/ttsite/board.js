@@ -24,6 +24,8 @@ function mount() {
     try {
       const r = await fetch(d.statusUrl, { cache: 'no-store' });
       const s = await r.json();
+      // another viewer's question to the Pi is still open: keep what the pill says, and ask again soon
+      if (s.error === 'pending') { setTimeout(refreshStatus, 2000); return; }
       let cls = 'tt-pill--offline';
       let text = 'Pi offline';
       if (s.reachable && s.board && s.board.present) {
@@ -50,8 +52,11 @@ function mount() {
   // pistat status log: subscribe to every group the board is known by
   (d.pistatGroups || '').split(' ').filter(Boolean).forEach((g) => {
     const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/pistat/' + g + '/';
+    let delay = 5000;  // doubled up to a minute while the site does not answer; back to 5 s once a connection lasts
     const connect = () => {
       const ws = new WebSocket(url);
+      let opened = 0;
+      ws.onopen = () => { opened = Date.now(); };
       ws.onmessage = (e) => {
         try {
           appendLog(JSON.parse(e.data).message);
@@ -59,7 +64,11 @@ function mount() {
           appendLog(e.data);
         }
       };
-      ws.onclose = () => setTimeout(connect, 5000);
+      ws.onclose = () => {
+        if (opened && Date.now() - opened >= 30000) delay = 5000;
+        setTimeout(connect, delay);
+        delay = Math.min(delay * 2, 60000);
+      };
     };
     connect();
   });
