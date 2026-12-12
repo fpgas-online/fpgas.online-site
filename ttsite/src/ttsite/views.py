@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import time
+from urllib.parse import quote, urlencode
 
 import redis
 from django.conf import settings
@@ -76,6 +77,13 @@ def _page_or_404(slug):
     return page
 
 
+def _shell_url(b):
+    """The web terminal of the board's Pi: the wssh service of this installation's own site, which the /fpgas/ pages
+    embed too. It reads its login from the address, the password in base64, as settings.PI_PW is."""
+    login = {"hostname": b.ip, "username": "pi", "title": b.hostname, "password": settings.PI_PW}
+    return f"https://{settings.DOMAIN_NAME}/wssh/?{urlencode(login, quote_via=quote)}"
+
+
 def board(request, slug):
     b = _page_or_404(slug)
     if b.slug != slug:  # its own address, and a catalogue row gives its page another
@@ -99,6 +107,7 @@ def board(request, slug):
         can_power_cycle=b.can_power_cycle,
         # the Pis' login is public by design, as on the /fpgas/ pages (pibfpgas.views.render_pi)
         pw_plain=base64.b64decode(settings.PI_PW, validate=True).decode() if b.has_commander else "",
+        shell_url=_shell_url(b) if b.has_commander else "",
         domain_name=settings.DOMAIN_NAME,
         site_host=settings.TTSITE_HOST,
         # the VGA library panel: off while the setting is empty (the routes answer 404 then too)

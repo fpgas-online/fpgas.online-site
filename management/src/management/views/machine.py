@@ -156,7 +156,7 @@ def _boards(host):
     pages")."""
     names = list(dict.fromkeys(name for b in host.boards
                                for name in [*plan(b)[0], *(n for n, _ in b["tests"]), *b["not_run"]]))
-    groups = check_groups.grouped(names)
+    groups = check_groups.grouped(names, check_groups.said_groups(host.boards))
     columns = [name for _, members in groups for name in members]
     boards = []
     for b in host.boards:
@@ -284,7 +284,8 @@ def _history(machine):
                                     result=result, reason=reason)
     checks = list(rows.values())[:HISTORY]
     groups = check_groups.grouped(list(dict.fromkeys(
-        name for c in checks for b in c.reports for name in [*plan(b)[0], *(n for n, _ in b["tests"]), *b["not_run"]])))
+        name for c in checks for b in c.reports for name in [*plan(b)[0], *(n for n, _ in b["tests"]), *b["not_run"]])),
+        check_groups.said_groups(b for c in checks for b in c.reports))
     columns = [name for _, members in groups for name in members]
     for c in checks:
         c.cells = [_history_cell(c, name) for name in columns]

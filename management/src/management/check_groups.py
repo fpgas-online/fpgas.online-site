@@ -2,11 +2,11 @@
 another (Tim, 15 Oct 2026: site #127 "sorted by complexity / requirement ... grouped by type", and site #129
 "*Anything* which has an FPGA should be getting jtag, anything which has wires should be getting wiring, etc.").
 
-fpgas-verify is the owner of all of this (fpgas.online-test-designs #339, #340): its report will carry each board's
+fpgas-verify is the owner of all of this (fpgas.online-test-designs #339, #340): its report carries each board's
 planned checks (`board<i>_planned`), their groups (`board<i>_groups`) and why a common check does not apply
-(`board<i>_not_applicable_<check>`). Until a Pi runs that verify, the site keeps the same lists here, as verify's
-branch verify/checks-every-board (bdf3a62) states them (fo-tools, 15 Oct 2026, scratch data/tools/2026-10-15-verify-
-checks/plans.txt). A board's own report wins over these lists wherever it says something."""
+(`board<i>_not_applicable_<check>`). A board's own report wins wherever it says something. The lists here are for a
+report that does not say (an older verify's, or a check that stopped before it knew its board), and they give the
+columns their order; a check only the reports know goes into the group they name."""
 
 # (group, its checks in the order they depend on each other: jtag first, as nothing loads without it). The groups
 # are verify's ids (basic, memory, peripherals, board-specific), shown with a space. "basic" holds only checks every
@@ -29,22 +29,29 @@ _RANK = {name: i for i, name in enumerate(name for _, names in GROUPS for name i
 # cabling test is "wiring" on every board, the configuration flash "flash". One column a check.
 ALIASES = {"pin-id": "wiring", "spiflash": "flash"}
 
+# The checks every board is judged on (Tim, 15 Oct 2026: "*Anything* which has an FPGA should be getting jtag,
+# anything which has wires should be getting wiring, etc."): each type gets each of them or says why it does not apply.
+COMMON = ("jtag", "wiring", "flash", "ddr", "uart", "ethernet")
+
 # Board type (fpga.board_title) -> (the checks it gets, in run order; {check: why it does not apply to this type};
 # {check: the issue of a planned check that has no boot-check test yet}).
-_ACORN = (("pcie-link", "pcie-bar0", "rp1-pio", "jtag", "flash", "ddr", "p2-uart", "p2-serial", "scratch", "p2-gpio"),
-          {"wiring": "its two cables are each tested by name: jtag (P1), and p2-uart, p2-serial and p2-gpio (P2)",
-           "uart": "its UART is on the P2 cable: p2-uart tests it",
+# `wiring` of an Acorn, a NeTV2 and a Fomu is no test of its own: verify gives it the result of the tests that cover
+# the board's wires (checks.derive; the Fomu's: header and uart), since fpgas.online-test-designs #340.
+_ACORN = (("pcie-link", "pcie-bar0", "rp1-pio", "jtag", "flash", "ddr", "p2-uart", "p2-serial", "scratch", "p2-gpio",
+           "wiring"),
+          {"uart": "its UART is on the P2 cable: p2-uart tests it",
            "ethernet": "an Acorn is an M.2 PCIe card with no Ethernet"}, {})
 PLANNED = {
     "Acorn": _ACORN,
-    "PCIe card": _ACORN,  # fpgas-verify checks any Acorn-module board with the Acorn's checks
+    # a Xilinx PCIe card that is no Acorn: verify plans no check for it, and its report says only why it fails
+    "PCIe card": ((), dict.fromkeys(COMMON, "there is no test design for this card yet "
+                                            "(fpgas.online-test-designs#238)"), {}),
     "Arty A7": (("jtag", "uart", "ddr", "flash", "ethernet", "wiring"), {}, {}),
-    "NeTV2": (("jtag", "uart", "ddr", "flash", "ethernet"),
-              {"wiring": "its only wires to the Pi are the header's JTAG and UART lines: jtag and uart test them"},
+    "NeTV2": (("jtag", "uart", "ddr", "flash", "ethernet", "wiring"),
+              {},
               {"ethernet": "fpgas.online-test-designs#341"}),
-    "Fomu": (("header", "foboot", "uart", "flash", "foboot-after"),
+    "Fomu": (("header", "foboot", "uart", "flash", "foboot-after", "wiring"),
              {"jtag": "the iCE40UP5K has no JTAG port: the Fomu is loaded over USB DFU, by foboot",
-              "wiring": "it sits on the Pi's header, whose reset, CDONE and SPI lines the header test checks",
               "ddr": "the Fomu EVT has no DRAM", "ethernet": "the Fomu EVT has no Ethernet"},
              {"flash": "fpgas.online-test-designs#342"}),
     "TT FPGA": (("sdk", "dip-switches", "wiring", "uart", "spram"),
@@ -68,13 +75,8 @@ PLANNED = {
 }
 
 
-# The checks every board is judged on (Tim, 15 Oct 2026: "*Anything* which has an FPGA should be getting jtag,
-# anything which has wires should be getting wiring, etc."): each type gets each of them or says why it does not apply.
-COMMON = ("jtag", "wiring", "flash", "ddr", "uart", "ethernet")
-
-
 def types_running(check):
-    """The board types that get a check, in PLANNED's order: "Acorn, PCIe card, Arty A7"."""
+    """The board types that get a check, in PLANNED's order: "Acorn, Arty A7, NeTV2"."""
     return [title for title, (checks, _, _) in PLANNED.items() if check in checks]
 
 
@@ -89,12 +91,26 @@ def planned(title):
     return PLANNED.get(title)
 
 
-def grouped(names):
+def said_groups(boards):
+    """{check: group} as the boards' own reports have it (fpga.report_boards' `groups`). Where two reports differ
+    (two versions of verify), the first of the page's groups, whatever the order of the Pis."""
+    order = [group for group, _ in GROUPS]
+    said = {}
+    for b in boards:
+        for name, group in b["groups"].items():
+            said[name] = min(said.get(name, group), group, key=order.index)
+    return said
+
+
+def grouped(names, said):
     """[(group, [check, ...])] for the check names given (in the order the checks gave them): each known one in its
-    group, in the groups' order and their dependency order; the unknown ones last, under NOT_GROUPED, as given.
-    Groups with no check here are left out."""
+    group, in the groups' order and their dependency order; after them the ones only the boards' reports know, in
+    the group `said` (said_groups) has for them; the rest last, under NOT_GROUPED. Groups with no check here are left
+    out."""
     known = sorted((n for n in names if n in GROUP_OF), key=_RANK.__getitem__)
-    out = [(group, [n for n in known if GROUP_OF[n] == group]) for group, _ in GROUPS]
+    new = {n: said[n] for n in names if n not in GROUP_OF and n in said}
+    out = [(group, [n for n in known if GROUP_OF[n] == group] + [n for n in new if new[n] == group])
+           for group, _ in GROUPS]
     out = [(group, members) for group, members in out if members]
-    unknown = [n for n in names if n not in GROUP_OF]
+    unknown = [n for n in names if n not in GROUP_OF and n not in new]
     return out + ([(NOT_GROUPED, unknown)] if unknown else [])
