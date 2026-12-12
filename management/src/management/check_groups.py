@@ -29,6 +29,10 @@ _RANK = {name: i for i, name in enumerate(name for _, names in GROUPS for name i
 # cabling test is "wiring" on every board, the configuration flash "flash". One column a check.
 ALIASES = {"pin-id": "wiring", "spiflash": "flash"}
 
+# The checks every board is judged on (Tim, 15 Oct 2026: "*Anything* which has an FPGA should be getting jtag,
+# anything which has wires should be getting wiring, etc."): each type gets each of them or says why it does not apply.
+COMMON = ("jtag", "wiring", "flash", "ddr", "uart", "ethernet")
+
 # Board type (fpga.board_title) -> (the checks it gets, in run order; {check: why it does not apply to this type};
 # {check: the issue of a planned check that has no boot-check test yet}).
 # `wiring` of an Acorn, a NeTV2 and a Fomu is no test of its own: verify gives it the result of the tests that cover
@@ -39,7 +43,9 @@ _ACORN = (("pcie-link", "pcie-bar0", "rp1-pio", "jtag", "flash", "ddr", "p2-uart
            "ethernet": "an Acorn is an M.2 PCIe card with no Ethernet"}, {})
 PLANNED = {
     "Acorn": _ACORN,
-    "PCIe card": _ACORN,  # fpgas-verify checks any Acorn-module board with the Acorn's checks
+    # a Xilinx PCIe card that is no Acorn: verify plans no check for it, and its report says only why it fails
+    "PCIe card": ((), dict.fromkeys(COMMON, "there is no test design for this card yet "
+                                            "(fpgas.online-test-designs#238)"), {}),
     "Arty A7": (("jtag", "uart", "ddr", "flash", "ethernet", "wiring"), {}, {}),
     "NeTV2": (("jtag", "uart", "ddr", "flash", "ethernet", "wiring"),
               {},
@@ -69,13 +75,8 @@ PLANNED = {
 }
 
 
-# The checks every board is judged on (Tim, 15 Oct 2026: "*Anything* which has an FPGA should be getting jtag,
-# anything which has wires should be getting wiring, etc."): each type gets each of them or says why it does not apply.
-COMMON = ("jtag", "wiring", "flash", "ddr", "uart", "ethernet")
-
-
 def types_running(check):
-    """The board types that get a check, in PLANNED's order: "Acorn, PCIe card, Arty A7"."""
+    """The board types that get a check, in PLANNED's order: "Acorn, Arty A7, NeTV2"."""
     return [title for title, (checks, _, _) in PLANNED.items() if check in checks]
 
 
@@ -91,8 +92,14 @@ def planned(title):
 
 
 def said_groups(boards):
-    """{check: group} as the boards' own reports have it (fpga.report_boards' `groups`)."""
-    return {name: group for b in boards for name, group in b["groups"].items()}
+    """{check: group} as the boards' own reports have it (fpga.report_boards' `groups`). Where two reports differ
+    (two versions of verify), the first of the page's groups, whatever the order of the Pis."""
+    order = [group for group, _ in GROUPS]
+    said = {}
+    for b in boards:
+        for name, group in b["groups"].items():
+            said[name] = min(said.get(name, group), group, key=order.index)
+    return said
 
 
 def grouped(names, said):

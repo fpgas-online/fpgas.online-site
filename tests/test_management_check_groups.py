@@ -3,7 +3,9 @@ that come with #127: Serial and ID in a fixed-width font, no sort arrow beside a
 
 import pathlib
 
+import pytest
 from django.apps import apps
+from management.views.fpgas import _mark
 
 from management import check_groups, fpga
 
@@ -30,11 +32,32 @@ def test_a_check_only_the_reports_know_goes_after_the_known_ones_of_the_group_th
         ("board specific", ["foboot", "header-load"]), (check_groups.NOT_GROUPED, ["odd"])]
 
 
-def test_wiring_is_a_check_of_every_type_with_wires_to_its_pi():
+def test_two_reports_that_differ_on_a_checks_group_give_one_answer_in_any_order():
+    boards = [{"groups": {"warp": "peripherals"}}, {"groups": {"warp": "memory"}}, {"groups": {}}]
+    assert check_groups.said_groups(boards) == check_groups.said_groups(boards[::-1]) == {"warp": "memory"}
+
+
+@pytest.mark.parametrize("sent, groups", [
+    (None, {}), (["jtag=basic"], {}), (7, {}), ("", {}), ("=basic jtag= jtag", {}),
+    ("warp=memory warp=basic", {"warp": "basic"}), ("pin-id=basic", {"wiring": "basic"}),
+    ("<b>x</b>=memory", {"<b>x</b>": "memory"}),  # shown through a template, which escapes it
+])
+def test_odd_groups_from_a_pi_are_left_out(sent, groups):
+    assert fpga.test_groups({"board0_groups": sent}, 0) == groups
+
+
+def test_a_board_gets_a_wiring_mark_or_its_own_reason():
     """Site #165: verify gives an Acorn, a NeTV2 and a Fomu a wiring result from the tests of their wires, and the
-    page said that it does not apply to them."""
-    assert check_groups.types_running("wiring") == [
-        "Acorn", "PCIe card", "Arty A7", "NeTV2", "Fomu", "TT FPGA", "TT chip"]
+    page said that it does not apply to them. A PCIe card that is no Acorn gets no check at all from verify."""
+    def mark(board):
+        return _mark(fpga.report_boards({"result": "fail", "board0": f"{board} fail"})[0], "wiring")[0]
+
+    for board in ("acorn cle-215+", "netv2 a7-35", "fomu evt"):
+        assert mark(board).mark == "⊘", board
+    card = mark("xilinx-pcie -")
+    assert (card.mark, card.title) == ("–", "wiring not applicable to PCIe card: there is no test design for this card "
+                                            "yet (fpgas.online-test-designs#238)")
+    assert "PCIe card" not in check_groups.types_running("jtag")
 
 
 def test_basic_holds_only_checks_more_than_one_board_type_gets_and_header_is_board_specific():

@@ -969,6 +969,7 @@ def test_a_xilinx_pcie_card_is_a_pcie_card_and_an_unknown_board_name_is_a_note(f
     pi("pi-sw1-p39", {"result": "fail", "board0": "gizmo - fail"})
     rows = _by_serial(Client(HTTP_HOST="welland.fpgas.online").get("/fleet/").content.decode())
     assert rows["pi-sw1-p38"]["Board"] == "PCIe card" and "not known" not in rows["pi-sw1-p38"]["Notes"]
+    assert {rows["pi-sw1-p38"][name] for name in ("jtag", "wiring", "flash", "ddr", "pcie-link")} == {"–"}  # it gets none
     assert "board 'gizmo' not known" in rows["pi-sw1-p39"]["Notes"]
 
 
