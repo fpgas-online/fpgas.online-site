@@ -1,5 +1,5 @@
-# Example Package
+# pibfpgas
 
-This is a simple example package. You can use
-[Github-flavored Markdown](https://guides.github.com/features/mastering-markdown/)
-to write your content.
+The board list (`/fpgas/`) and the page of each board (`/fpgas/<hostname>.html`) on welland.fpgas.online and
+ps1.fpgas.online. Which boards there are, and what each is, comes from the boot check of the Raspberry Pi it is on
+(the `fleet` app): nothing here lists them.

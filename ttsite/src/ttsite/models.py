@@ -6,10 +6,12 @@ board is plugged in and decides no feature of its page: which board is on
 which Pi, and what it is, comes from the fleet's boot checks at the moment of
 the request (boards.py). A board no row names is shown all the same.
 
-A row with no USB serial is a page about a board that is not here yet (or a
-chip, such as the KianV boxes); `kind` and `shuttle` file such a row on the
-index and are not asked for a board a boot check reported: a row filed as
-`kianv` whose serial a Pi reports is shown as what the board said it is.
+A row with no USB serial is about a board that is not here yet, or a chip.
+`kind` and `shuttle` file such a row on the index. An `asic` row with a
+shuttle is words about that chip: each reported board that says it carries
+the chip is shown with them (boards.py). Neither field is asked for what a
+reported board is: a row filed as `kianv` whose serial a Pi reports is shown
+as what the board said it is.
 """
 
 from django.db import models
