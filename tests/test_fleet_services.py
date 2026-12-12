@@ -1,6 +1,6 @@
 import pytest
 from fleet.models import Machine
-from fleet.services import boot_event, fingerprint, register_document, status
+from fleet.services import boot_event, fingerprint, fpga_states, register_document, status
 
 DOC = {"schema": 1, "machine": {"serial": "c36b093f773d46b8"},
        "connection": {"site": "welland", "hostname": "pi-sw2-p47"},
@@ -44,6 +44,25 @@ def test_boot_event_recorded_with_stage_and_boot_id():
                      "ts": "2026-08-31T07:00:00Z", "detail": {}})
     assert ev.stage == "ssh-up"
     assert boot_event("nope", {"stage": "x", "boot_id": "b"}) is None
+
+
+@pytest.mark.django_db
+def test_an_event_that_comes_again_after_newer_ones_changes_nothing():
+    """The Pi sends until the broker has acknowledged: its old "verifying" once more, after the result."""
+    register_document(DOC)
+    serial = "c36b093f773d46b8"
+    status(serial, {"online": True, "boot_id": "b1", "uptime_s": 61})
+    verifying = {"stage": "fpga-verifying", "boot_id": "b1", "ts": "2026-12-12T07:00:00.123456+00:00", "detail": {}}
+    verified = {"stage": "fpga-verified", "boot_id": "b1", "ts": "2026-12-12T07:01:00.123456+00:00",
+                "detail": {"result": "pass", "board0": "acorn"}}
+    assert boot_event(serial, verifying) and boot_event(serial, verified)
+    assert boot_event(serial, verifying) is None and boot_event(serial, verified) is None
+    assert [e.stage for e in Machine.objects.get().events.order_by("id")] == ["fpga-verifying", "fpga-verified"]
+    assert set(fpga_states().values()) == {"pass"}
+    # not the same: a later check, another boot, other words, and one without a time
+    for other in ({"ts": "2026-12-12T07:02:00.123456+00:00"}, {"boot_id": "b2"}, {"detail": {"result": "fail"}},
+                  {"ts": None}, {"ts": None}):
+        assert boot_event(serial, {**verified, **other})
 
 
 @pytest.mark.django_db
