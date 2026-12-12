@@ -54,9 +54,9 @@ function mount() {
   const shellPanel = document.getElementById('tt-shell-panel');
   const shell = document.getElementById('tt-shell');
   let shellOpen = false;
-  function openShell(pressed) {
+  function openShell(byVisitor) {
     const frame = document.createElement('iframe');
-    if (pressed) frame.onload = () => frame.focus();  // who asked for it can type at once
+    if (byVisitor) frame.onload = () => frame.focus();  // who asked for it can type at once
     frame.title = "Linux shell on the board's Raspberry Pi";
     frame.src = shellPanel.dataset.src;
     shell.replaceChildren(frame);  // the frame before it goes, and its session with it
@@ -75,7 +75,7 @@ function mount() {
     };
     toCommander.onclick = () => show(false);
     toShell.onclick = () => show(true);
-    document.getElementById('tt-shell-restart').onclick = openShell;
+    document.getElementById('tt-shell-restart').onclick = () => openShell(true);
   }
 
   // pistat status log: subscribe to every group the board is known by

@@ -122,7 +122,7 @@ test("the shell starts when its tab is first opened, and the other tab leaves it
   assert.deepEqual([e["tt-shell-panel"].hidden, e["tt-commander-panel"].hidden], [true, false]);
   e["tt-show-shell"].onclick();
   assert.equal(frames.length, 1);
-  e["tt-shell-restart"].onclick({ type: "click" });
+  e["tt-shell-restart"].onclick();
   assert.equal(frames.length, 2);
   for (const frame of frames) {
     let focused = false;
