@@ -150,8 +150,11 @@ def dispatch(topic, payload, retained=False):
         log.warning("non-object payload on %s ignored", topic)
         return "ignored"
     if kind == "registration":
-        if doc.get("machine", {}).get("serial") != serial:
+        if (doc.get("machine") or {}).get("serial") != serial:
             log.warning("registration serial mismatch on %s ignored", topic)
+            return "ignored"
+        if not serial.strip("0"):  # every Pi without one would share the record
+            log.warning("registration with no serial on %s ignored", topic)
             return "ignored"
     return _handle(kind, serial, doc, retained)
 

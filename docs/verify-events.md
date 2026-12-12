@@ -169,7 +169,8 @@ With the setting on (the code is `fleet/ports.py`):
 - **One record for each port and serial number.** A stamped message reads and writes only the record of its own port. It
   never takes over a record of another port, or one with no stamp.
 - **What is refused, and logged:** a stamp that is no access port in the switches file, a registration that names another
-  host than its stamp, a payload that is not what the fleet agent sends, and any stamped `gw` topic.
+  host than its stamp, a payload that is not what the fleet agent sends, and any stamped `gw` topic. A host name that the
+  Pi could not read (null) is taken: the stamp says the port.
 - **Who speaks for a port:** a stamped record before one with no stamp, then the one heard from last.
 - **History:** when a Pi has registered with a stamp on the port that its record with no stamp names, the old record is
   history. The lists leave it out.

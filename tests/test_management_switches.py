@@ -1623,7 +1623,7 @@ def test_a_memory_the_page_cannot_size_says_why_on_hover(monkeypatch):
     from management import fpga
 
     class Fields:
-        serial, short, note, label, why, memory = "s", "Pi 5", "", "Pi 5 ? s", "", "?"
+        serial, short, note, label, why, memory, memory_text = "s", "Pi 5", "", "Pi 5 ? s", "", "?", "?"
 
         @property
         def memory_mb(self):

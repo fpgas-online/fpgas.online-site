@@ -170,11 +170,12 @@ def _registration(doc, port, serial):
         raise ValueError("it is not about the serial number of its topic")
     if not isinstance(connection, dict):
         raise ValueError("it has no connection")
-    host, site = connection.get("hostname"), connection.get("site")
-    if not (isinstance(host, str) and len(host) <= MAX_HOSTNAME and host.startswith(port)
+    # null: the Pi could not read it (services.register_document); the stamp says the port all the same
+    host, site = connection.get("hostname", ""), connection.get("site", "")
+    if host is not None and not (isinstance(host, str) and len(host) <= MAX_HOSTNAME and host.startswith(port)
             and _DOMAIN.fullmatch(host[len(port):])):
         raise ValueError(f"it names the host {host!r:.100}, not its own port's")
-    if not (isinstance(site, str) and _SITE.fullmatch(site)):
+    if site is not None and not (isinstance(site, str) and _SITE.fullmatch(site)):
         raise ValueError(f"its site is {site!r:.100}")
 
 
@@ -209,7 +210,7 @@ def check_topic(port, site, serial):
     plain site and serial number."""
     if not _SITE.fullmatch(site):
         raise ValueError("its site is not plainly one")
-    if not _SERIAL.fullmatch(serial):
+    if not _SERIAL.fullmatch(serial) or not serial.strip("0"):  # zeros: what a Pi without one says
         raise ValueError("its serial number is not plainly one")
     if not is_site_port(port):
         raise ValueError("its stamp is no port of this site")

@@ -180,6 +180,8 @@ def root_cell(machine, newest=None):
     """(RootCell, a note or ""): `newest` is the newest root any Pi reports, to mark an older one."""
     try:
         build = rootbuild.of(machine)
+    except rootbuild.NotRead as exc:
+        return RootCell("–", str(exc), 0), "root not read"
     except ValueError as exc:  # fail loud, in this Pi's Notes: the rest of the page stands
         return RootCell("–", f"cannot be read: {exc}", 0), "root unreadable"
     if build is None:
@@ -409,12 +411,21 @@ def _port(host, observed):
             f"{observed.switch:03d}{observed.port:03d}", note)
 
 
+# what a registration could not read, where the page says so in the field's own cell or its own note
+SAID_IN_THEIR_CELLS = {"machine.model", "machine.revision_code", "machine.mem_total_kb", "software.nfsroot_build",
+                       "fpga.boards", "fpga.tt_board_present"}
+
+
 def _line(host, now, pages, columns, detail, observed=None, planned=None, newest_root=None):
     fields = fpga.pi_fields(host.machine)
     notes = [fields.note] if fields.note else []
     root, root_note = root_cell(host.machine, None if host.condition == MISSING else newest_root)
     if root_note:
         notes.append(root_note)
+    snap = host.machine.latest_snapshot
+    unread = [name for name in fpga.not_read(snap.document if snap else None) if name not in SAID_IN_THEIR_CELLS]
+    if unread:
+        notes.append("not read: " + ", ".join(map(fpga.field_words, unread)))
     # a board name the page does not know is said, loud, in Notes: the Board cell's "other" is not a value
     notes.extend(f"board {b['kind']!r} not known" for b in host.boards if b["title"] == fpga.OTHER)
     notes.extend(f"board {kind!r} not known" for kind in host.registered_kinds if kind not in fpga.SNAPSHOT_KINDS)
@@ -448,7 +459,7 @@ def _line(host, now, pages, columns, detail, observed=None, planned=None, newest
     seconds = host.machine.last_uptime_s if host.uptime else 0
     query = ports.query(host.machine.verified_port)
     link = f"{detail}{host.machine.serial}/{query}#boards" if detail else ""
-    return Line(host, STATE_MARKS[host.condition], fields.short, model_title, fields.memory, memory_mb, fields.serial,
+    return Line(host, STATE_MARKS[host.condition], fields.short, model_title, fields.memory_text, memory_mb, fields.serial,
                 port, port_title, sort_port, _boot,
                 # the type alone (Tim, #127: "just the type of FPGA board"; the review of 15 Oct: "Arty A7 A7-35"
                 # said the type twice): its variant on hover
@@ -525,8 +536,8 @@ def _page(request):
 
 
 def _cameras(machine):
-    """The cameras the host's newest registration lists (peripherals.cameras), or None when it lists none at all:
-    None is "not said", never "no camera"."""
+    """The cameras the host's newest registration lists (peripherals.cameras), or None when it has no list (null: the
+    Pi could not read them): None is "not said", never "no camera"."""
     doc = machine.latest_snapshot.document if machine.latest_snapshot else None
     peripherals = doc.get("peripherals") if isinstance(doc, dict) else None
     cameras = peripherals.get("cameras") if isinstance(peripherals, dict) else None

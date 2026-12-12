@@ -76,7 +76,7 @@
     <tr><th scope="row" title="whether its last status said it is online"><a class="mgmt-goto" href="#events">Online</a></th><td><span class="badge {% if machine.online %}online{% else %}offline{% endif %}">{% if machine.online %}online{% else %}offline{% endif %}</span></td></tr>
     <tr><th scope="row" title="{{ registration_title }}"><a class="mgmt-goto" href="#registrations">First registered</a></th><td>{{ first_seen }}</td></tr>
     <tr><th scope="row" title="{{ boot_title }}"><a class="mgmt-goto" href="#events">Boot</a></th><td><code>{{ machine.last_boot_id|default:"–" }}</code></td></tr>
-    <tr><th scope="row" title="{{ start_title }}"><a class="mgmt-goto" href="#events">Start</a></th><td{% if start %} title="PM_RSTS {{ start.rsts }}"{% endif %}>{{ start.text|default:"–" }}</td></tr>
+    <tr><th scope="row" title="{{ start_title }}"><a class="mgmt-goto" href="#events">Start</a></th><td{% if start.rsts %} title="PM_RSTS {{ start.rsts }}"{% endif %}>{{ start.text|default:"–" }}</td></tr>
     <tr><th scope="row" title="{{ head_titles.root }}"><a class="mgmt-goto" href="#registrations">Root</a></th><td title="{{ root.title }}">{{ root.text }}{% if root_note %} <span class="mgmt-reason">{{ root.title }}</span>{% endif %}</td></tr>
   </tbody>
 </table>
@@ -132,7 +132,7 @@
   </tbody>
 </table></div>
 {% else %}
-<p>No board named by the check of this boot{% if registered_words %}; its registration names <span title="{{ host.registered_kinds|join:", " }}">{{ registered_words }}</span>{% endif %}.</p>
+<p>No board named by the check of this boot{% if registered_words %}; its registration names <span title="{{ host.registered_kinds|join:", " }}">{{ registered_words }}</span>{% if host.boards_unread %}, and could not read whether it has a Tiny Tapeout board{% endif %}{% elif host.boards_unread %}; its registration could not read which boards it has{% endif %}.</p>
 {% endif %}
 </section>
 <section>
@@ -260,8 +260,8 @@
 <div class="mgmt-scroll"><table class="mgmt-table mgmt-fit mgmt-striped mgmt-sortable mgmt-registrations">
   <thead><tr><th scope="col" title="{{ registration_title }}">Registration</th><th scope="col" class="mgmt-checkhead" title="● the one it sent this boot and since; – an earlier one">Now</th><th scope="col" title="when the Pi first sent this registration">First sent</th><th scope="col" title="when the Pi last sent it: every boot sends its registration again, and a boot that sends the same one only moves this time">Last sent</th><th scope="col" title="what it says, as JSON">Document</th></tr></thead>
   <tbody>
-  {% for fingerprint, newest, first, first_sort, last, last_sort, doc in registrations %}
-    <tr><td class="mgmt-mono" title="{{ fingerprint }}">{{ fingerprint|slice:":8" }}</td><td class="mgmt-mark" title="{% if newest %}the one it sends now{% else %}an earlier one{% endif %}">{% if newest %}●{% else %}–{% endif %}</td><td data-sort="{{ first_sort }}">{{ first }}</td><td data-sort="{{ last_sort }}">{{ last }}</td><td><details><summary>JSON</summary><pre class="mgmt-json">{{ doc }}</pre></details></td></tr>
+  {% for fingerprint, newest, first, first_sort, last, last_sort, doc, unread in registrations %}
+    <tr><td class="mgmt-mono" title="{{ fingerprint }}">{{ fingerprint|slice:":8" }}</td><td class="mgmt-mark" title="{% if newest %}the one it sends now{% else %}an earlier one{% endif %}">{% if newest %}●{% else %}–{% endif %}</td><td data-sort="{{ first_sort }}">{{ first }}</td><td data-sort="{{ last_sort }}">{{ last }}</td><td>{% if unread %}<div class="mgmt-reason" title="null in the document: the Pi could not read it, so it is not known; its journal says why. Whether it has a Tiny Tapeout board it learns only after its boot check, so every boot starts without that">not read: {{ unread }}</div>{% endif %}<details><summary>JSON</summary><pre class="mgmt-json">{{ doc }}</pre></details></td></tr>
   {% endfor %}
   </tbody>
 </table></div>

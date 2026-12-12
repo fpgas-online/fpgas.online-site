@@ -185,7 +185,7 @@ def test_the_payload_may_name_the_full_host_name_of_its_port():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("hostname", [A, "", None, 7, ["pi-sw2-p46"], {"a": 1}, B + "1", B + "-x", B + "\n", B.upper(),
+@pytest.mark.parametrize("hostname", [A, "", 7, ["pi-sw2-p46"], {"a": 1}, B + "1", B + "-x", B + "\n", B.upper(),
                                       B + "." + "x" * 64, "laptop"])
 def test_a_registration_naming_another_host_than_its_stamp_is_refused_and_logged(hostname, caplog):
     honest_board("serial-a", A)
@@ -488,3 +488,22 @@ def test_of_two_machines_with_one_mac_on_one_port_the_newest_has_the_lease():
     beat("serial-a", A)
     lease(A, MAC)
     assert GatewayRecord.objects.last().machine == row("serial-a", A)
+
+
+# --- null in a registration: what the Pi could not read ----------------------------------------------------------------
+
+def test_a_host_name_not_read_is_the_stamps_port_and_keeps_the_one_known(db):
+    doc = {"machine": {"serial": "serial-a"}, "connection": {"site": None, "hostname": None}}
+    assert send("serial-a", "registration", doc, port=A) == "registration"
+    row = Machine.objects.get(serial="serial-a")
+    assert (row.hostname, row.site, row.verified_port) == (A, "", A)
+    assert register("serial-a", f"{A}.example.org", port=A) == "registration"
+    assert send("serial-a", "registration", doc, port=A) == "registration"
+    assert Machine.objects.get(serial="serial-a").hostname == f"{A}.example.org"
+
+
+@pytest.mark.parametrize("serial", ["0", "0000000000000000"])
+def test_a_pi_with_no_serial_is_refused_with_a_stamp_too(db, serial):
+    assert send(serial, "registration", {"machine": {"serial": serial}, "connection": {"site": "s", "hostname": A}},
+                port=A) == "refused"
+    assert not Machine.objects.exists()

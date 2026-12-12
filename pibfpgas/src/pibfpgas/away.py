@@ -38,8 +38,8 @@ RESTART_WITHIN = datetime.timedelta(minutes=15)
 
 
 def busy_since(pi):
-    """When the Pi of that machine id began what it is doing while its board is not offered yet: its start, or its boot check when that was
-    run again later. None when it has said neither."""
+    """When the Pi of that machine id began what it is doing while its board is not offered yet: its start, or its boot
+    check when that was run again later. None when it has said neither."""
     check = BootEvent.objects.filter(machine=pi, stage="fpga-verifying").order_by("-id").first()
     times = [Machine.objects.get(pk=pi).booted_at, check and check.ts]
     return max((time for time in times if time is not None), default=None)

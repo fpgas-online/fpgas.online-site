@@ -51,14 +51,18 @@ def register_document(doc, retained=False, port=""):
     `retained`: the broker's stored copy, handed to the consumer when it
     subscribes (the Pi publishes its registration retained), not something
     the Pi said now: it sets last_seen only for a machine new to the site
-    (the field is required), never moves it for a known one (site #119)."""
+    (the field is required), never moves it for a known one (site #119).
+
+    A null field is one the Pi could not read (fpgas.online-setup-pi, fleet-scripts/collect.py): a site or a
+    hostname that is null leaves the machine's as it is. A new machine's is then the stamped port, if there is one."""
     now = timezone.now()
-    connection = doc.get("connection", {})
-    defaults = {"site": connection.get("site", ""), "hostname": connection.get("hostname", "")}
+    connection = doc.get("connection") or {}
+    named = {name: connection.get(name, "") for name in ("site", "hostname")}
+    defaults = {name: value for name, value in named.items() if value is not None}
     machine, _ = Machine.objects.update_or_create(
         serial=doc["machine"]["serial"], verified_port=port,
         defaults=defaults if retained else defaults | {"last_seen": now},
-        create_defaults=defaults | {"last_seen": now})
+        create_defaults={"hostname": port, "site": ""} | defaults | {"last_seen": now})
     snapshot, created = machine.snapshots.get_or_create(
         fingerprint=fingerprint(doc), defaults={"document": doc})
     if not created:
@@ -77,9 +81,10 @@ def _named(serial, port):
 
 
 # why a Pi's boot began (fpgas.online-setup-pi, onpi/restart-reason): a power-on reset (its power came on, or its reset
-# line was pulled), a restart that kept the power (a reboot or a watchdog), or the chip's value says neither. The
-# word it sends, and the words a page shows for it
-START_REASONS = {"power-on-reset": "power-on reset", "restart": "restarted, power kept", "unknown": "unknown"}
+# line was pulled), a restart that kept the power (a reboot or a watchdog), the chip's value says neither, or the Pi
+# could not read it (its rsts is then null). The word it sends, and the words a page shows for it
+START_REASONS = {"power-on-reset": "power-on reset", "restart": "restarted, power kept", "unknown": "unknown",
+                 "unreadable": "could not be read"}
 _RSTS = re.compile(r"0x[0-9a-fA-F]{1,8}")
 
 
@@ -90,7 +95,10 @@ def start_reason(serial, sent):
         return None
     if isinstance(sent, dict):
         reason, rsts = sent.get("reason"), sent.get("rsts")
-        if isinstance(reason, str) and reason in START_REASONS and isinstance(rsts, str) and _RSTS.fullmatch(rsts):
+        if reason == "unreadable" and rsts is None:
+            return {"reason": reason, "rsts": None}
+        if (isinstance(reason, str) and reason in START_REASONS and reason != "unreadable"
+                and isinstance(rsts, str) and _RSTS.fullmatch(rsts)):
             return {"reason": reason, "rsts": rsts}
     log.warning("%s: unreadable start %.100r ignored", serial, sent)
     return None
