@@ -85,7 +85,8 @@ def test_board_js_releases_only_the_buttons_it_disabled_and_links_https_only():
     js = (STATIC / "board.js").read_text()
     assert ".filter((btn) => !btn.disabled)" in js
     assert "const holdButtons = (nodes)" in js
-    assert js.count("holdButtons(") == 3  # the library's setBusy, enable() and the upload
+    assert js.count("holdButtons(") == 2  # the library's setBusy, and holdRuns
+    assert js.count("= holdRuns()") == 2  # enable() and the upload
     assert "btn.disabled = false; });\n" not in js.replace("return () => held.forEach((btn) => { btn.disabled = false; });", "")
     assert "/^https:\\/\\//i" in js
     assert "https?:" not in js
