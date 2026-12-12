@@ -116,15 +116,14 @@ def test_a_board_that_trickles_does_not_hold_the_upload_for_ever(c, board, silen
     """Every chunk arrives in time, but the whole takes too long."""
     silent_board.silent_at = None
     monkeypatch.setattr(pibup.views, "STALL_TIMEOUT", 5)
-    monkeypatch.setattr(pibup.views, "TRANSFER_TIMEOUT", 1)
+    monkeypatch.setattr(pibup.views, "UPLOAD_TIMEOUT", 2)
 
     def trickle(self, chunk_size=None):
         for _ in range(40):
             time.sleep(0.25)
             yield b"x" * 1000
 
-    monkeypatch.setattr(SimpleUploadedFile, "chunks", trickle)
-    monkeypatch.setattr("django.core.files.uploadedfile.InMemoryUploadedFile.chunks", trickle)
+    monkeypatch.setattr("django.core.files.base.File.chunks", trickle)  # what the view's temporary file reads by
     answer, took = upload(c)
     assert answer.status_code == 502 and took < 8
     assert "is incomplete and must not be loaded" in answer.content.decode()

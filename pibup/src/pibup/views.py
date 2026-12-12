@@ -28,11 +28,12 @@ CONNECT_TIMEOUT = 10
 # chunk at all takes it in milliseconds.
 STALL_TIMEOUT = 10
 
-# The most one transfer may take, however steadily it trickles. nginx gives
+# The most one upload may take from connecting on, however steadily it
+# trickles: the transfer gets what connecting left of it. nginx gives
 # up on our answer after 60 s (proxy_read_timeout's default) and shows its own
 # error page, so this has to be less for the visitor to read ours. The largest
 # upload the site takes (64 MB) needs 1.5 MB/s, on the site's own network.
-TRANSFER_TIMEOUT = 45
+UPLOAD_TIMEOUT = 45
 
 # Pressing Reset on the board page cuts PoE and restores it, so the board
 # reboots; it is gone for about two minutes. That is the usual reason an
@@ -74,18 +75,17 @@ class SiteMisconfigured(UploadError):
 
 
 class StallGuard:
-    """Closes an ssh client when nothing has moved for `seconds`, or `most` seconds after the first move, which makes
+    """Closes an ssh client when nothing has moved for `seconds`, or `most` seconds after the guard was made, which makes
     whatever paramiko is waiting for fail. Some of its waits (for the sftp subsystem to start) take no timeout of
     their own."""
 
     def __init__(self, client, seconds, most):
-        self.client, self.seconds, self.most, self.closed = client, seconds, most, False
-        self._timer = self._ends = None
+        self.client, self.seconds, self.closed = client, seconds, False
+        self._ends = time.monotonic() + most
+        self._timer = None
 
     def moved(self):
         self.stop()
-        if self._ends is None:
-            self._ends = time.monotonic() + self.most
         self._timer = threading.Timer(max(0, min(self.seconds, self._ends - time.monotonic())), self._close)
         self._timer.daemon = True
         self._timer.start()
@@ -189,7 +189,7 @@ def handle_uploaded_file(f, pi):
     opened = False
     written = 0
 
-    guard = StallGuard(client, STALL_TIMEOUT, TRANSFER_TIMEOUT)
+    guard = StallGuard(client, STALL_TIMEOUT, UPLOAD_TIMEOUT)
 
     # one finally for connect and transfer: a connect that fails partway
     # (rejected login, bad host key) leaves paramiko's transport thread and
@@ -233,7 +233,7 @@ def handle_uploaded_file(f, pi):
             if not (guard.closed or isinstance(e, (paramiko.SSHException, OSError, EOFError))):
                 raise
             log.exception("%s (%s): upload of %s failed after %d of %d bytes%s", host, ip, file_name, written, total,
-                          f": no answer for {STALL_TIMEOUT} s, or over {TRANSFER_TIMEOUT} s in all" if guard.closed else "")
+                          f": no answer for {STALL_TIMEOUT} s, or over {UPLOAD_TIMEOUT} s in all" if guard.closed else "")
             if opened:
                 detail = (f"the transfer stopped after about {written} of {total} bytes, so the copy in "
                           f"Uploads/{file_name} on the board is incomplete and must not be loaded.")
