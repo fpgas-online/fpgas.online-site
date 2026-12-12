@@ -69,7 +69,7 @@
       <label>Name <input name="name" required pattern="[a-z0-9_]{1,40}" placeholder="tt_um_my_design" maxlength="40"></label>
       <label>Bitstream (.bin, iCE40UP5K) <input name="file" type="file" accept=".bin,application/octet-stream" required></label>
       <label>Clock in Hz (optional) <input name="clock_hz" type="number" min="{{ clock_hz_min }}" max="{{ clock_hz_max }}" step="1" placeholder="10000000" aria-describedby="tt-clock-help"></label>
-      <p class="tt-help" id="tt-clock-help">A whole number, at most 200000000 (200 MHz). Most designs run far slower: <code>nextpnr-ice40</code> prints the fastest clock yours can take as "Max frequency for clock". Left empty, the clock stays as the last design left it. It is not kept with your upload: <strong>Run</strong> on an upload leaves the clock as it is too, and the <strong>Config</strong> tab of the Commander sets it.</p>
+      <p class="tt-help" id="tt-clock-help">A whole number, at most 200000000 (200 MHz). Most designs run far slower: <code>nextpnr-ice40</code> prints the fastest clock yours can take as "Max frequency for clock". Left empty, the clock stays as the last design left it. The clock is not kept with your upload: a later <strong>Run</strong> leaves the clock as it is too. The <strong>Config</strong> tab of the Commander can set it then.</p>
       <button class="tt-btn" type="submit">Upload &amp; load</button>
     </form>
     <p class="tt-help" id="tt-upload-help">The file is a bitstream for this board's FPGA, an iCE40UP5K: the <code>.bin</code> file that <code>icepack</code> writes, of at most 256 KiB.

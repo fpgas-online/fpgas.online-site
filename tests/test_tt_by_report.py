@@ -749,6 +749,7 @@ def test_every_card_has_a_line_about_its_board(c):
     verified_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA))
     html = c.get("/").content.decode()
     tiles = section(html, "asic")
+    assert "<h2>Tiny Tapeout ASIC boards <small>ASIC: a chip with its designs built in" in tiles
     assert tiles.count("many people&#x27;s designs on one chip") == 2 and "The row&#x27;s line" in tiles
     assert "it runs the design you load into it" in section(html, "fpga")
 
