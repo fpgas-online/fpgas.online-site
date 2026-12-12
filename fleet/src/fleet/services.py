@@ -10,12 +10,15 @@ import hashlib
 import json
 import logging
 import re
+import time
 
-from django.db.models import F, Max
+from django.conf import settings
+from django.db.models import F, Max, OuterRef, Q, Subquery, TextField
+from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from .models import BootEvent, Machine
+from .models import BootEvent, GatewayRecord, Machine
 
 log = logging.getLogger(__name__)
 
@@ -29,19 +32,22 @@ def fingerprint(doc):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def register_document(doc):
+def register_document(doc, retained=False):
     """Ingest a registration document. Returns (machine, changed) where
     changed means the machine's latest snapshot moved to a different
-    fingerprint (a flap back to a previously seen document reuses its row)."""
+    fingerprint (a flap back to a previously seen document reuses its row).
+
+    `retained`: the broker's stored copy, handed to the consumer when it
+    subscribes (the Pi publishes its registration retained), not something
+    the Pi said now: it sets last_seen only for a machine new to the site
+    (the field is required), never moves it for a known one (site #119)."""
     now = timezone.now()
     connection = doc.get("connection", {})
+    defaults = {"site": connection.get("site", ""), "hostname": connection.get("hostname", "")}
     machine, _ = Machine.objects.update_or_create(
         serial=doc["machine"]["serial"],
-        defaults={
-            "site": connection.get("site", ""),
-            "hostname": connection.get("hostname", ""),
-            "last_seen": now,
-        })
+        defaults=defaults if retained else defaults | {"last_seen": now},
+        create_defaults=defaults | {"last_seen": now})
     snapshot, created = machine.snapshots.get_or_create(
         fingerprint=fingerprint(doc), defaults={"document": doc})
     if not created:
@@ -54,20 +60,33 @@ def register_document(doc):
     return machine, changed
 
 
-def status(serial, payload):
-    """Apply a status-topic payload (60 s beat, LWT, or shutdown notice)."""
+def status(serial, payload, retained=False):
+    """Apply a status-topic payload (60 s beat, LWT, or shutdown notice).
+
+    `retained`: the broker's stored copy, replayed to the consumer when it
+    subscribes (the Pi publishes its status and its will retained), so it
+    says nothing about when the Pi last spoke: the state is applied, last_seen
+    is left as it was (site #119: every consumer restart used to stamp every
+    machine, the long-missing ones too, as seen at the restart)."""
     machine = Machine.objects.filter(serial=serial).first()
     if machine is None:
         log.warning("status for unknown machine %s dropped", serial)
         return None
     machine.online = bool(payload.get("online"))
-    machine.last_seen = timezone.now()
+    fields = ["online", "last_boot_id", "last_uptime_s"]
+    if not retained:
+        machine.last_seen = timezone.now()
+        fields.append("last_seen")
     if "boot_id" in payload:
         machine.last_boot_id = payload["boot_id"]
     if "uptime_s" in payload:
         machine.last_uptime_s = payload["uptime_s"]
-    machine.save(update_fields=["online", "last_seen", "last_boot_id",
-                                "last_uptime_s"])
+        # a live beat: it left the Pi uptime_s after its boot began, and arrived just now (an uptime that is not a
+        # whole number of seconds is the broker's open LAN's: no boot start from it)
+        if not retained and _is_int(payload["uptime_s"]) and payload["uptime_s"] >= 0:
+            machine.booted_at = machine.last_seen - datetime.timedelta(seconds=payload["uptime_s"])
+            fields.append("booted_at")
+    machine.save(update_fields=fields)
     return machine
 
 
@@ -75,14 +94,42 @@ def status(serial, payload):
 # FPGA boot check starts and `fpga-verified` when it is done.
 FPGA_STAGES = ("fpga-verifying", "fpga-verified")
 
+# A per-port machine's registered short name, pi-sw<switch>-p<port>: the name the gateway's DHCP gave it on the port
+# it booted on.
+_PORT_HOSTNAME = re.compile(r"pi-sw[1-9][0-9]*-p([1-9][0-9]*)")
+# What a machine on the setup port is marked, whatever its own check reported, and why.
+SETUP_PORT_STATE, SETUP_PORT_REASON = "fail", "setup port"
+
+
+def on_setup_port(hostname):
+    """Whether a machine registered as `hostname` booted on the site's setup / config port (settings.SETUP_PORT, the
+    same port number on every switch): its name pi-sw<s>-p<p> names that port. The gateway served that boot every
+    restriction lifted (fpgas.online-infra docs/pi/setup-port.md), so it is never offered: Tim, 18 Oct 2026, "The
+    device should never be shown on the front page of fpgas.online (It should always be marked as failed)."
+    """
+    m = _PORT_HOSTNAME.fullmatch((hostname or "").split(".")[0])
+    return settings.SETUP_PORT is not None and m is not None and int(m[1]) == settings.SETUP_PORT
+
+
+def setup_port_state(state, hostname):
+    """The check state a page uses for a machine: SETUP_PORT_STATE on the setup port, whatever the Pi reported (its
+    check running, not started, or passed), else `state`."""
+    return SETUP_PORT_STATE if on_setup_port(hostname) else state
+
+
+def _of(queryset, serials, field="machine__serial"):
+    """`queryset` cut to the machines `serials` names (None: every machine): the one-machine paths (one host's own
+    page and machine.json) run the fleet's rules on that machine's rows alone."""
+    return queryset if serials is None else queryset.filter(**{f"{field}__in": list(serials)})
+
 
 def fpga_states():
     """{serial: state} of each machine's FPGA boot check in the boot it is
     running now: "verifying" from `fpga-verifying` until an `fpga-verified`
     follows, then that event's detail["result"] ("pass", "fail",
-    "missing", ...). A machine whose check has not started this boot (or
-    that has none) is absent: an earlier boot's result says nothing about the
-    board now.
+    "missing", ...); on the setup port, SETUP_PORT_STATE (setup_port_state).
+    A machine whose check has not started this boot (or that has none) is
+    absent: an earlier boot's result says nothing about the board now.
 
     The newest event wins, newest by arrival (id), not by the Pi's
     timestamp: `fpga-verifying` goes out early in the boot, often before the
@@ -92,15 +139,16 @@ def fpga_states():
     states = {}
     events = BootEvent.objects.filter(
         stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")) \
-        .exclude(boot_id="").values_list("machine__serial", "stage", "detail") \
+        .exclude(boot_id="").values_list("machine__serial", "machine__hostname", "stage", "detail") \
         .order_by("id")
-    for serial, stage, detail in events:
+    for serial, hostname, stage, detail in events:
         if stage == "fpga-verifying":
-            states[serial] = "verifying"
+            state = "verifying"
         elif isinstance(detail, dict) and detail.get("result"):
-            states[serial] = str(detail["result"])
+            state = str(detail["result"])
         else:
-            states[serial] = "unknown"
+            state = "unknown"
+        states[serial] = setup_port_state(state, hostname)
     return states
 
 
@@ -111,39 +159,81 @@ def verified_serials():
             if state == "pass"}
 
 
-def machine_hosts():
+def machine_hosts(names=None):
     """{hostname: serial} of the machine most recently seen with each
     registered hostname (the short name: pi-sw<s>-p<p> at a VLAN-per-port
     site, so a port). A machine that left a port keeps its last
     registration, so only the newest machine on a hostname speaks for it; a
-    machine that registered no hostname is on no port."""
+    machine that registered no hostname is on no port.
+
+    `names`: only those short names, from only the machines registered with
+    them (every machine on the name is compared, in the same order)."""
+    machines = Machine.objects.all()
+    if names is not None:
+        names = {n for n in names if n}
+        machines = machines.filter(Q(hostname__in=names) | Q(*(Q(hostname__startswith=f"{n}.") for n in names),
+                                                             _connector=Q.OR)) if names else machines.none()
     seen_on = {}
-    for serial, hostname, seen in Machine.objects.values_list("serial", "hostname", "last_seen"):
+    for serial, hostname, seen in machines.values_list("serial", "hostname", "last_seen"):
         host = hostname.split(".")[0]
+        if names is not None and host not in names:  # the query's "startswith" is not case-sensitive on sqlite
+            continue
         if host and (host not in seen_on or seen > seen_on[host][0]):
             seen_on[host] = (seen, serial)
     return {host: serial for host, (_, serial) in seen_on.items()}
 
 
-def checked_in():
+def checked_in(serials=None):
     """The serials of the machines that are online and whose last status
     beat (the Pi's fleet agent sends one every 60 s) came within
     CHECKED_IN_WITHIN: a Pi that died without its last will being heard
-    stays `online`, but stops beating."""
+    stays `online`, but stops beating. `serials`: of those machines only."""
     since = timezone.now() - CHECKED_IN_WITHIN
-    return set(Machine.objects.filter(online=True, last_seen__gte=since)
+    return set(_of(Machine.objects.filter(online=True, last_seen__gte=since), serials, "serial")
                .values_list("serial", flat=True))
+
+
+def is_offered(state, has_checked_in):
+    """Whether a machine is offered to visitors: it has checked in recently
+    (checked_in) and its FPGA check passed in the boot it is running now
+    (`state` as fpga_states and fpga_reports give it). The one rule for every
+    page that offers a board: the /fpgas/ pages (offered_hosts,
+    offered_boards) and tinytapeout.fpgas.online's (reporting_machines'
+    "offered"). A check that failed, could not finish, is running again or
+    has not started this boot offers nothing."""
+    return bool(has_checked_in) and state == "pass"
+
+
+# A Pi not heard from for longer than this is missing, not merely offline: it is not coming back by itself.
+MISSING_AFTER = datetime.timedelta(hours=6)
+OPERATIONAL, ATTENTION, MISSING, UNKNOWN = "operational", "attention", "missing", "unknown"
+CONDITIONS = (OPERATIONAL, ATTENTION, MISSING, UNKNOWN)
+
+
+def condition(state, has_checked_in, last_seen, now=None):
+    """How a registered machine is doing, for the management pages (#68), by the one rule that offers it
+    (is_offered): OPERATIONAL when it is offered; MISSING when it has not checked in for MISSING_AFTER;
+    UNKNOWN when it checks in and its FPGA check has not finished this boot (not started, or running);
+    otherwise ATTENTION: it checks in and its check failed, could not finish or sent what cannot be read, or it
+    has stopped checking in within MISSING_AFTER. So a machine that needs attention is one that is not offered
+    and should be."""
+    if is_offered(state, has_checked_in):
+        return OPERATIONAL
+    now = now or timezone.now()
+    if not has_checked_in and (last_seen is None or now - last_seen > MISSING_AFTER):
+        return MISSING
+    if has_checked_in and state in ("", "verifying"):
+        return UNKNOWN
+    return ATTENTION
 
 
 def offered_hosts():
     """{hostname: serial} of the machines the /fpgas/ pages offer: the newest
-    machine on each hostname (machine_hosts), when it has checked in
-    recently (checked_in) and its FPGA check passed in the boot it is
-    running now (fpga_states)."""
+    machine on each hostname (machine_hosts) that is_offered."""
     states = fpga_states()
     live = checked_in()
     return {host: serial for host, serial in machine_hosts().items()
-            if serial in live and states.get(serial) == "pass"}
+            if is_offered(states.get(serial, ""), serial in live)}
 
 
 def found_boards():
@@ -177,7 +267,7 @@ MAX_BOARDS = 16
 # A `board<i>` entry that is not "<board> <variant> <result>". It is kept, so
 # that a Pi whose report cannot be read is not mistaken for one that
 # reported no board.
-UNREADABLE = {"board": "", "variant": "", "result": "", "identity": {}}
+UNREADABLE = {"board": "", "variant": "", "result": "", "reason": "", "identity": {}}
 
 
 def _reported_boards(detail):
@@ -194,18 +284,21 @@ def _reported_boards(detail):
         prefix = f"board{index}_identity_"
         identity = {key[len(prefix):]: str(value) for key, value in detail.items()
                     if isinstance(key, str) and key.startswith(prefix)}
+        reason = detail.get(f"board{index}_reason", "")
         boards.append({"board": name, "variant": "" if variant == "-" else variant,
-                       "result": result, "identity": identity})
+                       "result": result, "reason": reason if isinstance(reason, str) else "",
+                       "identity": identity})
     return boards
 
 
-def fpga_reports():
+def fpga_reports(serials=None):
     """{serial: (state, boards)} of each machine's FPGA boot check in the boot
     it is running now, from one read of its events: `state` as fpga_states()
     gives it, and `boards` the boards its `fpga-verified` event reported
     ([] while the check is running again, or when it named none).
 
-    Each board is {"board", "variant", "result", "identity"}: `board` is the
+    Each board is {"board", "variant", "result", "reason", "identity"}:
+    `reason` is the check's `board<i>_reason` ("" when it sent none), and `board` is the
     name in `board<i>` (fpgas-verify's board module: "acorn", "tt", ...),
     `variant` is "" when none was decided, and `identity` holds the
     `board<i>_identity_*` fields. The identity's own `kind` is not used for
@@ -219,18 +312,20 @@ def fpga_reports():
     Tiny Tapeout board) is not known when `fpga-board-found` goes out.
 
     State and boards come from the same event, so a check that starts again
-    between two reads cannot leave a Pi "passed" with no boards."""
+    between two reads cannot leave a Pi "passed" with no boards. `serials`:
+    of those machines only."""
     reports = {}
-    events = BootEvent.objects.filter(
-        stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")) \
-        .exclude(boot_id="").values_list("machine__serial", "stage", "detail").order_by("id")
-    for serial, stage, detail in events:
+    events = _of(BootEvent.objects.filter(
+        stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")), serials) \
+        .exclude(boot_id="").values_list("machine__serial", "machine__hostname", "stage", "detail").order_by("id")
+    for serial, hostname, stage, detail in events:
         if stage == "fpga-verifying":
-            reports[serial] = ("verifying", [])
+            state, boards = "verifying", []
         elif isinstance(detail, dict) and detail.get("result"):
-            reports[serial] = (str(detail["result"]), _reported_boards(detail))
+            state, boards = str(detail["result"]), _reported_boards(detail)
         else:
-            reports[serial] = ("unknown", [])
+            state, boards = "unknown", []
+        reports[serial] = (setup_port_state(state, hostname), boards)
     return reports
 
 
@@ -240,14 +335,17 @@ def verified_boards():
     return {serial: boards for serial, (_, boards) in fpga_reports().items() if boards}
 
 
-def offered_boards():
+def offered_boards(names=None):
     """{hostname: boards} of the machines the /fpgas/ pages offer
     (offered_hosts), each with the boards its check reported, from the same
-    read of the events that says it passed."""
-    reports = fpga_reports()
-    live = checked_in()
-    return {host: reports[serial][1] for host, serial in machine_hosts().items()
-            if serial in live and reports.get(serial, ("", []))[0] == "pass"}
+    read of the events that says it passed. `names`: of those hostnames only
+    (machine_hosts)."""
+    newest = machine_hosts(names)
+    serials = None if names is None else set(newest.values())
+    reports = fpga_reports(serials)
+    live = checked_in(serials)
+    return {host: reports[serial][1] for host, serial in newest.items()
+            if is_offered(reports.get(serial, ("", []))[0], serial in live)}
 
 
 def boot_event(serial, payload):
@@ -262,11 +360,14 @@ def boot_event(serial, payload):
         stage=payload["stage"], detail=payload.get("detail") or {}, ts=ts)
 
 
-def reporting_machines():
+def reporting_machines(serials=None):
     """What each registered machine's FPGA boot check reported, for the pages
     that follow the device the check found: a list of
-    {"serial", "hostname", "checked_in", "last_seen", "state", "boards",
+    {"serial", "hostname", "checked_in", "last_seen", "state", "offered", "boards",
     "last_boards", "last_report"}.
+
+    `offered` is is_offered's word for the machine: the same rule the /fpgas/
+    pages offer a Pi by.
 
     `hostname` is the short name the machine registered (pi-sw<s>-p<p> at a
     VLAN-per-port site: where it is now, by its own word; nothing here or in
@@ -286,11 +387,19 @@ def reporting_machines():
 
     Only the machine most recently seen with each hostname is given
     (machine_hosts): one that left a port keeps its last registration. A
-    machine that registered no hostname is left out: it cannot be reached."""
-    reports = fpga_reports()
-    live = checked_in()
-    newest = set(machine_hosts().values())
-    named = BootEvent.objects.filter(stage="fpga-verified", detail__has_key="board0", machine__serial__in=newest) \
+    machine that registered no hostname is left out: it cannot be reached.
+
+    `serials`: of those machines only (each still only when it is the newest
+    on its hostname, against every machine registered with that name)."""
+    if serials is None:
+        newest = set(machine_hosts().values())
+    else:
+        names = {h.split(".")[0] for h in Machine.objects.filter(serial__in=list(serials))
+                 .values_list("hostname", flat=True)}
+        newest = set(machine_hosts(names).values()) & set(serials)
+    reports = fpga_reports(None if serials is None else newest)
+    live = checked_in(None if serials is None else newest)
+    named = _naming_reports().filter(machine__serial__in=newest) \
         .values("machine__serial").annotate(newest=Max("id")).values_list("newest", flat=True)
     last = {serial: (event_id, _reported_boards(detail) if isinstance(detail, dict) else [])
             for serial, event_id, detail in BootEvent.objects.filter(id__in=list(named))
@@ -299,8 +408,184 @@ def reporting_machines():
     rows = Machine.objects.filter(serial__in=newest).values_list("serial", "hostname", "last_seen")
     for serial, hostname, last_seen in rows:
         state, boards = reports.get(serial, ("", []))
+        state = setup_port_state(state, hostname)
         last_report, last_boards = last.get(serial, (0, []))
         machines.append({"serial": serial, "hostname": hostname.split(".")[0], "checked_in": serial in live,
-                         "last_seen": last_seen, "state": state, "boards": boards,
+                         "last_seen": last_seen, "state": state, "offered": is_offered(state, serial in live),
+                         "boards": boards,
                          "last_boards": last_boards, "last_report": last_report})
     return machines
+
+
+def _naming_reports():
+    """The fpga-verified events that named a board (board0): a machine's newest is its last report that named any
+    board (reporting_machines' last_boards)."""
+    return BootEvent.objects.filter(stage="fpga-verified", detail__has_key="board0")
+
+
+def naming(texts):
+    """The serials of the machines whose last report that named any board (reporting_machines' last_boards) holds
+    any of `texts` (a board's USB serial) in its detail: every machine whose last report may name such a board
+    (reporting_machines(serials) then reads what each one's says). One report a machine is read, its newest: an
+    index seek each (BootEvent's (machine, stage) index), never the whole table of events, which is kept forever."""
+    texts = [t for t in texts if t]
+    if not texts:
+        return set()
+    newest = Machine.objects.annotate(last=Subquery(
+        _naming_reports().filter(machine=OuterRef("pk")).order_by("-id").values("pk")[:1])) \
+        .exclude(last=None).values("last")
+    events = BootEvent.objects.filter(id__in=newest).annotate(text=Cast("detail", TextField())) \
+        .filter(Q(*(Q(text__contains=t) for t in texts), _connector=Q.OR))
+    # no ordering: Meta.ordering's ts would be in the DISTINCT
+    return set(events.order_by().values_list("machine__serial", flat=True).distinct())
+
+
+# --- the gateway's records (switch poller: fpgas/<site>/gw/port; dnsmasq script: fpgas/<site>/gw/lease) ---
+
+PORT_LINKS = ("up", "down", "bounced")
+LEASE_EVENTS = ("add", "old", "del", "released")
+LEASE_CAUSES = ("link-down", "power-cycle", "power-off", "down-port")
+_GATEWAY_HOSTNAME = re.compile(r"pi-sw[0-9]+-p[0-9]+")
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_aware_iso(value):
+    """acked_at: an ISO 8601 time with its offset (as fpgas-lease-event writes it), or None. The registry's
+    network.last_ack (site #112) compares it with the Pi's own ack, so no other shape is stored."""
+    if value is None:
+        return True
+    if not isinstance(value, str):
+        return False
+    parsed = parse_datetime(value)
+    return parsed is not None and not timezone.is_naive(parsed)
+
+
+def _is_epoch(value):
+    """expires: seconds since the epoch, as dnsmasq gives it (DNSMASQ_LEASE_EXPIRES), or None."""
+    return value is None or _is_int(value) and value >= 0
+
+
+def parse_gateway_record(kind, doc):
+    """The validated `doc` of a gateway record of `kind` ("port" or "lease") and its time, as (doc, at). Raises
+    ValueError saying what is wrong: the record is strict (schema 1, each field its type and values), so one that is
+    not is dropped by the caller, never stored in part."""
+    if not _is_int(doc.get("schema")) or doc["schema"] != 1:
+        raise ValueError(f"schema {doc.get('schema')!r} is not 1")
+    at = parse_datetime(doc["at"]) if isinstance(doc.get("at"), str) else None
+    if at is None or timezone.is_naive(at):
+        raise ValueError(f"at {doc.get('at')!r} is not an ISO 8601 time with a zone")
+    host = doc.get("hostname")
+    if host is not None and not (isinstance(host, str) and _GATEWAY_HOSTNAME.fullmatch(host)):
+        raise ValueError(f"hostname {host!r} is not pi-sw<s>-p<p>")
+    for name in ("switch", "port"):
+        value = doc.get(name)
+        if not (_is_int(value) and value >= 0 or value is None and kind == "lease"):
+            raise ValueError(f"{name} {value!r} is not a whole number")
+    if host is not None and doc.get("switch") is not None and doc.get("port") is not None \
+            and host != f"pi-sw{doc['switch']}-p{doc['port']}":
+        raise ValueError(f"hostname {host!r} is not pi-sw{doc['switch']}-p{doc['port']}, the record's own switch "
+                         f"and port")
+    if kind == "port":
+        if doc.get("link") not in PORT_LINKS:
+            raise ValueError(f"link {doc.get('link')!r} is not one of {PORT_LINKS}")
+        if host is None:
+            raise ValueError("a port record needs a hostname")
+        return doc, at
+    if doc.get("event") not in LEASE_EVENTS:
+        raise ValueError(f"event {doc.get('event')!r} is not one of {LEASE_EVENTS}")
+    if doc.get("family") not in (4, 6) or not _is_int(doc.get("family")):
+        raise ValueError(f"family {doc.get('family')!r} is not 4 or 6")
+    if not isinstance(doc.get("address"), str) or not doc["address"]:
+        raise ValueError("address is not a string")
+    for name in ("mac", "server", "interface"):
+        if not (doc.get(name) is None or isinstance(doc[name], str)):
+            raise ValueError(f"{name} {doc[name]!r} is not a string")
+    if not (doc.get("lifetime_s") is None or _is_int(doc["lifetime_s"])):
+        raise ValueError(f"lifetime_s {doc['lifetime_s']!r} is not a whole number")
+    if not _is_aware_iso(doc.get("acked_at")):
+        raise ValueError(f"acked_at {doc.get('acked_at')!r} is not an ISO 8601 time with an offset")
+    if not _is_epoch(doc.get("expires")):
+        raise ValueError(f"expires {doc.get('expires')!r} is not seconds since the epoch")
+    if "cause" in doc and doc["cause"] not in LEASE_CAUSES:
+        raise ValueError(f"cause {doc['cause']!r} is not one of {LEASE_CAUSES}")
+    return doc, at
+
+
+def _mac_key(mac):
+    return mac.strip().lower().replace("-", ":")
+
+
+def _machine_macs():
+    """{mac: Machine} from each machine's latest registration document (`machine.macs`: {interface: mac})."""
+    found = {}
+    for machine in Machine.objects.exclude(latest_snapshot=None).select_related("latest_snapshot"):
+        macs = (machine.latest_snapshot.document.get("machine") or {}).get("macs")
+        if isinstance(macs, dict):
+            for mac in macs.values():
+                if isinstance(mac, str):
+                    found[_mac_key(mac)] = machine
+    return found
+
+
+def match_machine(mac, hostname):
+    """The Machine a gateway record is about: the one whose registration has this MAC. A record with no MAC (the
+    released records of a v6 lease) falls back to the newest machine registered on its hostname (machine_hosts); a
+    record WITH a MAC that no machine has is somebody else's (a visitor's laptop on the port) and matches none, so
+    its ack is never credited to the Pi registered on that port."""
+    if mac:
+        return _machine_macs().get(_mac_key(mac))
+    serial = machine_hosts().get(hostname) if hostname else None
+    return Machine.objects.filter(serial=serial).first() if serial else None
+
+
+# A lease `old` comes on every renewal (~11,500 rows a day on a 20-board site), so the table is pruned as records
+# arrive, at most this often per process.
+PRUNE_EVERY_SECONDS = 600
+_last_prune = None  # time.monotonic() of this process's last prune
+
+
+def prune_gateway_records():
+    """Delete the gateway records older than settings.GATEWAY_RECORD_DAYS, except the newest (last stored) of each
+    (site, kind, switch, port): two queries, whatever the number of rows."""
+    cutoff = timezone.now() - datetime.timedelta(days=settings.GATEWAY_RECORD_DAYS)
+    newest = GatewayRecord.objects.values("site", "kind", "switch", "port").annotate(newest=Max("id")).values("newest")
+    deleted, _ = GatewayRecord.objects.filter(at__lt=cutoff).exclude(id__in=newest).delete()
+    return deleted
+
+
+def gateway_record(site, kind, doc):
+    """Validate and store one gateway record, matched to its machine; then prune the old ones (at most once per
+    PRUNE_EVERY_SECONDS per process). Returns the GatewayRecord; ValueError when the record is not valid (nothing is
+    stored)."""
+    global _last_prune
+    doc, at = parse_gateway_record(kind, doc)
+    mac = doc.get("mac") or None
+    hostname = doc.get("hostname")
+    record = GatewayRecord.objects.create(
+        site=site, kind=kind, switch=doc.get("switch"), port=doc.get("port"), hostname=hostname or "", mac=mac,
+        at=at, doc=doc, machine=match_machine(mac, hostname))
+    if _last_prune is None or time.monotonic() - _last_prune >= PRUNE_EVERY_SECONDS:
+        _last_prune = time.monotonic()
+        try:
+            prune_gateway_records()
+        except Exception:  # the record is stored: a failed prune must not stop it being pushed to the pages
+            log.exception("the gateway records could not be pruned")
+    return record
+
+
+def latest_gateway_lease(machine):
+    """The newest lease record the gateway published for `machine`, or None. `old` comes on every renewal, so the
+    record's doc["acked_at"] is the gateway's last DHCPACK to the machine unless a later `del` or `released` ended
+    the lease (doc["event"] says)."""
+    return machine.gateway_records.filter(kind="lease").order_by("-at", "-id").first()
+
+
+def latest_gateway_ack(machine):
+    """The newest lease record that is a DHCPACK from the gateway to `machine` (doc["acked_at"] set: a new lease or a
+    renewal, not a del, a release, or dnsmasq's re-read at its own start), or None. Its doc["acked_at"] is the
+    gateway's half of the registry's network.last_ack."""
+    return (machine.gateway_records.filter(kind="lease", doc__acked_at__isnull=False)
+            .exclude(doc__acked_at=None).order_by("-at", "-id").first())

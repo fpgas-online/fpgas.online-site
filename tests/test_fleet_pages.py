@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 from django.test import Client
@@ -17,11 +18,20 @@ def c():
 
 
 @pytest.mark.django_db
-def test_list_shows_machine_model_board_and_badge(c):
-    register_document(DOC)
+def test_the_fleet_front_page_is_the_pi_dashboard(c):
+    """#94: one dashboard of the Pis. /fleet/ is it; each Pi links to its own fleet page."""
+    m, _ = register_document(DOC)
     html = c.get("/fleet/").content.decode()
-    assert "pi-sw2-p47" in html and "acorn-cle-215+" in html
-    assert "Raspberry Pi 5" in html and "offline" in html  # no status yet
+    assert "<h1>Raspberry Pis</h1>" in html
+    # the Pi by its label, linked to its own page; the port apart. This registration names a Raspberry Pi but sends
+    # no revision code, so rpi-hwid cannot make its label: the serial stands, and Notes says why
+    assert f'<a href="/fleet/{m.serial}/">abc123</a>' in html
+    # no lease record of it at the gateway: no port observed; Notes names the port its host name names
+    assert 'data-label="Port" data-sort="999999" title=""></td>' in html and "on no port; named sw2 p47" in html
+    assert ('<td class="mgmt-c-notes mgmt-note" data-label="Notes"><div>no revision code</div>'
+            '<div>on no port; named sw2 p47</div></td>') in html
+    # registered, no status beat yet: not offered; its board as the registration names it
+    assert "<div>acorn-cle-215+</div>" in html and "needs attention" in html
 
 
 @pytest.mark.django_db
@@ -32,15 +42,20 @@ def test_detail_shows_history_and_events(c):
     BootEvent.objects.create(machine=m, boot_id="b1", stage="ssh-up",
                              detail={}, ts=timezone.now())
     html = c.get("/fleet/abc123/").content.decode()
-    assert html.count("<details") >= 2 and "ssh-up" in html
+    # the newest registration laid out, the earlier one collapsed; this boot's events in a table
+    # the newest registration is collapsed too (#132: no page of JSON to read), the earlier one under it
+    assert html.count('<pre class="mgmt-json">') == 2 and html.count("<details") == 2
+    assert "<td>ssh-up</td>" in html
 
 
 @pytest.mark.django_db
 def test_detail_says_what_the_labels_still_need(c):
     register_document(DOC)
     html = c.get("/fleet/abc123/").content.decode()
-    assert "<h2>Labels</h2>" in html and "Not enough for full labels yet" in html
-    assert "<td>board</td><td class=\"missing\">revision, header, fan, rtc_battery</td>" in html
+    assert '<h2 id="labels">Labels</h2>' in html and '>Still needs</th>' in html
+    # each field rpi-hwid still needs, and who sends it (#93 item 4)
+    for field, owner in (("revision", "registration"), ("header", "pi-identified")):
+        assert re.search(rf'<td><code>{field}</code></td><td title="[^"]*">{owner}</td>', html)
     assert "no usable pi-identified event from this Pi" in html
     assert 'href="/fleet/abc123/rpi-hwid.json"' in html
 

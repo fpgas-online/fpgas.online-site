@@ -27,7 +27,7 @@ def test_ttsite_installed_and_defaults():
 #
 # Regression cover for a real production failure: with DEBUG False and no
 # ADMINS, Django's stock config routes django.request errors to mail_admins
-# alone, so 298 HTTP 500s on tweed left no traceback anywhere in the journal.
+# alone, so 298 HTTP 500s on welland's gateway left no traceback anywhere in the journal.
 # These tests assert on the handlers settings.LOGGING actually installs, not
 # on the shape of the dict -- a dict-shape assertion would have passed against
 # the broken configuration too.
@@ -158,7 +158,7 @@ import django
 django.setup()
 from django.conf import settings
 # Production runs DEBUG False (local_settings.py sets it). RequireDebugTrue
-# reads settings.DEBUG per record, so flipping it here reproduces tweed.
+# reads settings.DEBUG per record, so flipping it here reproduces welland's gateway.
 settings.DEBUG = False
 try:
     raise RuntimeError("kaboom-subprocess")
@@ -209,6 +209,22 @@ def reload_settings(monkeypatch):
     importlib.reload(importlib.import_module("pib.settings"))
 
 
+def test_switch_poller_defaults(reload_settings):
+    module = reload_settings(DOMAIN_NAME="welland.fpgas.online")
+    # the site name follows the e2e site name: DOMAIN_NAME's first label, or MANAGEMENT_SITE_NAME
+    assert module.SWITCH_POLLER_SITE == "welland"
+    assert module.SWITCH_POLL_SECONDS == 2
+    assert module.SNMP_SWITCH_LEASE_RELEASE is False
+    assert module.GATEWAY_RECORD_DAYS == 7
+    assert reload_settings(MANAGEMENT_SITE_NAME="ps1", DOMAIN_NAME="x.example").SWITCH_POLLER_SITE == "ps1"
+
+
+def test_local_settings_can_set_the_switch_poller(reload_settings):
+    module = reload_settings(SWITCH_POLLER_SITE="lab", SWITCH_POLL_SECONDS=5, SNMP_SWITCH_LEASE_RELEASE=True,
+                             MANAGEMENT_SITE_NAME="ps1")
+    assert (module.SWITCH_POLLER_SITE, module.SWITCH_POLL_SECONDS, module.SNMP_SWITCH_LEASE_RELEASE) == ("lab", 5, True)
+
+
 def test_log_level_defaults_to_info(reload_settings, monkeypatch):
     monkeypatch.delenv("DJANGO_LOG_LEVEL", raising=False)
     module = reload_settings()
@@ -254,7 +270,7 @@ def test_existing_server_loggers_are_not_disabled():
 # default socket_timeout from None to 5 s. RedisChannelLayer.receive() blocks
 # in BZPOPMIN for brpop_timeout (also 5 s), so every idle websocket consumer
 # died with "redis.exceptions.TimeoutError: Timeout reading from
-# 127.0.0.1:6379" about 5 s after connecting (tweed and ps1, 2026-09). Built
+# 127.0.0.1:6379" about 5 s after connecting (welland's and ps1's gateways, 2026-09). Built
 # from the real layer class so the check sees the kwargs redis-py will
 # actually get, not the shape of the settings dict.
 # ---------------------------------------------------------------------------
@@ -278,3 +294,25 @@ def test_channel_layer_socket_timeout_outlives_blocking_receive():
 
     for socket_timeout in asyncio.run(socket_timeouts()):
         assert socket_timeout is None or socket_timeout > layer.brpop_timeout, socket_timeout
+
+
+def test_settings_library_base_and_ttsite_cache():
+    """Read from the module itself: the conftest swaps the live CACHES to locmem."""
+    import pib.settings as raw
+
+    # Ruling BB: off until the infra play sets it, so installing main's tip never turns the library on by itself
+    assert raw.TTSITE_LIBRARY_BASE_URL == ""
+    alias = raw.CACHES["ttsite"]
+    assert alias["BACKEND"] == "django.core.cache.backends.redis.RedisCache"
+    assert alias["LOCATION"] == "redis://127.0.0.1:6379/2" and alias["KEY_PREFIX"] == "ttsite"
+    # each redis alias has its own database: clear() is a FLUSHDB (db 0 is the channel layer's)
+    locations = [c["LOCATION"] for c in raw.CACHES.values() if c["BACKEND"].endswith("RedisCache")]
+    assert sorted(locations) == ["redis://127.0.0.1:6379/1", "redis://127.0.0.1:6379/2"]
+
+
+def test_conftest_swaps_ttsite_to_locmem():
+    from django.core.cache import caches
+    from django.core.cache.backends.locmem import LocMemCache
+
+    assert isinstance(caches["ttsite"], LocMemCache)
+    assert isinstance(caches["poe"], LocMemCache)

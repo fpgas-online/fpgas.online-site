@@ -41,7 +41,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from fleet.services import reporting_machines
+from fleet.services import SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
 
 from .models import Board
@@ -108,6 +108,9 @@ class Reported:
     reason: str  # why the kind is UNKNOWN
     identity: dict = field(hash=False, compare=False)
     result: str  # the check's result for this board: "pass", "fail", "error", ...
+    check_reason: str  # the check's own words for that result ("" when it gave none)
+    state: str  # the Pi's check this boot: "pass", "fail", "verifying", "" (not started), ...
+    offered: bool  # the board is named this boot and its Pi is offered (fleet.services.is_offered), as at /fpgas/
     pi: Pi  # where it is now: the Pi's own registration
     pi_serial: str
     checked_in: bool  # whether that Pi has checked in recently
@@ -124,10 +127,10 @@ def _address(pi):
     return True
 
 
-def _named():
+def _named(serials=None):
     """(machine, its Pi, a Tiny Tapeout board of the machine's last report that named any board, its serial)
-    for every such board on every registered machine that has an address."""
-    for machine in reporting_machines():
+    for every such board on every registered machine that has an address (`serials`: on those machines only)."""
+    for machine in reporting_machines(serials):
         pi = Pi.from_hostname(machine["hostname"])
         if pi is None or not _address(pi):
             continue
@@ -142,7 +145,7 @@ def _named():
             yield machine, pi, last, serial
 
 
-def reported():
+def reported(usb_serials=None):
     """{usb_serial: Reported} of every Tiny Tapeout board a registered Pi's boot check reported: the boards of
     each Pi's last report that named any (fleet.services.reporting_machines), `current` when the boot the Pi
     is running named it too.
@@ -151,10 +154,16 @@ def reported():
     moved from a Pi that keeps running is on the Pi it was moved to, and stays there while that Pi restarts,
     is power-cycled or stops: the Pi it left still names it in a boot it is still running, and that older
     word never wins it back. Only a newer check does (a board put back without a restart is found at its
-    Pi's next check)."""
+    Pi's next check).
+
+    `usb_serials`: those boards only, from only the machines whose reports could name them (fleet.services.naming),
+    each still placed against every Pi that named it."""
     boards = {}
     best = {}
-    for machine, pi, last, serial in _named():
+    named = _named() if usb_serials is None else _named(naming(usb_serials)) if usb_serials else ()
+    for machine, pi, last, serial in named:
+        if usb_serials is not None and serial not in usb_serials:
+            continue
         rank = machine["last_report"]
         if serial in best and best[serial] >= rank:
             continue
@@ -172,9 +181,13 @@ def reported():
                 f"its Raspberry Pi's boot check did not name it this boot (the check's result: {machine['state'][:20]})")
         board = now.get(serial, last)
         kind, reason = kind_of(board)
+        check_reason = board.get("reason", "")
         boards[serial] = Reported(
             usb_serial=serial, kind=kind, reason=reason, identity=board.get("identity", {}),
-            result=str(board["result"])[:20], pi=pi, pi_serial=machine["serial"],
+            result=str(board["result"])[:20],
+            check_reason=check_reason[:MAX_REASON] if isinstance(check_reason, str) else "",
+            state=str(machine["state"])[:20], offered=current and bool(machine.get("offered")),
+            pi=pi, pi_serial=machine["serial"],
             checked_in=machine["checked_in"], current=current, waiting=waiting)
     return boards
 
@@ -241,13 +254,40 @@ class Page:
         A board that named no SDK gets the main one."""
         return "legacy" if LEGACY_SDK.match(self.facts.get("sdk", "")) else "main"
 
+    # The controls (the Commander and its serial bridge, the designs, the upload) are offered by the rule the
+    # /fpgas/ pages offer a Pi by (fleet.services.is_offered): the board's Pi named it this boot, checks in,
+    # and its check passed. A board whose check failed keeps its page, its camera and its power button.
     @property
     def has_commander(self):
-        return self.live is not None and self.live.current and self.live.kind in (FPGA, ASIC)
+        return self.live is not None and self.live.offered and self.live.kind in (FPGA, ASIC)
 
     @property
     def has_gallery(self):
-        return self.live is not None and self.live.current and self.live.kind == FPGA
+        return self.live is not None and self.live.offered and self.live.kind == FPGA
+
+    @property
+    def on_setup_port(self):
+        """Its Pi is registered on the setup / config port (fleet.services.on_setup_port): never offered, and its check
+        reads failed whatever the board's own result."""
+        return self.live is not None and on_setup_port(self.hostname)
+
+    @property
+    def check_text(self):
+        """The Boot check line of its page: the board's own result, or "failed: setup port" on the setup port."""
+        return f"failed: {SETUP_PORT_REASON}" if self.on_setup_port else self.live.result
+
+    @property
+    def card_status(self):
+        """For the index card of a reported board with no controls: why, in two or three words."""
+        if self.live is None or self.has_commander:
+            return ""
+        if not self.live.current:
+            return "not ready"
+        if self.on_setup_port:
+            return f"not offered: {SETUP_PORT_REASON}"
+        if self.live.kind not in (FPGA, ASIC):
+            return "not identified"
+        return f"not offered: boot check {self.live.state or 'not run'}"
 
     @property
     def why_no_controls(self):
@@ -256,8 +296,14 @@ class Page:
             return ""
         if not self.live.current:
             return f"This board is not ready: {self.live.waiting}."
-        return ("The boot check on this board's Raspberry Pi found the board but could not read what it is: "
-                f"{self.live.reason}")
+        if self.on_setup_port:
+            return "This board is not offered: its Raspberry Pi is on the setup / config port."
+        if self.live.kind not in (FPGA, ASIC):
+            return ("The boot check on this board's Raspberry Pi found the board but could not read what it is: "
+                    f"{self.live.reason}")
+        said = f": {self.live.check_reason}" if self.live.check_reason else ""
+        return (f"This board is not offered: its Raspberry Pi's boot check did not pass "
+                f"(its result: {self.live.state or 'none'}){said}.")
 
     # -- where it is: the Pi's own registration --
     def _pi(self, name, default=None):
@@ -286,9 +332,10 @@ class Page:
         return self.live is not None
 
 
-def pages():
-    """Every page, in the catalogue's order with the boards no row names after them."""
-    live = reported()
+def pages(usb_serials=None):
+    """Every page, in the catalogue's order with the boards no row names after them. `usb_serials`: of the boards some
+    Pi reported, only those (reported); the catalogue's rows are all there, as their slugs decide the others'."""
+    live = reported(usb_serials)
     listed = []
     for row in Board.objects.all():
         listed.append(Page(live=live.pop(row.usb_serial, None) if row.usb_serial else None, row=row))
@@ -308,4 +355,9 @@ def reported_port(switch, port):
     """Whether the Pi registered on this switch and port is one whose boot check named a Tiny Tapeout board
     (in its last report that named any board, whatever the Pi is doing now). Every such Pi counts, also one
     whose board another Pi has named since: until its own check says otherwise the board may still be there."""
-    return any((pi.switch, pi.port) == (switch, port) for _, pi, _, _ in _named())
+    return (switch, port) in reported_ports()
+
+
+def reported_ports():
+    """{(switch, port)} of every Pi that reported_port() would accept: the same rule for all ports in one pass."""
+    return {(pi.switch, pi.port) for _, pi, _, _ in _named()}

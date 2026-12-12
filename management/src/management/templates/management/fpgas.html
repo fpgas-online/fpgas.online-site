@@ -1,0 +1,76 @@
+{% extends "management/base.html" %}
+{% load static %}
+{% block title %}Raspberry Pis &mdash; Management &mdash; fpgas.online{% endblock %}
+{# the tables refresh in place, keeping the reader's sort, filter and scroll (table.js, site #138); only a browser
+   without JavaScript, which cannot sort, reloads the whole page #}
+{% block extra_head %}{% if reload %}<noscript><meta http-equiv="refresh" content="60"></noscript>{% endif %}<script src="{% static 'management/table.js' %}" defer></script>{% endblock %}
+{% block body %}
+<h1>Raspberry Pis</h1>
+<p class="mgmt-problem" id="mgmt-live" role="status" hidden></p>
+<div{% if reload %} data-mgmt-refresh="60"{% endif %}>
+
+{# the count columns' headers are the State badges the rows below carry: the header explains itself (the coordinator, 11 Oct 2026); the totals row is the table's foot, so a sort keeps it last #}
+<div class="mgmt-scroll"><table class="mgmt-table mgmt-summary mgmt-fit mgmt-striped mgmt-sortable">
+  <thead><tr><th scope="col">Type</th>{% for c, title in conditions %}<th scope="col"><span class="badge mgmt-{{ c }}">{{ title }}</span></th>{% endfor %}<th scope="col">all</th></tr></thead>
+  <tbody>
+  {% for type, counts, n in summary %}
+    <tr><td>{{ type }}</td>
+      {% for c, title in conditions %}<td class="mgmt-n mgmt-{{ c }}" data-label="{{ title }}">{% for k, v in counts.items %}{% if k == c %}{% if v %}<a href="?type={{ type|urlencode }}&amp;condition={{ c }}">{{ v }}</a>{% else %}0{% endif %}{% endif %}{% endfor %}</td>{% endfor %}
+      <td class="mgmt-n" data-label="all"><a href="?type={{ type|urlencode }}">{{ n }}</a></td></tr>
+  {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr class="mgmt-total"><td>all</td>
+      {% for c, title in conditions %}<td class="mgmt-n" data-label="{{ title }}">{% for k, v in total.items %}{% if k == c %}{% if v %}<a href="?condition={{ c }}">{{ v }}</a>{% else %}0{% endif %}{% endif %}{% endfor %}</td>{% endfor %}
+      <td class="mgmt-n" data-label="all"><a href="?">{{ everything }}</a></td></tr>
+  </tfoot>
+</table></div>
+
+{% if filtered %}<p class="mgmt-filter">Showing {% if want_type %}{{ want_type }}{% endif %}{% if want_type and want_condition %}, {% endif %}{% for c, title in conditions %}{% if c == want_condition %}{{ title }}{% endif %}{% endfor %} &middot; <a href="?">show all</a></p>{% endif %}
+{% for table_title, lines in tables %}
+{% if table_title %}<h2>{{ table_title }}</h2>{% endif %}
+{# one table of the Pis (Tim, 15 Oct 2026): a value per column, a column per check across the fleet, the checks grouped under a header row (#127); the missing Pis are a table of their own below #}
+<div class="mgmt-scroll" tabindex="0" role="region" aria-label="{{ table_title|default:'Raspberry Pis' }}"><table class="mgmt-table mgmt-hosts mgmt-fit mgmt-striped mgmt-sortable">
+  <thead>
+  {% if groups %}<tr class="mgmt-groups"><td colspan="10"></td><th scope="colgroup" colspan="2" class="mgmt-group" title="this boot: the boot check of the boot it is running, and when it ran">this boot</th>{% for group, n, members in groups %}<th scope="colgroup" colspan="{{ n }}" class="mgmt-group" title="{{ group }}: {{ members }}">{{ group }}</th>{% endfor %}<td></td></tr>{% endif %}
+  {# every header says what its column is (#129: "What is the differences between Checked and operational?") #}
+  <tr><th scope="col" class="mgmt-checkhead mgmt-c-state" title="{{ head_titles.state }}">State</th><th scope="col" title="{{ head_titles.model }}">Model</th><th scope="col" title="{{ head_titles.ram }}">RAM</th><th scope="col" class="mgmt-c-serial" title="{{ head_titles.serial }}">Serial</th><th scope="col" title="{{ head_titles.port }}">Port</th><th scope="col" title="{{ head_titles.board }}">Board</th><th scope="col" title="{{ head_titles.id }}">ID</th><th scope="col" class="mgmt-checkhead" title="{{ head_titles.offered }}">Offered</th><th scope="col" title="{{ head_titles.up }}">Up</th><th scope="col" title="{{ head_titles.seen }}">Seen</th><th scope="col" class="mgmt-checkhead" title="{{ head_titles.boot_check }}">Boot check<a class="mgmt-doc" href="{{ boot_check_docs }}" title="Boot check: what it checks, in the docs" aria-label="Boot check in the docs">?</a></th><th scope="col" title="{{ head_titles.check_ran }}">Check ran<a class="mgmt-doc" href="{{ check_ran_docs }}" title="Check ran: what it checks, in the docs" aria-label="Check ran in the docs">?</a></th>{% for name, title, docs in columns %}<th scope="col" class="mgmt-checkhead" title="{{ title }}">{{ name }}{% if docs %}<a class="mgmt-doc" href="{{ docs }}" title="{{ name }}: what it checks, in the docs" aria-label="{{ name }} in the docs">?</a>{% endif %}</th>{% endfor %}<th scope="col" title="{{ head_titles.notes }}">Notes</th></tr>
+  </thead>
+  <tbody>
+  {% for line in lines %}{% with h=line.host %}
+    <tr>
+      <td class="mgmt-c-state mgmt-state-{{ h.condition }}" data-sort="{{ line.severity }}" data-label="State" title="{{ h.condition_title }}{% if h.why %}: {{ h.why }}{% endif %}">{{ line.state }}<span class="mgmt-sr"> {{ h.condition_title }}</span></td>
+      <td class="mgmt-c-model" data-label="Model"{% if line.model_title %} title="{{ line.model_title }}"{% endif %}>{{ line.model }}</td>
+      <td class="mgmt-c-memory" data-label="Memory" data-sort="{{ line.memory_mb }}">{{ line.memory }}</td>
+      <td class="mgmt-c-serial">{% if fleet %}<a href="{{ fleet }}{{ line.serial }}/">{{ line.serial }}</a>{% else %}{{ line.serial }}{% endif %}</td>
+      <td class="mgmt-c-port" data-label="Port" data-sort="{{ line.sort_port }}" title="{{ line.port_title }}">{{ line.port }}</td>
+      <td class="mgmt-c-board" data-label="Board">{% for type, full, ident, label in line.boards %}<div{% if full and full != type %} title="{{ full }}"{% endif %}>{{ type }}</div>{% endfor %}</td>
+      <td class="mgmt-c-id" data-label="ID">{% for type, full, ident, label in line.boards %}<div{% if label %} title="{{ label }}"{% endif %}>{{ ident|default:"–" }}</div>{% endfor %}</td>
+      <td class="mgmt-c-offered mgmt-mark" data-label="Offered" data-sort="{{ line.offered|yesno:'1,0' }}" title="{{ line.offered_title }}">{% if line.offered %}<a class="mgmt-test-pass" href="{{ line.page }}">✓</a>{% else %}<span class="mgmt-test-fail">✗</span>{% endif %}<span class="mgmt-sr"> {{ line.offered_title }}</span></td>
+      <td class="mgmt-c-up" data-label="Up" data-sort="{{ line.sort_uptime }}">{{ line.uptime }}</td>
+      <td class="mgmt-c-seen" data-label="Seen" data-sort="{{ line.sort_seen }}">{{ line.seen }}</td>
+      <td class="mgmt-c-check mgmt-mark" data-label="Boot check" data-sort="{{ line.boot.sort }}" title="{{ line.boot.title }}"><span class="{{ line.boot.cls }}">{{ line.boot.mark }}</span><span class="mgmt-sr"> {{ line.boot.title }}</span></td>
+      <td class="mgmt-c-checked" data-label="Check ran" data-sort="{{ line.sort_checked }}">{{ line.checked }}</td>
+      {% for cell in line.checks %}<td class="mgmt-mark" data-sort="{{ cell.sort }}" data-label="{{ cell.name }}" title="{{ cell.title }}">{% for m in cell.marks %}<div class="{{ m.cls }}">{% if cell.link and m.mark == "✗" %}<a href="{{ cell.link }}">{{ m.mark }}</a>{% else %}{{ m.mark }}{% endif %}<span class="mgmt-sr"> {{ m.title }}</span></div>{% endfor %}</td>{% endfor %}
+      <td class="mgmt-c-notes mgmt-note" data-label="Notes">{% for note in line.notes %}<div>{{ note }}</div>{% endfor %}</td>
+    </tr>
+  {% endwith %}{% endfor %}
+  </tbody>
+</table></div>
+{% empty %}<p>No Raspberry Pi{% if filtered %} matches{% else %} has registered{% endif %}.</p>
+{% endfor %}
+</div>
+
+<details class="mgmt-key-box"><summary>Key</summary>
+<ul>
+  <li><strong>operational</strong>: offered to visitors (it checks in, and its boot check of the boot it is running passed); <strong>needs attention</strong>: its check failed or could not finish, or it stopped checking in within 6 h; <strong>missing</strong>: not heard from for longer; <strong>checking</strong>: its check has not finished this boot.</li>
+  <li>State: ● operational, ! needs attention, ⟳ checking, ○ missing; the word and why on hover. The missing Pis are the second table.</li>
+  <li>Model, RAM, Serial: the Pi's label, a value a column (the label's words and the registered model in the Model's title); the serial links the Pi's own page. Port: the port the gateway last ACKed it an address on, the time in its title, one device a port; empty when it is on no port, because the gateway has ACKed it on none or another device was ACKed on its port since (Notes then names the port its host name names). Board: the board's type; ID: the id on its label (the DNA, a USB serial), its name on hover; one board a line, – where its check read no id.</li>
+  <li>Boot check: the verdict of the check of the boot it is running; Checked: when that check reported. Offered (to visitors): ✓ links its visitor page, ✗ says why not on hover.</li>
+  <li>Up: the uptime it last reported. Seen: its last status beat. Times are {{ zone }}. The exact time is in each one's title.</li>
+  <li>Then a column per check across the fleet, grouped (basic, memory, peripherals, board specific) and in the order one needs another: ✓ ran and passed, ✗ ran and failed (the reason on hover; it links the Pi's page), ⊘ did not run because an earlier check did not pass, – not applicable to this board; a Pi with two boards has a mark per board, in the Board cell's order. Notes: what the page could not read (a revision, a clock, a lease).</li>
+  <li>Every column sorts: a click on its header, again to reverse, a third time for the served order (what needs a person first).</li>
+  <li>{% if reload %}The tables refresh every minute in place, keeping your sort, filter and scroll: <a href="{{ reload_off }}">stop</a>.{% else %}The tables do not refresh: <a href="{{ reload_on }}">refresh every minute</a>.{% endif %}</li>
+</ul>
+</details>
+{% endblock %}

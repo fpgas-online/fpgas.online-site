@@ -28,7 +28,7 @@
     <section class="tt-camera"><div class="whep-live" data-whep-url="{{ board.whep_url }}" data-hls-id="tt-video"></div>
     <video id="tt-video" class="video-js vjs-fluid" controls autoplay muted playsinline preload="auto" data-setup='{"liveui": true, "sources": [{"src": "{{ board.stream_url }}", "type": "application/x-mpegURL"}]}'></video></section>
     <section class="tt-commander">
-      {% if not board.has_commander %}<p class="tt-notice" id="tt-no-controls">{{ board.why_no_controls }} This page offers no controls for the board until its Raspberry Pi's boot check has read it; the camera and the power-cycle button are still here.</p>
+      {% if not board.has_commander %}<p class="tt-notice" id="tt-no-controls">{{ board.why_no_controls }}{% if board.on_setup_port %} This page offers no controls for it while it is there; the camera and the power-cycle button are still here.{% else %} This page offers no controls for the board until its Raspberry Pi's boot check has read it and passed; the camera and the power-cycle button are still here.{% endif %}</p>
       {% elif commander_version %}<div id="tt-commander"></div>
       {% else %}<p class="tt-notice">Commander bundle not deployed on this server yet (TTSITE_COMMANDER{% if board.commander == "legacy" %}_LEGACY{% endif %}_VERSION is empty).</p>{% endif %}
     </section>
@@ -38,6 +38,12 @@
     <h2>Designs on this board</h2>
     <p id="tt-gallery-msg" class="tt-msg" hidden></p>
     <ul id="tt-gallery-list" class="tt-design-list"><li class="tt-design tt-design--loading">Loading designs from the Pi&hellip;</li></ul>
+    {% if library_enabled %}<section class="tt-library" id="tt-library">
+      <h3>VGA library</h3>
+      <p class="tt-help">Prebuilt FPGA bitstreams of Tiny Tapeout VGA designs from the <a href="{{ library_base_url }}" target="_blank" rel="noopener">VGA archive</a>. Load one to run it on this board.</p>
+      <p id="tt-library-msg" class="tt-msg" hidden></p>
+      <div id="tt-library-body"><p class="tt-library-state">Loading the VGA library...</p></div>
+    </section>{% endif %}
     <h3>Upload your own bitstream</h3>
     <form id="tt-upload" enctype="multipart/form-data" method="post" action="{{ board.api_base }}/bitstream">
       {% csrf_token %}
@@ -57,7 +63,7 @@
     <dl>{% if board.pcb %}<dt>PCB</dt><dd>{{ board.pcb }}</dd>{% endif %}
         {% if board.pmods %}<dt>PMODs fitted</dt><dd>{% for p in board.pmods %}<a href="{{ p.url|safe_url }}" target="_blank" rel="noopener">{{ p.name }}</a>{% if p.note %} &mdash; {{ p.note }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
         {% if live %}<dt>Board</dt><dd>USB serial {{ board.live.usb_serial }}{% if board.facts.demoboard %}, {{ board.facts.demoboard }}{% endif %}{% if board.facts.sdk %}, SDK {{ board.facts.sdk }}{% endif %}</dd>
-        <dt>Boot check</dt><dd>{% if board.live.current %}{{ board.live.result }}{% else %}{{ board.live.waiting }}{% endif %}</dd>
+        <dt>Boot check</dt><dd>{% if board.live.current %}{{ board.check_text }}{% else %}{{ board.live.waiting }}{% endif %}</dd>
         <dt>Where now</dt><dd>Welland, on {{ board.hostname }}</dd>{% endif %}</dl>
     <ul class="tt-links">
       {% for l in board.links %}<li><a href="{{ l.url|safe_url }}" target="_blank" rel="noopener">{{ l.label }} &#8599;</a></li>{% endfor %}
@@ -73,6 +79,7 @@
     <textarea id="tt-log" rows="6" readonly></textarea></section>{% endif %}
 </div>
 {% endblock %}
-{% block scripts %}<script type="module" src="{% static 'ttsite/board.js' %}"></script>
+{% block scripts %}{% if live and board.has_gallery and library_enabled %}<script src="{% static 'ttsite/library.js' %}"></script>
+{% endif %}<script type="module" src="{% static 'ttsite/board.js' %}"></script>
 {% if live %}<script src="{% static 'js/mediamtx-reader.js' %}"></script>
 <script src="{% static 'js/whep-live.js' %}"></script>{% endif %}{% endblock %}

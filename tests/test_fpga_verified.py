@@ -3,6 +3,7 @@ a status beat within CHECKED_IN_WITHIN) and fpgas-verify's `fpga-verified`
 boot event for the boot it is running now says "pass"."""
 
 import datetime
+import re
 
 import pytest
 from django.test import Client
@@ -118,11 +119,19 @@ def test_the_fleet_pages_show_the_check(c):
     verifying(m)
     verified(m, "missing", minutes=5)
     machine("ccc")
-    html = c.get("/fleet/").content.decode()
-    assert 'class="badge verifying">verifying<' in html
-    assert 'class="badge offline">missing<' in html
-    assert "not started" in html
-    assert 'class="badge verifying">verifying<' in c.get("/fleet/aaa/").content.decode()
+    html = c.get("/fleet/").content.decode()  # the Pi dashboard (#94): the check of each Pi's boot as words
+    # the verdict as one character (#129); its words and why the Pi is not offered are the cell's title
+    for mark, word, why in (("⟳", "running", "its boot check is running"),
+                            ("⊘", "not started", "its boot check has not started this boot")):
+        assert re.search(rf'data-label="Boot check" data-sort="\d" title="{word}[^"]*: {why}"><span class="[^"]+">'
+                         rf'{mark}</span>', html), word
+    # found no board: the word is the why, said once (#144)
+    assert re.search(r'data-label="Boot check" data-sort="\d" title="found no board, \d+ \w+ \d\d:\d\d"><span class="[^"]+">✗</span>',
+                     html)
+    # a host's own page: the condition badge, and the check of this boot as a word (#93)
+    aaa = c.get("/fleet/aaa/").content.decode()
+    assert re.search(r'<span class="mgmt-state-unknown">⟳</span> checking</td>', aaa)
+    assert re.search(r'Boot check</a><a class="mgmt-doc"[^>]*>\?</a></th><td title="running[^"]*"><span class="mgmt-test-running">⟳</span>', aaa)  # #132
     assert "not started" in c.get("/fleet/ccc/").content.decode()
 
 
@@ -160,7 +169,7 @@ def test_a_flat_site_hostname_names_its_port(c):
 @pytest.mark.django_db
 def test_a_machine_with_no_port_hostname_is_not_offered(c):
     verified(machine("old-agent"), "pass")  # registered no hostname: on no port
-    verified(machine("other", "tweed"), "pass")  # not a Pi's name
+    verified(machine("other", "gateway"), "pass")  # not a Pi's name
     assert "Use this FPGA" not in c.get("/fpgas/").content.decode()  # no board card
 
 
@@ -175,5 +184,5 @@ def test_two_switches_with_the_same_port_are_two_pis(c):
 
 @pytest.mark.django_db
 def test_the_tt_page_needs_a_board_on_port_21(c):
-    registered("opi", "pi-sw2-p21", "missing")  # an Orange Pi, no FPGA
+    registered("opi", "pi-sw2-p21", "missing")  # an Orange Pi with no board
     assert c.get("/fpgas/tt.html").status_code == 404

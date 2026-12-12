@@ -1,0 +1,378 @@
+/* The management section (#66): shared by every management page, on both themes. */
+.mgmt { max-width: 72rem; }
+/* the one navigation (#131), at the top and the foot of every page; the page you are on in bold, not a link colour */
+.mgmt-nav { margin: 0.6rem 0 0.8rem; font-size: 0.95em; }
+.mgmt-nav a { text-decoration: none; }
+.mgmt-nav a[aria-current="page"] { font-weight: 700; color: inherit; }
+.mgmt-table { border-collapse: collapse; width: 100%; }
+.mgmt-table th, .mgmt-table td { border: 1px solid #ccc; padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
+.mgmt-table th { background: #f0f0f0; }
+.mgmt-soon { color: #666; font-size: 0.9em; margin-left: 0.4rem; }
+.mgmt-n { text-align: right; }
+/* an error count above zero (Rx err / Tx err): bold bright red (Tim, 17 Oct 2026) */
+.mgmt-errors { color: #e00000; font-weight: 700; }
+.mgmt-total td { font-weight: 600; }
+.badge { padding: 0.1rem 0.5rem; border-radius: 0.6rem; font-size: 0.85em; }
+.badge.mgmt-operational { background: #c9f7c9; }
+.badge.mgmt-attention { background: #f7c9c9; }
+.badge.mgmt-missing { background: #ddd; }
+.badge.mgmt-unknown { background: #f7ecc9; }
+.mgmt-reason { color: #933; font-size: 0.9em; }
+.mgmt-public { color: #666; font-size: 0.85em; margin-top: 1.2rem; }
+/* Tim, 9 Oct 2026: a column is as wide as its values, never its header: headers are short and may wrap; a column
+   of one or two characters gets a one-symbol header in <abbr title>, explained in a .mgmt-key line. */
+.mgmt-table th { white-space: normal; font-size: 0.85em; vertical-align: bottom; }
+.mgmt-table th abbr { text-decoration: none; cursor: help; }
+/* a one-symbol header over a column of one-digit counts: no wider than the digit */
+.mgmt-table th abbr.mgmt-sym { font-size: 0.8em; }
+/* Text for screen readers only, read and never seen, taking no width: a one-symbol header's full name (#81;
+   a screen reader does not always read an abbr's title, and a touch screen cannot hover) and a one-symbol
+   cell's words (the switch page's PoE cells, #85). One definition for both. */
+.mgmt-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+           clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* a table whose columns are short values (counts): as wide as they are, not stretched to the page */
+.mgmt-table.mgmt-fit { width: auto; }
+.mgmt-key { font-size: 0.85em; color: #666; margin: 0.2rem 0 0.6rem; }
+/* The tables scroll sideways on a phone instead of widening the page. */
+/* relative: the absolutely placed screen-reader text (.mgmt-sr) in a scrolled table stays inside the box instead of
+   widening the page */
+.mgmt-scroll { overflow-x: auto; max-width: 100%; position: relative; }
+
+/* Switch port dashboard (#67, #130): the /fleet/ table's rules; a column as wide as its values (mgmt-fit) */
+.mgmt:has(.mgmt-ports) { max-width: none; }
+.mgmt-switch { margin: 1.2rem 0; }
+.mgmt-switch h2 { margin-bottom: 0.2rem; }
+.mgmt-readline { margin: 0 0 0.4rem; font-size: 0.9em; color: #444; }
+.mgmt-dead .mgmt-status { color: #b00020; font-weight: bold; }
+.mgmt-problem { border: 1px solid #b00020; padding: 0.5rem 0.8rem; }
+/* a switch-wide known issue: one line above the drawing (#130), not a mark on every port */
+.mgmt-known { list-style: none; padding: 0; margin: 0 0 0.3rem; font-size: 0.9em; color: #8a4b00; }
+.mgmt-known:empty { display: none; }
+.mgmt-table.mgmt-ports th, .mgmt-table.mgmt-ports td { padding: 0.3rem 0.4rem; font-size: 0.92em; }
+.mgmt-ports td, .mgmt-ports tbody th { white-space: nowrap; }
+/* the port number heads its row at the top, beside the first machine (the shared header rule sets bottom) */
+.mgmt-ports tbody th { vertical-align: top; }
+/* every value is one line, the label too (#130): a label that wraps lets the table stretch to the window and widen
+   every column; a narrow window scrolls the table sideways, the port number staying in view */
+/* one-character columns: a mark wide, centred, the words on hover */
+.mgmt-ports td.mgmt-mark { text-align: center; cursor: help; font-weight: 700; }
+.mgmt-table.mgmt-ports td.mgmt-mark, .mgmt-table.mgmt-ports th.mgmt-checkhead { padding-left: 0.15rem;
+                                                                              padding-right: 0.15rem; }
+.mgmt-ports td.c-serial { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+.mgmt-state-unregistered { color: #5e35b1; }
+.mgmt-poe-on { color: #b36b00; }
+.mgmt-poe-idle, .mgmt-poe-off { color: #666; }
+/* #78: the port number stays in view while a narrow screen scrolls the table sideways. */
+.mgmt-ports tbody th { background: #fff; font-weight: normal; }
+.mgmt-ports.mgmt-striped tbody tr:nth-child(even) th { background: #f4f4f4; }
+.mgmt-ports tbody th, .mgmt-ports thead th:first-child { position: sticky; left: 0; z-index: 1; }
+/* the sticky cell's right border would scroll away with the table: draw it as a shadow, which stays */
+.mgmt-ports tbody th, .mgmt-ports thead th:first-child { box-shadow: 1px 0 0 #ccc; }
+.mgmt-up { color: #1b7a1b; }
+.mgmt-down { color: #666; }
+/* The PoE button on a board port (#67): its words say what a press does. */
+.mgmt-poe-button { font-size: 1.05em; line-height: 1.2; padding: 0 0.35rem; cursor: pointer; }
+/* what a press does, by shape as well as colour (the review of #143, the coordinator's hold: colour alone is not one
+   form a state): a powered port's button is filled (white ⏻ on green; a press turns it off), an unpowered port's is
+   hollow (red ⏻ in a red outline; a press turns it on) */
+.mgmt-poe-button.mgmt-poe-to-off { color: #fff; background: #1b7a1b; border: 1px solid #1b7a1b; border-radius: 3px; }
+.mgmt-poe-button.mgmt-poe-to-on { color: #b00020; background: #fff; border: 1px solid #b00020; border-radius: 3px; }
+/* the power symbol where the site does not switch the port: greyed, no border, the reason on hover (#139) */
+.mgmt-poe-none { font-size: 1.05em; padding: 0 0.35rem; color: #bbb; cursor: help; }
+.mgmt-poe-button:disabled { cursor: progress; }
+/* round 5 (Tim, 17 Oct 2026): the button keeps one width, 3 characters, whether it shows ⏻ or a countdown, so the
+   column never moves; the ⏻ turns while the switch is written and read back; the seconds the port is held count down
+   inside it */
+.mgmt-poe-button { box-sizing: border-box; width: 2.4em; padding: 0; overflow: hidden; text-align: center;
+  font-variant-numeric: tabular-nums; }
+.mgmt-poe-glyph { display: inline-block; }
+.mgmt-poe-busy .mgmt-poe-glyph { animation: mgmt-turn 1s linear infinite; }
+.mgmt-poe-wait .mgmt-poe-glyph { font-size: 0.8em; font-weight: bold; }
+@keyframes mgmt-turn { to { transform: rotate(360deg); } }
+@keyframes mgmt-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) {
+  .mgmt-poe-busy .mgmt-poe-glyph { animation: mgmt-pulse 1.2s ease-in-out infinite; }
+}
+/* the Link badge (Tim, 17 Oct 2026, round 5): one size, 3 characters, like the power button beside it. Empty and
+   transparent with no link; red for a link fault (neither up nor down at the switch); green 100 / 1G / 10G; yellow 10; a disabled port the PoE-off
+   look (hollow, red edge and text, as the ⏻ that turns PoE on). On an access port it is a button. */
+.mgmt-link-badge { display: inline-block; box-sizing: border-box; width: 2.4em; height: 1.45em; line-height: 1.3em;
+  border: 1px solid transparent; border-radius: 3px; padding: 0; overflow: hidden; text-align: center;
+  font: inherit; font-size: 0.85em; font-weight: bold; font-variant-numeric: tabular-nums; vertical-align: middle; }
+.mgmt-link-button { cursor: pointer; }
+.mgmt-link-button:disabled { cursor: progress; }
+/* dashed, so the empty badge reads as "nothing here", never as a text box to type in */
+.mgmt-badge-none { background: transparent; border: 1px dashed #bbb; color: transparent; }
+.mgmt-badge-fast { background: #1b7a1b; border-color: #1b7a1b; color: #fff; }
+.mgmt-badge-slow { background: #f2c200; border-color: #c9a100; color: #111; }
+.mgmt-badge-err { background: #b00020; border-color: #b00020; color: #fff; }
+.mgmt-badge-off { background: #fff; border-color: #b00020; color: #b00020; }
+/* the countdown and the turning glyph are readable on every badge, the empty one included */
+.mgmt-badge-wait.mgmt-badge-none, .mgmt-badge-busy.mgmt-badge-none { color: #444; }
+.mgmt-link-glyph { display: inline-block; }
+.mgmt-badge-busy .mgmt-link-glyph { animation: mgmt-turn 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .mgmt-badge-busy .mgmt-link-glyph { animation: mgmt-pulse 1.2s ease-in-out infinite; }
+}
+/* the PoE button's messages: a stack fixed at the top of the page, over the content; nothing in the table moves */
+.mgmt-toasts { position: fixed; top: 0.5rem; left: 50%; transform: translateX(-50%); z-index: 100;
+  display: flex; flex-direction: column; gap: 0.4rem; width: max-content; max-width: calc(100vw - 2rem); }
+.mgmt-toast { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.5rem 0.7rem; border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); background: #fff; color: #111;
+  border-left: 5px solid #1b7a1b; }
+.mgmt-toast-held { border-left-color: #b36b00; }
+.mgmt-toast-error { border-left-color: #b00020; }
+.mgmt-toast-close { background: none; border: 0; font-size: 1.1em; line-height: 1; cursor: pointer; color: inherit; }
+/* On a phone (#130) each port is a block: its number, then the hardware on it and its State, then its Net, link,
+   PoE, the button, the neighbour and an infrastructure port's role, each value after its column's name; the VLAN,
+   gateway, traffic and error columns are left out (a wider screen shows them), an empty value takes no room, and an
+   empty board port (nothing registered, no link, no power, as it should be) is left out: the switch's heading line
+   counts them (the review of #137). */
+.mgmt-empty-count { display: none; }
+@media (max-width: 40rem) {
+  .mgmt-ports thead { display: none; }
+  .mgmt-ports, .mgmt-ports tbody { display: block; }
+  .mgmt-ports tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.7rem;
+                   border: 1px solid #ccc; border-top: 0; padding: 0.3rem 0.5rem; }
+  .mgmt-ports tr:first-child { border-top: 1px solid #ccc; }
+  .mgmt-table.mgmt-ports td, .mgmt-table.mgmt-ports tbody th { border: 0; padding: 0; box-shadow: none;
+                                                              position: static; background: none; }
+  .mgmt-ports tbody th { font-weight: 700; min-width: 1.6rem; }
+  .mgmt-ports td.c-vlan, .mgmt-ports td.c-gw, .mgmt-ports td.c-lldp-port, .mgmt-ports td.c-rx,
+  .mgmt-ports td.c-tx, .mgmt-ports td.c-rx-errors, .mgmt-ports td.c-tx-errors,
+  .mgmt-ports td.c-serial, .mgmt-ports td:empty { display: none; }
+  .mgmt-ports tr.mgmt-empty-port { display: none; }
+  .mgmt-empty-count:not([hidden]) { display: inline; }
+  .mgmt-ports td[data-label]::before { content: attr(data-label) " "; color: #666; font-size: 0.85em; font-weight: 400; }
+  .mgmt-ports td div { display: inline; }
+  .mgmt-ports td div + div::before { content: ", "; }
+}
+/* Table manners (Tim, 9 Oct 2026; RULES 22), shared by every management table that opts in with these classes.
+   Zebra stripes: the served order is still readable, and a row stays one row on a phone. */
+.mgmt-table.mgmt-striped tbody tr:nth-child(even) { background: #f4f4f4; }
+/* Sortable columns (table.js): a button in the header. Every sortable header shows that it sorts before any click
+   (Tim, 15 Oct 2026: "no way to change the sort order of tables"): a faint up-down arrow and a hover style; the
+   column that orders the table has its arrow, solid, and a tinted header. */
+.mgmt-table th .mgmt-sort { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer;
+                            text-align: left; }
+.mgmt-table th[aria-sort="none"] .mgmt-sort::after { content: " \21C5"; opacity: 0.45; }
+.mgmt-table th[aria-sort="ascending"] .mgmt-sort::after { content: " \25B2"; }
+.mgmt-table th[aria-sort="descending"] .mgmt-sort::after { content: " \25BC"; }
+/* #127: the arrow sits under a header's word, so it widens no column (a column is as wide as its values); an
+   upright (check) header keeps it at its end */
+.mgmt-table th:not(.mgmt-checkhead) .mgmt-sort::after { display: block; }
+.mgmt-table th[aria-sort] .mgmt-sort:hover, .mgmt-table th[aria-sort] .mgmt-sort:focus-visible {
+  text-decoration: underline; }
+.mgmt-table th[aria-sort] .mgmt-sort:hover::after { opacity: 1; }
+.mgmt-table th[aria-sort]:hover { background: #e4e4e4; }
+.mgmt-table th[aria-sort="ascending"], .mgmt-table th[aria-sort="descending"] { background: #dde6f3; }
+/* The state word of a row on the index (ok / failing / missing / waiting): the colour is not the only signal. */
+.mgmt-glance td { vertical-align: baseline; }
+/* The index on a phone: five columns do not fit, and a sideways scroll hides the values (the point of the page).
+   Each row becomes a block: the state word and the item, then the value, then the area and when, small. The
+   header goes (each cell's place says what it is); the sort buttons go with it, and the served order is
+   failures first. */
+@media (max-width: 40rem) {
+  .mgmt-glance thead { display: none; }
+  .mgmt-glance, .mgmt-glance tbody { display: block; }
+  .mgmt-glance tr { display: grid; grid-template-columns: auto 1fr auto; column-gap: 0.5rem;
+                    grid-template-areas: "state item item" "value value value" "area area seen";
+                    border: 1px solid #ccc; border-top: 0; padding: 0.4rem 0.6rem; }
+  .mgmt-glance tr:first-child { border-top: 1px solid #ccc; }
+  .mgmt-table.mgmt-glance td { border: 0; padding: 0.1rem 0; }
+  .mgmt-glance td:nth-child(1) { grid-area: state; }
+  .mgmt-glance td:nth-child(2) { grid-area: area; font-size: 0.85em; color: #666; }
+  .mgmt-glance td:nth-child(3) { grid-area: item; font-weight: 600; }
+  .mgmt-glance td:nth-child(4) { grid-area: value; }
+  .mgmt-glance td:nth-child(5) { grid-area: seen; font-size: 0.85em; color: #666; text-align: right; }
+}
+/* The Pi dashboard (#94): the filter shown as one line above the table; the explanations in one collapsed key
+   after the tables. */
+.mgmt-filter { margin: 0.8rem 0 0.3rem; font-size: 0.9em; }
+.mgmt-key-box { margin-top: 1rem; font-size: 0.9em; color: #444; }
+.mgmt-key-box summary { cursor: pointer; }
+.mgmt-key-box ul { margin: 0.4rem 0; padding-left: 1.2rem; }
+.mgmt-hosts .badge { white-space: nowrap; }
+.mgmt-summary { margin-bottom: 1rem; }
+/* the one Pi table has a column per check across the fleet: the page may use the whole window */
+.mgmt:has(.mgmt-hosts) { max-width: none; }
+/* a model, a memory, a serial, a port and a time are one value each: they do not break */
+.mgmt-hosts td.mgmt-c-model, .mgmt-hosts td.mgmt-c-memory, .mgmt-hosts td.mgmt-c-serial, .mgmt-hosts td.mgmt-c-port,
+/* every value of the Pi table is one line (#123): a board's name and its id are two columns */
+.mgmt-hosts td.mgmt-c-up, .mgmt-hosts td.mgmt-c-seen, .mgmt-hosts td.mgmt-c-check,
+.mgmt-hosts td.mgmt-c-checked, .mgmt-hosts td.mgmt-c-board,
+.mgmt-hosts td.mgmt-c-id { white-space: nowrap; }
+.mgmt-hosts td.mgmt-c-memory { text-align: right; }
+/* the serial names the row: it stays in view while the check columns scroll sideways (#78's port column on the
+   switch page does the same); its right edge is a shadow, which stays */
+.mgmt-hosts td.mgmt-c-serial, .mgmt-hosts th.mgmt-c-serial { position: sticky; left: 0; z-index: 1; background: #fff;
+                                                            box-shadow: 1px 0 0 #ccc; }
+.mgmt-hosts th.mgmt-c-serial { background: #f0f0f0; }
+.mgmt-hosts.mgmt-striped tbody tr:nth-child(even) td.mgmt-c-serial { background: #f4f4f4; }
+/* A check's column (#121): a mark a board, ✓ ✗ – coloured as well as shaped, the result (and a ✗'s reason) in its
+   title and for a screen reader. The check's name is set upright, so the column is as wide as a mark. */
+.mgmt-table th.mgmt-checkhead { writing-mode: vertical-rl; text-align: left; vertical-align: bottom; }
+.mgmt-hosts td.mgmt-mark { text-align: center; white-space: nowrap; }
+/* a check's column is a mark wide: its header is set upright, and both keep a sliver of padding */
+.mgmt-table.mgmt-hosts td.mgmt-mark, .mgmt-table.mgmt-hosts th.mgmt-checkhead { padding-left: 0.1rem;
+                                                                              padding-right: 0.1rem; }
+.mgmt-hosts td.mgmt-mark { cursor: help; }
+.mgmt-test-pass { color: #1b7a1b; }
+.mgmt-test-fail, .mgmt-test-fail a { color: #b00020; font-weight: 700; }
+.mgmt-test-none { color: #999; }
+.mgmt-test-notrun { color: #b36b00; font-weight: 700; }
+/* a mark that links its check's docs page keeps its state's colour, not a link's (#132) */
+.mgmt-test-pass a, .mgmt-test-fail a, .mgmt-test-notrun a, .mgmt-test-none a { color: inherit; }
+/* #127: the State is one character, coloured as the summary's badges, the word on hover and for a screen reader */
+.mgmt-table td.mgmt-c-state { text-align: center; font-weight: 700; cursor: help; }
+.mgmt-state-operational { color: #1b7a1b; }
+.mgmt-state-attention { color: #b00020; }
+.mgmt-state-unknown { color: #b36b00; }
+.mgmt-state-missing { color: #666; }
+/* the Offered mark: the ✓ links the visitor page, the ✗ says why not on hover */
+.mgmt-hosts td.mgmt-c-offered a { text-decoration: none; }
+/* #127: Serial and ID in a fixed-width font, so their digits line up */
+/* a serial or an id, in a facts table too (the Pi's own page, #132) */
+.mgmt-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+td.mgmt-c-state-word span { font-weight: 700; }
+.mgmt-hosts td.mgmt-c-serial, .mgmt-hosts td.mgmt-c-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+                                                                      "Liberation Mono", monospace; }
+/* #127: the groups of the check columns, named once above them */
+.mgmt-hosts tr.mgmt-groups td { border: 0; background: none; }
+.mgmt-table.mgmt-hosts th.mgmt-group { text-align: center; font-weight: 600; font-size: 0.8em; background: #e8e8e8; }
+/* a Pi's boards, one label a line; Why not may wrap; Notes are facts, not alarms: plain, one line */
+.mgmt-hosts td.mgmt-note div { white-space: nowrap; }
+/* many columns in the page's width: tighter cells than the shared 0.6rem */
+.mgmt-table.mgmt-hosts th, .mgmt-table.mgmt-hosts td { padding: 0.35rem 0.4rem; font-size: 0.92em; }
+/* On a phone each Pi is a block of its values, each after its column's name: the state, model, memory and serial
+   first, then the port and board, the check and a mark per check, then up, seen, offered, why not and notes. */
+@media (max-width: 40rem) {
+  .mgmt-hosts thead { display: none; }
+  .mgmt-hosts, .mgmt-hosts tbody { display: block; }
+  .mgmt-hosts tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.7rem;
+                   border: 1px solid #ccc; border-top: 0; padding: 0.4rem 0.6rem; }
+  .mgmt-hosts tr:first-child { border-top: 1px solid #ccc; }
+  .mgmt-table.mgmt-hosts td { border: 0; padding: 0; position: static; box-shadow: none; background: none; }
+  .mgmt-hosts td.mgmt-c-serial { font-weight: 600; }
+  .mgmt-hosts td.mgmt-c-board, .mgmt-hosts td.mgmt-c-notes { flex-basis: 100%; }
+  .mgmt-hosts td.mgmt-mark div { display: inline; }
+  /* a check that does not apply to any of the Pi's boards is left out: the block lists what was checked */
+  .mgmt-hosts td.mgmt-mark[data-sort="3"] { display: none; }
+  .mgmt-hosts td.mgmt-mark div + div::before { content: " "; }
+  .mgmt-hosts td:empty { display: none; }
+  .mgmt-hosts td { white-space: normal; }
+  /* each value says what it is: the header row is hidden on a phone */
+  .mgmt-hosts td[data-label]::before { content: attr(data-label) " "; color: #666; font-size: 0.85em; font-weight: 400; }
+  /* the summary: a line per board type, each count after its state's name (the header row's badges do not fit) */
+  .mgmt-summary thead { display: none; }
+  .mgmt-summary, .mgmt-summary tbody, .mgmt-summary tfoot { display: block; }
+  .mgmt-summary tr { display: flex; flex-wrap: wrap; gap: 0.1rem 0.8rem; padding: 0.3rem 0.6rem;
+                     border: 1px solid #ccc; border-top: 0; }
+  .mgmt-summary tr:first-child { border-top: 1px solid #ccc; }
+  .mgmt-summary tfoot tr:first-child { border-top: 0; }
+  .mgmt-table.mgmt-summary td { border: 0; padding: 0; text-align: left; }
+  .mgmt-summary td:first-child { flex-basis: 100%; font-weight: 600; }
+  .mgmt-summary td[data-label]::before { content: attr(data-label) " "; color: #666; font-size: 0.85em; }
+}
+
+/* A switch's front panel (#90, #130), drawn so it needs no key: a port's fill is its State (the /fleet/ badges'
+   colours), its mark the /fleet/ State mark, its link light lit green while the link is up, ⚡ while PoE
+   delivers; the hardware on it in two short lines. An empty port is faint, so the used ports stand out. */
+/* the drawing scales to the width it has (viewBox), never wider than drawn; a phone gets the narrow drawing, the
+   same boxes in bands of seven columns, so its text stays readable */
+.mgmt-panel { display: block; margin: 0.4rem 0 0.6rem; width: 100%; height: auto; }
+.mgmt-panel-narrow { display: none; }
+@media (max-width: 40rem) {
+  .mgmt-panel-wide { display: none; }
+  .mgmt-panel-narrow { display: block; }
+}
+.mgmt-port rect { stroke: #333; stroke-width: 1.5; fill: #fff; }
+/* the port's link light, as on the switch's own face (#139: link is not shown by the box's edge): lit green while the
+   link is up, dark while it is down */
+.mgmt-port rect.mgmt-led { stroke-width: 1; }
+.mgmt-link-up rect.mgmt-led { fill: #2fbf4a; stroke: #1b7a1b; }
+.mgmt-link-down rect.mgmt-led { fill: #555; stroke: #333; }
+.mgmt-port text { pointer-events: none; }
+.mgmt-pnum { font-size: 11px; fill: #222; }
+.mgmt-bolt { font-size: 11px; fill: #b36b00; }
+.mgmt-pmark { font-size: 13px; font-weight: 700; }
+.mgmt-net { font-size: 13px; font-weight: 700; fill: #b00020; }
+.mgmt-hw { font-size: 11px; fill: #222; }
+.mgmt-box-operational rect { fill: #c9f7c9; }
+.mgmt-box-attention rect { fill: #f7c9c9; }
+.mgmt-box-missing rect { fill: #ddd; }
+.mgmt-box-unknown rect { fill: #f7ecc9; }
+.mgmt-box-unregistered rect { fill: #e6dcf5; }
+.mgmt-box-infrastructure rect { fill: #dde6f3; }
+.mgmt-box-empty rect { fill: #fafafa; }
+.mgmt-box-empty .mgmt-pnum { fill: #999; }
+.mgmt-pmark.mgmt-state-operational { fill: #1b7a1b; }
+.mgmt-pmark.mgmt-state-attention { fill: #b00020; }
+.mgmt-pmark.mgmt-state-unknown { fill: #b36b00; }
+.mgmt-pmark.mgmt-state-missing { fill: #555; }
+.mgmt-pmark.mgmt-state-unregistered { fill: #5e35b1; }
+/* hover and focus thicken the edge */
+.mgmt-panel a:hover rect { stroke-width: 2.5; }
+.mgmt-panel a:focus-visible { outline: 2px solid #0b4f8a; outline-offset: 1px; }
+/* the row a panel port links to */
+.mgmt-ports tr:target { outline: 2px solid #0b4f8a; }
+.mgmt-ports tr:target th, .mgmt-ports tr:target td { background: #e8f0fb; }
+
+/* A host's own page (#93): its facts as a two-column table; its registration as highlighted JSON, long strings cut
+   (the whole in their title); a test's result coloured as well as said. */
+.mgmt-facts th { text-align: left; font-weight: normal; color: #555; }
+/* tables that sit side by side while the window has room and wrap one under another when not (#155): each as wide
+   as its values, tops aligned; a block wider than the window keeps its own scroller */
+.mgmt-side { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; align-items: flex-start; }
+.mgmt-side > section { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.mgmt-side > section > h3 { margin-top: 0.5rem; }
+/* the device page's top (#156): the summary and the labels side by side; the labels' heading level with the summary's top */
+.mgmt-top .mgmt-label-box > h2 { margin-top: 0; }
+.mgmt-json { background: #f7f7f7; padding: 0.6rem; overflow-x: auto; font-size: 0.85em; line-height: 1.35; }
+.mgmt-json .j-key { color: #0b4f8a; }
+.mgmt-json .j-str { color: #1b6e1b; }
+.mgmt-json .j-num, .mgmt-json .j-bool { color: #8a4b0b; }
+.mgmt-json .j-null { color: #888; }
+.mgmt-json [title] { text-decoration: underline dotted; cursor: help; }
+.mgmt-test { white-space: nowrap; }
+.mgmt-this-boot td { font-weight: 600; }
+.mgmt-notes { font-size: 0.9em; color: #444; }
+.badge.online { background: #c9f7c9; }
+.badge.offline { background: #f7c9c9; }
+
+/* the device page's labels (#141): each as rpi-hwid prints it, its size kept, a thin edge as on the sheet */
+.mgmt-labels { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0.5rem 0 1rem; }
+.mgmt-labels figure { margin: 0; }
+.mgmt-labels img { display: block; border: 1px solid #ccc; border-radius: 3px; background: #fff; }
+.mgmt-labels figcaption { font-size: 0.85em; color: #555; margin-top: 0.25rem; }
+
+/* an event's kind, by colour and by its name in the Kind column (#141): one colour a kind */
+.mgmt-ev { display: inline-block; padding: 0 0.45rem; border-radius: 0.6rem; font-size: 0.85em; font-weight: 600; }
+.mgmt-ev-network .mgmt-ev { background: #dbeafe; color: #1e3a8a; }
+.mgmt-ev-service .mgmt-ev { background: #dcfce7; color: #14532d; }
+.mgmt-ev-identify .mgmt-ev { background: #fef3c7; color: #78350f; }
+.mgmt-ev-check .mgmt-ev { background: #ede9fe; color: #4c1d95; }
+.mgmt-ev-test .mgmt-ev { background: #ccfbf1; color: #134e4a; }
+.mgmt-ev-other .mgmt-ev { background: #e5e5e5; color: #333; }
+
+/* a check's docs link beside its header (#140): a "?" in a circle, the usual help mark, apart from the sort arrows,
+   that opens the check's own section */
+.mgmt-doc { display: inline-block; margin: 0.2em 0.15em 0; width: 1.15em; height: 1.15em; line-height: 1.15em;
+            border: 1px solid currentColor; border-radius: 50%; font-size: 0.8em; font-weight: 700; text-align: center;
+            text-decoration: none; writing-mode: horizontal-tb; }
+
+/* the Pi page's kernel console (round 6 item 5): the kernel's text kept as sent, wrapping on a narrow window */
+.mgmt-console-text { white-space: pre-wrap; word-break: break-word; }
+/* the console's box at most one screen high, scrolling inside it, its header kept in view (round 7, Tim, 18 Oct 2026:
+   "Make the net console maximum 1 screen height and scrolling otherwise."): one screen less the heading and its line, so
+   on a wide screen the heading and the whole box, its newest lines at the end, fit on it together (on a phone the
+   paragraph wraps to more lines and scrolls away; the box itself is still under one screen); dvh where the browser has
+   it, so a phone's address bar does not push the box's end below the screen */
+.mgmt-console-box { max-height: calc(100vh - 8rem); max-height: calc(100dvh - 8rem); overflow-y: auto; }
+.mgmt-console-box thead th { position: sticky; top: 0; z-index: 1; }
+/* separate borders, each drawn once: Chrome leaves collapsed borders in place under a sticky header, so the rows'
+   text showed through a 2 px strip above it */
+.mgmt-console-box table { border-collapse: separate; border-spacing: 0; }
+.mgmt-console-box th, .mgmt-console-box td { border-width: 0 1px 1px 0; }
+.mgmt-console-box tr > :first-child { border-left-width: 1px; }
+.mgmt-console-box thead th { border-top-width: 1px; }

@@ -11,7 +11,10 @@ https://docs.djangoproject.com/en/4.1/ref/settings/
 """
 
 import os
+import re
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -45,6 +48,7 @@ INSTALLED_APPS = [
     'pistat',
     'ttsite',
     'fleet',
+    'management',
 ]
 
 MIDDLEWARE = [
@@ -77,6 +81,8 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'management.context.theme',
+                'management.context.nav',
             ],
         },
     },
@@ -158,33 +164,53 @@ CHANNEL_LAYERS = {
     },
 }
 
-# PoE control (/snmp/status and /snmp/toggle, the snmp_switch app from the
-# fpgas-online-poe package). The endpoints need no login, so the package acts
-# only on what these say, and refuses everything when they are missing.
+# PoE control (/snmp/status, /snmp/toggle and /snmp/power, the snmp_switch app
+# from the fpgas-online-poe package). The endpoints need no login, so the
+# package acts only on what these say, and refuses everything when they are
+# missing.
 #
-# Which ports are boards: asked on every request, answered from the fleet
-# registry and the Tiny Tapeout board table (pibfpgas/poe.py). Any other port
-# is refused with a 403.
+# Which ports may be switched: asked on every request (pibfpgas/poe.py). On a
+# site with a switches file, every access port, always (Tim, 16 Oct 2026); a
+# trunk, an uplink or a port outside the access range is refused with a 403.
+# On a flat site, a port a board registered on.
 SNMP_SWITCH_PORT_POLICY = "pibfpgas.poe.board_port"
-# One power cycle per port per this many seconds; a second request inside it
-# gets a 429 with Retry-After.
-SNMP_SWITCH_TOGGLE_INTERVAL = 60
-# Where the time of each port's last power cycle is kept: the "poe" cache
+# How long a port is held after it was switched (Tim, 17 Oct 2026: "The time
+# delay between power off to power on should be ~10 seconds. The time delay
+# from power on -> power off should be ~60 seconds."): after an off it may be
+# switched on again 10 s later; after an on or a Reset (a cycle ends on) it
+# may be switched off or reset 60 s later. A request inside the hold gets a
+# 429 with Retry-After, which the dashboard's button counts down. No other
+# limit.
+SNMP_SWITCH_ON_AFTER_OFF = 10
+SNMP_SWITCH_OFF_AFTER_ON = 60
+# Where each port's hold is kept: the "poe" cache
 # below. It is in redis because gunicorn runs several worker processes and a
 # per-process store would give each its own limit. If redis does not answer,
 # the power cycle is refused (503), not allowed.
 SNMP_SWITCH_RATE_LIMIT_CACHE = "poe"
 
+# Three stores, one redis:
+#   db 0  the channel layer (CHANNEL_LAYERS above)
+#   db 1  "poe": the PoE rate limit
+#   db 2  "ttsite": the VGA library load lock, shared by all gunicorn workers
+# Each redis alias has a database of its own because Django's
+# RedisCache.clear() is a FLUSHDB: two aliases sharing a database would let
+# clearing either drop the other's keys (a held load lock included), and
+# neither may ever flush the channel layer. "default" stays locmem, per worker.
 CACHES = {
     # per-process, as before this setting was written out: short-lived page
-    # data only (ttsite's board status and design lists)
+    # data only (ttsite's board status and design lists, the library index)
     "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
-    # database 1 of the redis the channel layer uses (it is in database 0),
-    # so clearing this cache can never flush the channel layer
     "poe": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": "redis://127.0.0.1:6379/1",
         "KEY_PREFIX": "fpgas-site",
+    },
+    # If redis does not answer, the library load is refused (503), as for "poe".
+    "ttsite": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": "redis://127.0.0.1:6379/2",
+        "KEY_PREFIX": "ttsite",
     },
 }
 
@@ -204,6 +230,19 @@ TTSITE_COMMANDER_VERSION = ""  # e.g. "0.2.0"; empty => bundle not deployed
 # Legacy Commander (SDK-agnostic, for pre-2.x-firmware boards like tt03p5);
 # served from static tt-commander/legacy-<version>/. Empty => not deployed.
 TTSITE_COMMANDER_LEGACY_VERSION = ""
+# The VGA library archive: fpga-library.json and the bins it names, read by
+# ttsite.library. Fixed; no request can change it. Must be https:// and end in
+# "/". Empty => the library is off: the panel is not rendered, its routes answer
+# 404 "VGA library not enabled", and uploads are not checked against it.
+# Off by default (Ruling BB): the infra play installs main's tip, so a default
+# that is on would switch the library on for the live site at the next play.
+# Infra turns it on in local_settings.py, with the archive's base:
+#   TTSITE_LIBRARY_BASE_URL = "https://data.wafer.space/big-storage/tinytapeout-vga-videos/"
+TTSITE_LIBRARY_BASE_URL = ""
+
+# The management index (management/e2e.py) reads the newest browser test of THIS site by the site name the e2e
+# workflow uses ("welland", "ps1"). Empty => the first label of DOMAIN_NAME (welland.fpgas.online => "welland").
+MANAGEMENT_SITE_NAME = ""
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -212,7 +251,7 @@ TTSITE_COMMANDER_LEGACY_VERSION = ""
 # DEFAULT_LOGGING, whose console handler carries a require_debug_true filter.
 # Production runs DEBUG = False (local_settings.py sets it), so that handler
 # drops everything and the only remaining route for a 500 is mail_admins --
-# and ADMINS is empty. The result was 298 HTTP 500s on tweed with not one
+# and ADMINS is empty. The result was 298 HTTP 500s on welland's gateway with not one
 # traceback anywhere. Everything below exists to make that impossible again.
 #
 # WHAT YOU WILL SEE IN THE JOURNAL
@@ -329,11 +368,43 @@ def _build_logging(level, request_level):
 # Overridable in local_settings.py.
 FLEET_MQTT = {"host": "127.0.0.1", "port": 1883}
 
+# The switch poller (snmp_switch's `switch_poller`, a service on the gateway). SWITCH_POLLER_SITE is the site's name
+# in its MQTT topic (fpgas/<site>/gw/port); empty => the name MANAGEMENT_SITE_NAME resolves to, worked out below the
+# local_settings import so that either of them set there is used.
+SWITCH_POLLER_SITE = ""
+# The period of one poll of the switches' board ports.
+SWITCH_POLL_SECONDS = 2
+# How many days of the gateway's port and lease records the fleet consumer keeps (fleet.services.prune_gateway_records);
+# the newest record of each switch port is always kept.
+GATEWAY_RECORD_DAYS = 7
+# Whether the poller and the PoE views release a port's DHCP leases when its link goes down or its power is cut. Off
+# here; the gateway's generated local_settings.py turns it on.
+SNMP_SWITCH_LEASE_RELEASE = False
+
+# The gateway's netconsole receiver's directory (fpgas.online-infra's netconsole role): each Pi's kernel log lines in
+# <dir>/<its IPv4 address>.log, read for its own page's "Kernel console" (management.netconsole). Empty: the site
+# has no receiver, and the section says so. Set by the gateway's generated local_settings.py.
+NETCONSOLE_DIR = os.environ.get("FPGAS_NETCONSOLE_DIR", "")
+
+# The setup / config port (Tim, 18 Oct 2026; fpgas.online-infra docs/pi/setup-port.md): the port number, the same on
+# every switch, where a Pi boots with every restriction lifted. A machine registered on it is never offered and its
+# check reads failed, reason "setup port" (fleet.services.on_setup_port). Unset: the site has no setup port. Set by
+# the gateway in /etc/environment. A value that is not a port number stops the site starting.
+_setup_port = os.environ.get("FPGAS_SETUP_PORT", "")
+if _setup_port and not re.fullmatch(r"[1-9][0-9]{0,2}", _setup_port):
+    raise ImproperlyConfigured(f"FPGAS_SETUP_PORT={_setup_port!r} is not a port number")
+SETUP_PORT = int(_setup_port) if _setup_port else None
+
 try:
     from pib.local_settings import *  # noqa: E402, F403
 except ModuleNotFoundError as exc:  # pragma: no cover - only in dev/test without local_settings
     if exc.name != "pib.local_settings":
         raise
+
+# After the star-import on purpose: SWITCH_POLLER_SITE follows MANAGEMENT_SITE_NAME (else the first label of
+# DOMAIN_NAME, as management.e2e.site_name has it), either of which local_settings.py may set.
+if not SWITCH_POLLER_SITE:
+    SWITCH_POLLER_SITE = MANAGEMENT_SITE_NAME or globals().get("DOMAIN_NAME", "").split(".")[0]
 
 # After the star-import on purpose: LOG_LEVEL and REQUEST_LOG_LEVEL are read
 # here, so local_settings.py can set either of them and have it take effect.

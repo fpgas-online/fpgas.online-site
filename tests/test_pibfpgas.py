@@ -54,7 +54,7 @@ def test_vlan_per_port_single_digit_port_pads_ssh_port():
 
 
 @pytest.mark.parametrize("hostname", [
-    "", "tweed", "pi", "pi-sw2", "pi-sw2-p", "opi21", "pi9x",
+    "", "gateway", "pi", "pi-sw2", "pi-sw2-p", "opi21", "pi9x",
     # only the one spelling of each port: no alias for another Pi's page
     "pi-sw2-p046", "pi-sw02-p46", "pi09", "pi-sw2-p46\n", "pi9\n", "PI9", "pi-sw2-p０",
 ])
@@ -136,7 +136,9 @@ def test_the_board_page_states_the_ssh_password_next_to_the_command(c):
     html = c.get("/fpgas/pi-sw2-p46.html").content.decode()
     assert "login banner" not in html
     assert 'password: <code id="ssh-password">password</code>' in html  # PI_PW decoded
-    assert "ssh -p 24622 pi@welland.fpgas.online" in html
+    assert "ssh -4 -p 24622 pi@welland.fpgas.online" in html
+    # board ssh is offered over IPv4 only (the per-board ports are forwarded for IPv4)
+    assert "offered over IPv4 only" in html
     # the line the e2e suite parses for user, host and port is unchanged
     assert "user: pi, host: welland.fpgas.online, port 24622," in html
 

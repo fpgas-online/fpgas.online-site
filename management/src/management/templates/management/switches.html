@@ -1,0 +1,151 @@
+{% extends "management/base.html" %}
+{% load static %}
+{% block title %}Switch ports &mdash; Management &mdash; fpgas.online{% endblock %}
+{% block extra_head %}<script src="{% static 'management/table.js' %}" defer></script><script src="{% static 'management/switch-events.js' %}" defer></script><script src="{% static 'management/power-button.js' %}" defer></script><script src="{% static 'management/port-row.js' %}"></script>
+<script>
+/* Refresh the tables and panels in place every {{ refresh_seconds }} s, and draw a port's link change the moment the
+   gateway publishes it (switch-events.js, over ws/switches/). The page is complete without this. */
+(function () {
+  var url = "{{ json_url }}";
+  var powerUrl = "{{ power_url }}", linkUrl = "{{ link_url }}";
+  var buttons = null;  /* power-button.js's glue, once the page has loaded */
+  var cell = PortRow.cell, fill = PortRow.fill;
+  function say(text) {
+    var p = document.getElementById("mgmt-live");
+    p.textContent = text; p.hidden = !text;
+  }
+  /* the switch-wide known issues, one line each above the panel */
+  function known(box, issues) {
+    var ul = box.querySelector(".mgmt-known"), fresh = document.createElement("ul");
+    fresh.className = "mgmt-known";
+    issues.forEach(function (k) {
+      var li = cell("li", k.text + ": "), a = cell("a", k.issue); a.href = k.url; li.appendChild(a); fresh.appendChild(li);
+    });
+    ul.replaceWith(fresh);
+  }
+  function update(data) {
+    if (data.switches.length !== document.querySelectorAll(".mgmt-switch").length) {
+      location.reload();  /* a switch came or went: draw the page afresh */
+      return;
+    }
+    say("");
+    data.switches.forEach(function (s, n) {
+      var anchor = "switch-" + (s.index !== null ? s.index : n);
+      var box = document.getElementById(anchor);
+      if (!box) { return; }
+      box.querySelector(".mgmt-status").textContent = s.status;
+      var readat = box.querySelector(".mgmt-readat"); readat.textContent = s.read_ago; readat.title = s.read_at;
+      box.classList.toggle("mgmt-dead", !s.reachable);
+      box.dataset.readFrom = s.read_from_ms;  /* power-button.js: which presses this reading follows */
+      known(box, s.known_issues);
+      box.querySelector(".mgmt-empty-n").textContent = s.empty_ports;
+      box.querySelector(".mgmt-empty-count").hidden = !s.empty_ports;
+      var table = box.querySelector("table"), body = table.tBodies[0], fresh = document.createElement("tbody");
+      s.ports.forEach(function (p) {
+        var tr = document.createElement("tr"); tr.id = anchor + "-port-" + p.port; fill(tr, p, s.index); fresh.appendChild(tr);
+      });
+      /* the front panel (#90, #130): each port's box from the same reading as the table */
+      var svg = document.getElementById(anchor + "-panel"), panel = s.panel || [];
+      if ((svg ? svg.querySelectorAll(".mgmt-port").length : 0) !== panel.length ||
+          panel.some(function (p) { return !document.getElementById(anchor + "-panel-" + p.port); })) {
+        location.reload();  /* the panel's ports changed: draw the page afresh rather than keep a stale layout */
+        return;
+      }
+      [svg, document.getElementById(anchor + "-panel-n")].forEach(function (drawing) {
+        if (drawing) { drawing.setAttribute("aria-label", s.panel_label + ". A port links to its row."); }
+      });
+      panel.forEach(function (p) {
+        /* the box in the wide drawing and its twin in the narrow one */
+        [anchor + "-panel-" + p.port, anchor + "-panel-" + p.port + "-n"].forEach(function (id) {
+          var g = document.getElementById(id);
+          if (!g) { return; }
+          g.setAttribute("class", "mgmt-port mgmt-box-" + p.kind + " mgmt-link-" + (p.link_up ? "up" : "down"));
+          g.querySelector("title").textContent = p.title;
+          var pm = g.querySelector(".mgmt-pmark"); pm.textContent = p.mark; pm.setAttribute("class", "mgmt-pmark mgmt-state-" + p.kind);
+          g.querySelectorAll(".mgmt-hw").forEach(function (t, i) { t.textContent = p.lines[i] || ""; });
+          g.querySelector(".mgmt-bolt").textContent = p.bolt;
+          g.querySelector(".mgmt-net").textContent = p.net;
+          g.parentNode.setAttribute("aria-label", p.title);
+        });
+      });
+      body.replaceWith(fresh);
+      if (window.MgmtTable) { MgmtTable.resort(table); }  /* keep the order the reader chose */
+    });
+    if (buttons) { buttons.redraw(); }  /* a button pressed, turning or counting down stays so in the new table */
+  }
+  var pushed = null;  /* the SwitchEvents keeper, once the page has loaded */
+  function tick() {
+    fetch(url, {headers: {"Accept": "application/json"}})
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (d) {
+        if (d.switches && d.switches.length && !d.error) {
+          update(d);
+          /* the table was rebuilt from a reading that may be older than a pushed change: draw that change again */
+          if (pushed) { pushed.reapply(document, d.switches); }
+        }
+        else { say((d.error || "The switches could not be read just now.") + " The tables below are from earlier."); }
+      })
+      .catch(function () { say("This page cannot reach the site just now. The tables below are from earlier."); });
+  }
+  /* A pushed link change is drawn from the record itself: tick() would read the 15 s server cache and show the old
+     state. The refresh above rebuilds the table, so the keeper draws a record again after each refresh until a reading
+     at least as new as the record has caught up with it. */
+  document.addEventListener("DOMContentLoaded", function () {
+    if (window.PowerButton) { buttons = PowerButton.attach(window, {power: powerUrl, link: linkUrl}, tick); }
+    if (!window.SwitchEvents || !window.WebSocket) { return; }
+    pushed = SwitchEvents.createKeeper();
+    SwitchEvents.listen({WebSocket: window.WebSocket, location: location,
+                         setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window)},
+                        function (record) { pushed.apply(document, record); });
+  });
+  setInterval(tick, {{ refresh_seconds }} * 1000);
+})();
+</script>{% endblock %}
+{% block body %}
+<h1>Switch ports</h1>
+{# the PoE button's messages float here, at the top of the page, over the content (power-button.js) #}
+<div class="mgmt-toasts" id="mgmt-toasts"></div>
+{% if problem %}<p class="mgmt-problem" role="alert">{{ problem }}</p>{% endif %}
+<p class="mgmt-problem" id="mgmt-live" role="status" hidden></p>
+{% for s in switches %}
+{% with anchor=s.index|default_if_none:forloop.counter0|stringformat:"s" %}
+<section class="mgmt-switch{% if not s.reachable %} mgmt-dead{% endif %}" id="switch-{{ anchor }}" data-read-from="{{ s.read_from_ms }}">
+  <h2>{{ s.title }}</h2>
+  <p class="mgmt-readline"><span class="mgmt-status">{{ s.status }}</span> &middot; read <span class="mgmt-readat" title="{{ s.read_at }}">{{ s.read_ago }}</span><span class="mgmt-empty-count"{% if not s.empty_ports %} hidden{% endif %}> &middot; <span class="mgmt-empty-n">{{ s.empty_ports }}</span> empty board ports not listed</span></p>
+  {% if s.panel_problem %}<p class="mgmt-problem">{{ s.panel_problem }}</p>{% endif %}
+  {# a switch-wide known issue: one line above the drawing, not a mark on every port (#130) #}
+  <ul class="mgmt-known">{% for k in s.known_issues %}<li>{{ k.text }}: <a href="{{ k.url }}">{{ k.issue }}</a></li>{% endfor %}</ul>
+  {% if s.panel %}
+  {# the drawing needs no key (#130): each box shows its number, its State mark in the State's colour, the hardware on it, ⚡ while PoE delivers, the Net ✗ where the port is not as it should be, its link light lit green while the link is up (dark when down); its title says all of it in words. The wide drawing is the switch as it is; a phone gets the same boxes in bands of seven columns, scaled to its width. #}
+  <div class="mgmt-panel-box" role="region" aria-label="Front panel of {{ s.title }}">
+  <svg class="mgmt-panel mgmt-panel-wide" id="switch-{{ anchor }}-panel" viewBox="0 0 {{ s.panel_width }} {{ s.panel_height }}" style="max-width: {{ s.panel_width }}px" role="group" aria-label="{{ s.panel_label }}. A port links to its row.">
+  {% for p in s.panel %}{% include "management/switch_box.html" with x=p.x y=p.y suffix="" %}{% endfor %}
+  </svg>
+  <svg class="mgmt-panel mgmt-panel-narrow" id="switch-{{ anchor }}-panel-n" viewBox="0 0 {{ s.narrow_width }} {{ s.narrow_height }}" style="max-width: {{ s.narrow_width }}px" role="group" aria-label="{{ s.panel_label }}. A port links to its row.">
+  {% for p in s.panel %}{% include "management/switch_box.html" with x=p.nx y=p.ny suffix="-n" %}{% endfor %}
+  </svg>
+  </div>
+  {% endif %}
+  <div class="mgmt-scroll" tabindex="0" role="region" aria-label="Ports of {{ s.title }}">
+  <table class="mgmt-table mgmt-ports mgmt-fit mgmt-striped mgmt-sortable">
+    {% include "management/port_head.html" %}
+    <tbody>
+    {% for p in s.ports %}
+      {% include "management/port_row.html" with sw=s.index %}
+    {% empty %}
+      <tr><td colspan="21">No ports were read from this switch.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endwith %}
+{% endfor %}
+<details class="mgmt-key-box"><summary>Key</summary>
+<ul>
+  <li>Each column's header says what it is; each mark says its words on hover. Every column sorts: a click on its header, again to reverse, a third time for the served order.</li>
+  <li>The hardware on a port is the machine the gateway leased an address on it most recently, one device a port: an observation, never a remembered table.</li>
+  <li>Read from the switches by the gateway at most every {{ refresh_seconds }} seconds; the page refreshes itself (without JavaScript, reload it), and a port's link change is shown the moment the gateway sees it. Times are {{ zone }}.</li>
+</ul>
+</details>
+{% endblock %}
