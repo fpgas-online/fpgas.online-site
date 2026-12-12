@@ -475,6 +475,7 @@ def hosts(now=None, serials=None):
     machines = Machine.objects.select_related("latest_snapshot").order_by("hostname", "serial")
     for m in machines if serials is None else machines.filter(serial__in=list(serials)):
         state, detail, ts = checks.get(m.serial, ("", {}, None))
+        found_none = state == "missing"  # a check that found no board has looked for every kind itself
         state = setup_port_state(state, m.hostname)
         boards = report_boards(detail)
         kinds, unread = [], False
@@ -482,8 +483,7 @@ def hosts(now=None, serials=None):
             board_type = " + ".join(dict.fromkeys(b["title"] for b in boards))
         else:
             doc = m.latest_snapshot.document if m.latest_snapshot else {}
-            # a check that found no board has looked for every kind itself
-            kinds, unread = _snapshot_kinds(doc), state != "missing" and _boards_unread(doc)
+            kinds, unread = _snapshot_kinds(doc), not found_none and _boards_unread(doc)
             board_type = " + ".join(dict.fromkeys(SNAPSHOT_KINDS.get(k, OTHER) for k in kinds if k)) \
                 or (NOT_READ if unread else NO_BOARD)
         has_checked_in = m.serial in live

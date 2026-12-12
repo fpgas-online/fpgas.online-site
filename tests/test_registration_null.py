@@ -171,6 +171,14 @@ def test_a_check_that_found_no_board_is_the_answer():
     assert "could not read which boards" not in get(f"/fleet/{SERIAL}/")
 
 
+def test_a_check_that_found_no_board_is_the_answer_on_the_setup_port_too(settings):
+    settings.SETUP_PORT = 48
+    doc = without("fpga.tt_board_present", fpga__boards=[], connection__hostname="pi-sw1-p48")
+    register(doc, {"result": "missing"})
+    host, = fpga.hosts()
+    assert host.setup_port and host.board_type == fpga.NO_BOARD
+
+
 def test_a_board_that_was_read_stands_beside_a_tt_bridge_that_was_not():
     register(without("fpga.tt_board_present"))
     assert fpga.hosts()[0].board_type == "Acorn"
