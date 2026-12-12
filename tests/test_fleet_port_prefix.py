@@ -13,9 +13,13 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 from fleet.models import BootEvent, GatewayRecord, Machine
+from management.views import index
 from pibfpgas.pis import offered_pi
+from pibfpgas.poe import registered_on, registered_ports
 
 from fleet import consumer, ports, services
+from management import network
+from tests import awkward_fleet
 
 SITE = "fpgas/welland/pi/"
 A, B, C = "pi-sw2-p46", "pi-sw2-p47", "pi-sw2-p48"
@@ -519,3 +523,53 @@ def test_half_a_surrogate_pair_is_replaced_in_a_stamped_message_as_in_any_other(
         assert send("serial-a", "registration", DOC | {"peripherals": {"usb": usb}}, port) == "registration"
         stored_usb = row("serial-a", port or "").latest_snapshot.document["peripherals"]["usb"]
         assert stored_usb == [{"product": "half \ufffd", "\ufffd": "\U0001f600"}]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("on", [True, False])
+@pytest.mark.parametrize("empty", [None, "", 0, False, [], {}])
+def test_a_new_machine_with_an_empty_name_is_stored_with_none(empty, on, settings):
+    switch(settings, on)
+    assert send("serial-a", "registration", DOC | {"connection": {"site": empty, "hostname": empty}}) == "registration"
+    assert (row("serial-a").site, row("serial-a").hostname) == ("", "")
+
+
+# --- rules that only these tests guard (review of 12 December 2026) ----------------------------------------------------
+
+def event(serial, port, detail, stage="fpga-verified", boot_id="b1"):
+    return send(serial, "event", {"stage": stage, "boot_id": boot_id, "ts": "2026-12-12T08:00:00.123456+00:00",
+                                  "detail": detail}, port)
+
+
+@pytest.mark.django_db
+def test_an_event_that_another_port_sent_first_is_not_taken_for_a_repeat():
+    for port in (A, B):
+        register("serial-a", port, port)
+        for _ in range(2):  # the second is a repeat
+            event("serial-a", port, {"result": "pass"})
+    assert [m.events.count() for m in (row("serial-a", A), row("serial-a", B))] == [1, 1]
+
+
+@pytest.mark.django_db
+def test_turned_off_again_no_stamped_row_is_one_the_site_knows(settings):
+    honest_board("serial-a", A)
+    register("serial-b", B)
+    assert set(ports.rows().values_list("serial", "verified_port")) == {("serial-a", A), ("serial-b", "")}
+    assert registered_on(2, 46) and registered_ports(2) == {46, 47}
+    switch(settings, False)
+    assert set(ports.rows().values_list("serial", "verified_port")) == {("serial-b", "")}
+    assert not registered_on(2, 46) and registered_ports(2) == {47}  # pibfpgas.poe
+
+
+@pytest.mark.django_db
+def test_the_network_and_the_newest_checks_are_of_the_rows_the_site_knows(settings):
+    """Where a Pi has a record from before the stamps: one entry for it, not two. Off again: that record's."""
+    for port in (None, A):
+        register("serial-a", A, port)
+        beat("serial-a", port)
+        verified("serial-a", "pass", port, board="acorn")
+        event("serial-a", port, awkward_fleet.network_state(0, "serial-a"), "network-state")
+    old, new = row("serial-a").pk, row("serial-a", A).pk
+    assert list(network.newest()) == [new] and [m.pk for m, _ in index._newest_checks()] == [new]
+    switch(settings, False)
+    assert list(network.newest()) == [old] and [m.pk for m, _ in index._newest_checks()] == [old]

@@ -62,7 +62,7 @@ def register_document(doc, retained=False, port=""):
     machine, _ = Machine.objects.update_or_create(
         serial=doc["machine"]["serial"], verified_port=port,
         defaults=defaults if retained else defaults | {"last_seen": now},
-        create_defaults={"hostname": port, "site": ""} | defaults | {"last_seen": now})
+        create_defaults={"site": named["site"] or "", "hostname": named["hostname"] or port, "last_seen": now})
     snapshot, created = machine.snapshots.get_or_create(
         fingerprint=fingerprint(doc), defaults={"document": doc})
     if not created:
