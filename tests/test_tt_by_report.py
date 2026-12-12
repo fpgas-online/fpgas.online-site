@@ -535,6 +535,39 @@ def test_two_boards_with_one_chip_are_two_tiles_and_the_chips_page_names_both(c,
 
 
 @pytest.mark.django_db
+def test_two_dies_with_one_shuttle_name_are_not_shown_as_one_chip(c, commander):
+    """Both dies' ROMs say ttgf0p2; the boot check names the die (fpgas.online-test-designs issue 374)."""
+    chip_row("ttgf0p2", title="Tiny Tapeout GF 0.2", blurb="The GF 0.2 chip's own words")
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="ttgf0p2", tinytapeout_die="ttgf0p2"))
+    verified_pi("pi-sw2-p7", tt(CHIP6B, "asic", shuttle="ttgf0p2", tinytapeout_die="ttgf0p2-powergate"))
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert f"Tiny Tapeout GF 0.2, board {CHIP6}" in tiles
+    assert f"Tiny Tapeout board {CHIP6B} (ttgf0p2-powergate)" in tiles and tiles.count("own words") == 1
+    carriers = c.get("/board/ttgf0p2/").content.decode()
+    assert f"tt-{CHIP6}/" in carriers and f"tt-{CHIP6B}/" not in carriers
+    html = c.get(f"/board/tt-{CHIP6B}/").content.decode()
+    # the shuttle is what its ROM says: the Commander and the link to the list of designs go by it
+    assert 'data-shuttle="ttgf0p2"' in html and "tinytapeout.com/chips/ttgf0p2/" in html
+
+
+@pytest.mark.django_db
+def test_a_die_the_check_does_not_know_is_not_taken_for_the_usual_one(c, commander):
+    chip_row("ttgf0p2", title="Tiny Tapeout GF 0.2")
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="ttgf0p2", tinytapeout_die="ttgf0p2-unknown"))
+    html = c.get("/").content.decode()
+    assert f"Tiny Tapeout board {CHIP6} (ttgf0p2-unknown)" in html and "GF 0.2, board" not in html
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("said", [{}, {"tinytapeout_die": "-"}, {"tinytapeout_die": "<b>x</b>"}])
+def test_a_board_that_names_no_die_is_filed_under_its_shuttle(c, commander, said):
+    chip_row()
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06", **said))
+    html = c.get("/").content.decode()
+    assert f"Tiny Tapeout 6, board {CHIP6}" in html and "<b>x" not in html
+
+
+@pytest.mark.django_db
 def test_a_chip_no_board_carries_is_a_tile_that_is_not_connected(c):
     chip_row("tt05", title="Tiny Tapeout 5")
     chip_row()

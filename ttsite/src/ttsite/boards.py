@@ -6,9 +6,11 @@ and no catalogue, says where a board is plugged in, and no catalogue is
 needed for a board to appear with every feature of its kind. A catalogue row
 (models.Board) is words a person wrote, and decides no feature. A row with a
 USB serial is about that board and gives its page an address. A chip row
-(kind asic) without one is about a shuttle: every reported board that carries
-the shuttle's chip gets its words, and the row itself is a tile on the index
-only while no reported board carries that chip.
+(kind asic) without one is about a chip, by its shuttle's name: every reported
+board that carries the chip gets its words, and the row itself is a tile on the
+index only while no reported board carries that chip. Where two dies carry one
+shuttle name, the check names the die, and a chip row is about the die of its
+name.
 
 What a board's page offers is keyed on the device the check reported in the
 boot its Pi is running now:
@@ -67,6 +69,8 @@ _WHY_NOT = ("tinytapeout_error", "tinytapeout_note", "error")
 LEGACY_SDK = re.compile(r"v?[01]\.", re.IGNORECASE)
 # A shuttle's name as it may go into a link to its chip page.
 _SHUTTLE = re.compile(r"[a-z0-9]{1,16}")
+# A die's name, as fpgas-verify gives it: the shuttle's, or that and which die it is (`ttgf0p2-powergate`).
+_DIE = re.compile(r"[a-z0-9]{1,16}(-[a-z0-9]{1,16})?")
 # How much of a reported field, and of a reason, a page shows.
 MAX_FIELD, MAX_REASON = 60, 300
 
@@ -221,7 +225,7 @@ class Page:
             return f"{self.chip_row.title}, board {self.live.usb_serial}"
         if self.live.kind == FPGA:
             return f"TT FPGA demo board {self.live.usb_serial}"
-        return f"Tiny Tapeout board {self.live.usb_serial}" + (f" ({self.shuttle})" if self.shuttle else "")
+        return f"Tiny Tapeout board {self.live.usb_serial}" + (f" ({self.die})" if self.die else "")
 
     def _words(self, name, default=""):
         row = self.row or self.chip_row
@@ -262,6 +266,16 @@ class Page:
     def how_to(self):
         """((text, url), ...): our documentation's pages for a visitor of this kind of board."""
         return HOW_TO.get(self.kind, ())
+
+    @property
+    def die(self):
+        """The chip's die, the name a chip row goes by. It is the shuttle's, unless the check told apart two dies
+        whose ROMs give one shuttle name (the identity's `tinytapeout_die`)."""
+        if self.live:
+            said = _said(self.live.identity, "tinytapeout_die").lower()
+            if _DIE.fullmatch(said):
+                return said
+        return self.shuttle
 
     @property
     def facts(self):
@@ -384,12 +398,12 @@ def pages(usb_serials=None):
     unlisted = []
     for board in live.values():
         found = Page(live=board, row=None)
-        if board.kind == ASIC and found.shuttle in chips:
-            found = replace(found, chip_row=chips[found.shuttle])
+        if board.kind == ASIC and found.die in chips:
+            found = replace(found, chip_row=chips[found.die])
         unlisted.append(found)
     boards = sorted([*listed, *unlisted], key=lambda page: (page.sort_order, page.slug))
     # a chip's carriers: every board that said it has that chip, also one with a row of its own
-    return [replace(p, carriers=tuple(q for q in boards if q.live and q.kind == ASIC and q.shuttle == p.row.shuttle))
+    return [replace(p, carriers=tuple(q for q in boards if q.live and q.kind == ASIC and q.die == p.row.shuttle))
             if p.row and _is_chip_row(p.row) else p for p in boards]
 
 
