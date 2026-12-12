@@ -23,7 +23,6 @@ it is taken, and one it refuses is dropped with a note naming it and why
 (label contract §35): no event can break the page or the rest of the document.
 """
 
-import json
 import math
 from dataclasses import dataclass, field
 
@@ -31,6 +30,7 @@ from django.db.models import Max
 from rpi_hwid import label_input
 from rpi_hwid.probe import nominal_memory
 
+from . import sentjson
 from .models import BootEvent
 
 DOCUMENT_SCHEMA = label_input.SCHEMA
@@ -118,7 +118,7 @@ def typed(value, kind):
         return None
     if kind in (list, dict):
         try:
-            parsed = json.loads(value)
+            parsed = sentjson.loads(value)
         except ValueError:
             raise ValueError(f"not JSON: {shown(value)}") from None
         if not isinstance(parsed, kind):

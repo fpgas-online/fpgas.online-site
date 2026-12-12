@@ -12,7 +12,7 @@ from django.utils import timezone
 from fleet.models import BootEvent, Machine
 from fleet.services import register_document, status
 
-from fleet import hwid
+from fleet import consumer, hwid, sentjson
 
 SERIAL = "0cd35697db04a4ab"
 REGISTRATION = {"schema": 1,
@@ -166,3 +166,30 @@ def test_a_safe_hostname_names_the_download(c):
     register_document(REGISTRATION)
     r = c.get(f"/fleet/{SERIAL}/rpi-hwid.json")
     assert r["Content-Disposition"] == 'attachment; filename="pi-sw2-p48.json"'
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("detail", [
+    {**GOOD_PI, "power_class": "\ud800"},
+    {**GOOD_PI, "unknown_key": "a\udfffb", "deep": {"\ud800": ["\ud800"]}},
+    {**GOOD_PI, "header": json.dumps(["\ud800 HAT"])},  # JSON text in a value: read later than the message
+], ids=["known key", "unknown keys", "JSON in a value"])
+def test_half_a_surrogate_pair_takes_no_page_away(c, machine, detail):
+    """Issue #236: JSON can name one, and no page that shows it can be written as UTF-8."""
+    base = f"fpgas/welland/pi/{SERIAL}"
+    payload = json.dumps({"stage": "pi-identified", "boot_id": "b1", "detail": detail}).encode()
+    assert b"\\ud" in payload
+    assert consumer.dispatch(f"{base}/event", payload) == "event"
+    registration = json.loads(json.dumps(REGISTRATION))
+    registration["software"] = {"nfsroot_build": json.dumps({"built": "\ud800"}), "kernel": "\ud800"}
+    assert consumer.dispatch(f"{base}/registration", json.dumps(registration).encode()) == "registration"
+    assert_pages_stand(c)
+    for path in (f"/fleet/{SERIAL}/machine.json", "/fleet/", "/fleet/registry.json"):
+        assert c.get(path).status_code == 200, path
+
+
+def test_only_the_lone_half_is_replaced():
+    assert sentjson.loads('{"\\ud800": ["\\ud83d\\ude00", "x\\udc00y"], "n": 1.5}') == {
+        "\ufffd": ["\U0001f600", "x\ufffdy"], "n": 1.5}
+    with pytest.raises(ValueError):
+        sentjson.loads("[")

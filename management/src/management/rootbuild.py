@@ -6,10 +6,11 @@ the file's text with its registration, as software.nfsroot_build (fpgas.online-s
 "" for a root without the file, null for a file the Pi could not read. It names the image the root was unpacked from;
 what the gateway changes in the root after that is not in it."""
 
-import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+
+from fleet import sentjson
 
 COMMIT = re.compile(r"[0-9a-f]{7,40}")
 IMAGE = re.compile(r"\w[\w.-]{0,127}", re.ASCII)  # what a registry takes as a tag
@@ -61,7 +62,7 @@ def of(machine):
     if sent == "":
         return None
     try:
-        record = json.loads(sent)
+        record = sentjson.loads(sent)
     except (TypeError, ValueError, RecursionError) as exc:
         raise _bad("not JSON", sent) from exc
     if not isinstance(record, dict):
