@@ -17,8 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.11 resolves to Django 5.2 LTS, 3.12 to Django 6.1 -- both must pass
-        python-version: ["3.11", "3.12"]
+        # 3.11, the oldest this package allows, resolves to Django 5.2 LTS; 3.13, which welland's gateway runs, to
+        # Django 6.1 -- both must pass
+        python-version: ["3.11", "3.13"]
     name: test (py${{ matrix.python-version }})
     steps:
       - uses: actions/checkout@v4
