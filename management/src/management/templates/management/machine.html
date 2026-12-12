@@ -134,6 +134,8 @@
 </section>
 <section>
 <h3 id="boot-checks">Boot checks</h3>
+{# what the site did by itself about a failed check (fleet/recovery.py, #204) #}
+{% if site_cycle %}<p id="site-power-cycle">The site power cycled this Pi at {{ site_cycle.ts|date:"Y-m-d H:i:s" }}: {{ site_cycle.detail.why }}. Result: {{ site_cycle.detail.result }}. It does this once; a board whose next check fails for the same reason stays failed.</p>{% endif %}
 {# one row a boot (a power-on), a column per check as on /fleet/: the marks of that boot's tests, a mark per board in the Boards cell's order (#141) #}
 {% if history %}
 <div class="mgmt-scroll"><table class="mgmt-table mgmt-fit mgmt-striped mgmt-sortable mgmt-hosts mgmt-history">

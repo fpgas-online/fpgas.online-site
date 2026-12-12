@@ -18,6 +18,7 @@ from django.utils.html import format_html
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from fleet.models import BootEvent, Machine
+from fleet.recovery import last_power_cycle
 from fleet.services import FPGA_STAGES, SETUP_PORT_REASON, SETUP_PORT_STATE, on_setup_port
 from fleet.timeago import ago_time, exact
 
@@ -447,7 +448,8 @@ def _page(request, facts):
         "seen": _when(entry.last_seen), "first_seen": _when(entry.first_seen), "checked": _when(host.checked),
         "groups": [(group, len(members)) for group, members in groups], "boards": facts.boards,
         "columns": [name for _, members in groups for name in members],
-        "head_titles": HEAD_TITLES, "history": facts.history, "boot_check_docs": check_docs.BOOT_CHECK,
+        "head_titles": HEAD_TITLES, "history": facts.history, "site_cycle": last_power_cycle(facts.entry),
+        "boot_check_docs": check_docs.BOOT_CHECK,
         "check_ran_docs": check_docs.CHECK_RAN,
         "column_docs": {name: check_docs.url(name) for name in
                         [n for _, members in groups for n in members] + [n for _, m in history_groups for n in m]},

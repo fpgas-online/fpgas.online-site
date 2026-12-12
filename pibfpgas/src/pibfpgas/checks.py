@@ -26,3 +26,18 @@ def poe_package_enforces_the_port_policy(app_configs, **kwargs):
             id="pibfpgas.E001",
         )]
     return []
+
+
+@register()
+def poe_package_can_cycle_a_port(app_configs, **kwargs):
+    """fleet.recovery power cycles a Pi's port through the fpgas-online-poe package. It imports it only then, so beside
+    an older package the first Acorn that needed it would be left failed: refuse to run instead."""
+    try:
+        from snmp_switch.views import cycle_port  # noqa: F401
+    except ImportError:
+        return [Error(
+            "the installed fpgas-online-poe package cannot power cycle a port for the site's own code",
+            hint="install fpgas-online-poe from a commit that has snmp_switch.views.cycle_port",
+            id="pibfpgas.E002",
+        )]
+    return []
