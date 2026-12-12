@@ -257,8 +257,41 @@ def test_a_pi_with_no_report_this_boot_is_typed_by_its_registration():
     assert row.registered is not None
     html = Client(HTTP_HOST="welland.fpgas.online").get("/management/fpgas/", follow=True).content.decode()
     assert "on no port; named sw2 p" in html and "<b>" not in html
-    # its board as the registration names it, escaped and cut
-    assert "<div>tt-demo-board</div><div>&lt;b&gt;zzz" in html
+    # its boards by type, as every row names them; the registration's own word on hover, escaped and cut
+    assert f'<div title="tt-demo-board">{fpga.SNAPSHOT_TT}</div><div title="&lt;b&gt;zzz' in html
+    assert f'">{fpga.OTHER}</div>' in html
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kind,title", [("xilinx-pcie", "PCIe card"), ("acorn-cle-215+", "Acorn"),
+                                        ("arty-a7", "Arty A7"), ("tt-demo-board", fpga.SNAPSHOT_TT)])
+def test_a_registered_board_kind_reads_as_its_type_on_the_pi_table(kind, title):
+    """The Board column said "xilinx-pcie" where the switch ports page said "PCIe card" (welland, 12 Dec 2026). The
+    four kinds are all that fpgas.online-setup-pi's collect.py sends: none may read "other"."""
+    from fleet.models import HardwareSnapshot
+
+    m = pi("pi-sw2-p42", {"result": "error"})
+    m.latest_snapshot = HardwareSnapshot.objects.create(
+        machine=m, fingerprint="f", document={"fpga": {"boards": [{"kind": kind}]}})
+    m.save()
+    html = Client(HTTP_HOST="welland.fpgas.online").get("/management/fpgas/", follow=True).content.decode()
+    assert f'<div title="{kind}">{title}</div>' in html and f">{kind}<" not in html
+    assert next(r for r in fpga.hosts() if r.machine.pk == m.pk).board_type == title  # the summary's word for it
+    assert f"board &#x27;{kind}&#x27; not known" not in html
+    own = Client(HTTP_HOST="welland.fpgas.online").get(f"/fleet/{m.serial}/").content.decode()
+    assert f'its registration names <span title="{kind}">{title}</span>.' in own  # the Pi's own page says the same
+
+
+@pytest.mark.django_db
+def test_a_registered_board_kind_the_page_does_not_know_is_said_in_notes():
+    from fleet.models import HardwareSnapshot
+
+    m = pi("pi-sw2-p42", {"result": "error"})
+    m.latest_snapshot = HardwareSnapshot.objects.create(
+        machine=m, fingerprint="f", document={"fpga": {"boards": [{"kind": "icebreaker"}]}})
+    m.save()
+    html = Client(HTTP_HOST="welland.fpgas.online").get("/management/fpgas/", follow=True).content.decode()
+    assert '<div title="icebreaker">other</div>' in html and "board &#x27;icebreaker&#x27; not known" in html
 
 
 @pytest.mark.django_db

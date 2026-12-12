@@ -45,3 +45,9 @@ def test_the_filters_are_usable_from_any_template():
     moment = djtz.now() - timedelta(hours=2)
     out = Template("{% load fleet_time %}{{ m|ago }}|{{ m|ago_time }}").render(Context({"m": moment}))
     assert out.startswith("2 h ago|<time datetime=") and out.endswith(">2 h ago</time>")
+
+
+def test_a_pis_clock_that_is_ahead_is_said_and_raises_nothing():
+    out = timeago.said_ago_time(djtz.now() + timedelta(hours=2, seconds=30))
+    assert out == "by a clock 2 h ahead"
+    assert ">2 h ago</time>" in timeago.said_ago_time(djtz.now() - timedelta(hours=2))

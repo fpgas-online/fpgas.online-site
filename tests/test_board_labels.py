@@ -92,8 +92,8 @@ def test_the_list_names_the_board_each_port_found(c):
     verified_pi("pi-sw2-p46", ("acorn", "cle-215+"))
     verified_pi("pi-sw2-p47")  # passed, but found nothing this boot
     html = c.get("/fpgas/").content.decode()
-    assert "pi-sw2-p46</h1>Acorn (cle-215+)" in html
-    assert "pi-sw2-p47</h1></td>" in html
+    assert 'data-hostname="pi-sw2-p46">\n  <h1>Acorn CLE-215+</h1>' in html
+    assert "<h1>pi-sw2-p47</h1>" in html  # its host name, when there is no board to name
 
 
 @pytest.mark.django_db
@@ -104,20 +104,20 @@ def test_the_label_follows_the_board_to_its_new_port(c):
     Machine.objects.filter(pk=old.pk).update(last_seen=timezone.now() - datetime.timedelta(minutes=1))
     verified_pi("pi-sw2-p46", ("arty", "a7-35"), serial="here")
     html = c.get("/fpgas/").content.decode()
-    assert "Arty A7 (a7-35)" in html and "Acorn" not in html
+    assert "Arty A7" in html and "Acorn" not in html
 
 
 @pytest.mark.django_db
 def test_the_board_page_names_the_board(c):
     verified_pi("pi-sw2-p46", ("acorn", "cle-215+"))
     html = c.get("/fpgas/pi-sw2-p46.html").content.decode()
-    assert "Accessing pi-sw2-p46 &mdash; Acorn (cle-215+)</h1>" in html
+    assert '<h1 data-hostname="pi-sw2-p46">Acorn CLE-215+</h1>' in html and "On host pi-sw2-p46" in html
 
 
 @pytest.mark.django_db
 def test_two_boards_on_one_pi_are_both_named(c):
-    verified_pi("pi-sw2-p9", ("arty", "a7-35"), ("tt", "tt-fpga"))
-    assert "Arty A7 (a7-35), TT FPGA" in c.get("/fpgas/").content.decode()
+    verified_pi("pi-sw2-p9", ("arty", "a7-35"), ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": "4df39a7a6856f86f"}))
+    assert "<h1>Arty A7 A7-35 + TT FPGA 4df39a7a6856f86f</h1>" in c.get("/fpgas/").content.decode()
 
 
 @pytest.mark.django_db
@@ -140,3 +140,89 @@ def test_a_tiny_tapeout_boards_page_offers_no_button_that_opens_the_demo_boards_
     assert "mpremote" not in html
     demos = (pathlib.Path(__file__).parent.parent / "pibfpgas/src/pibfpgas/static/demos.js").read_text()
     assert "mpremote" not in demos
+
+
+# What a board page offers follows the kind of board the Pi's check reported (issue #52).
+
+ARTY_DEMO_BUTTONS = ("blink_leds", "boot_micro_python", "boot_linux", "check_wire")
+
+
+@pytest.mark.django_db
+def test_an_arty_page_has_the_arty_demos_and_the_arty_links(c):
+    verified_pi("pi-sw2-p9", ("arty", "a7-35"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    for button in ARTY_DEMO_BUTTONS:
+        assert f'id="{button}"' in html
+    assert '<script src="/demos.js"></script>' in html
+    assert "user/boards/arty-a7/load.html" in html and "digilent.com/reference/programmable-logic/arty-a7" in html
+    assert "Acorn" not in html.split("<h1>Useful links</h1>")[1]
+
+
+@pytest.mark.django_db
+def test_an_acorn_page_has_no_arty_demos_and_has_the_acorn_links(c):
+    verified_pi("pi-sw2-p46", ("acorn", "cle-215+"))
+    html = c.get("/fpgas/pi-sw2-p46.html").content.decode()
+    for button in ARTY_DEMO_BUTTONS:
+        assert f'id="{button}"' not in html
+    assert "Demos:" not in html and "demos.js" not in html
+    links = html.split("<h1>Useful links</h1>")[1]
+    assert "user/boards/acorn/about.html" in links and "user/boards/acorn/load.html" in links
+    # what the visitor came for is beside the controls, above the camera and the terminal
+    assert html.index("How to load your own design onto this Acorn") < html.index('class="whep-live"')
+    assert "Arty" not in links and "arty" not in links
+
+
+@pytest.mark.django_db
+def test_the_page_follows_the_board_when_the_pi_reports_another(c):
+    """Nothing but the check's report decides the page: the same hostname with another board is another page."""
+    old = verified_pi("pi-sw2-p46", ("acorn", "cle-215+"), serial="moved")
+    Machine.objects.filter(pk=old.pk).update(last_seen=timezone.now() - datetime.timedelta(minutes=1))
+    verified_pi("pi-sw2-p46", ("arty", "a7-35"), serial="here")
+    html = c.get("/fpgas/pi-sw2-p46.html").content.decode()
+    assert 'id="blink_leds"' in html and "boards/arty-a7/" in html and "boards/acorn/" not in html
+
+
+@pytest.mark.django_db
+def test_two_kinds_on_one_pi_show_both_kinds_links(c):
+    verified_pi("pi-sw2-p9", ("fomu", "evt"), ("arty", "a7-35"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert html.index("user/boards/fomu-evt/") < html.index("user/boards/arty-a7/")
+    assert 'id="blink_leds"' in html
+
+
+@pytest.mark.django_db
+def test_a_tiny_tapeout_fpga_page_links_the_tiny_tapeout_site_and_has_no_arty_demos(c):
+    verified_pi("pi-sw2-p9", ("tt", "tt-fpga"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert "Demos:" not in html and "demos.js" not in html
+    links = html.split("<h1>Useful links</h1>")[1]
+    assert 'href="https://tinytapeout.fpgas.online/"' in links and "user/boards/tt-fpga/own-bitstream.html" in links
+    assert "arty" not in links.lower()
+
+
+@pytest.mark.django_db
+def test_a_kind_this_site_has_nothing_for_gets_the_links_of_every_page_and_no_demos(c):
+    verified_pi("pi-sw2-p9", ("ulx3s", "85f"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert "Demos:" not in html and "demos.js" not in html
+    links = html.split("<h1>Useful links</h1>")[1]
+    assert links.count("<h2>") == 1 and "user/boards/board-page.html" in links
+    assert 'class="load"' not in html
+    # the controls every board has are still there
+    assert 'id="reset9"' in html and 'id="wssh_if"' in html
+
+
+@pytest.mark.django_db
+def test_a_pass_that_named_no_board_gets_the_links_of_every_page_and_no_demos(c):
+    """Nothing says what is on such a Pi, so the page does not guess an Arty, as it did until December 2026."""
+    verified_pi("pi-sw2-p9")
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert "Demos:" not in html and "demos.js" not in html and 'class="load"' not in html
+    assert html.split("<h1>Useful links</h1>")[1].count("<h2>") == 1
+
+
+@pytest.mark.django_db
+def test_the_fomu_page_says_at_the_top_that_no_design_can_be_loaded(c):
+    verified_pi("pi-sw2-p9", ("fomu", "evt"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert html.index("You cannot load a design onto the Fomu yet") < html.index('class="whep-live"')
