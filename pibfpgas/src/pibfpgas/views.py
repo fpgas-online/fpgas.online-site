@@ -9,7 +9,7 @@ from ttsite.middleware import ttsite_address
 
 from management import check_docs
 
-from .away import away
+from .away import away, not_ready
 from .labels import Card
 from .pis import listed, listed_pi
 
@@ -19,6 +19,7 @@ def home(request):
     return render(request, "index.html",
             {
                 "cards": [Card.of(pi) for pi in listed()],
+                "not_ready": not_ready(),
                 "contact_emails": settings.SITE_CONTACT_EMAILS,
                 "boot_check_docs": check_docs.BOOT_CHECK,
                 "domain_name": settings.DOMAIN_NAME,

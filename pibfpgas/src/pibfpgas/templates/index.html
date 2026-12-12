@@ -48,8 +48,9 @@ table.button td { border: 1px solid black; text-align: center; padding: 10px; }
 {% if contact_emails %}        <td><a href="mailto:{{ contact_emails|join:"," }}?subject=Helping%20with%20fpgas.online" target="_blank">Help out!</a></td>
 {% endif %}      </tr>
     </table>
-    <p>Every board below passed its <a href="{{ boot_check_docs }}">boot check</a>: its Raspberry Pi tests it each time it starts.</p>
-  </div>
+{% if cards %}    <p>Every board below passed its <a href="{{ boot_check_docs }}">boot check</a>: its Raspberry Pi tests it each time it starts.</p>
+{% endif %}{% if not_ready %}    <p id="not-ready">Ready again in a few minutes, if all goes well: {% for board in not_ready %}<a href="{{ board.hostname }}.html">{{ board.name }}</a> ({% if board.state == "restarting" %}not answering just now{% elif board.state == "starting" %}starting{% else %}being checked{% endif %}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+{% endif %}  </div>
   <img src="/intro.png" alt="You, through the Internet and a Raspberry Pi, at an FPGA board">
 </div>
 
@@ -73,7 +74,7 @@ table.button td { border: 1px solid black; text-align: center; padding: 10px; }
   </video>
 </div>
 {% empty %}
-<p>No board has passed its check just now. Boards come back by themselves after a restart, which takes a few minutes: reload this page then.</p>
+<p>No board has passed its <a href="{{ boot_check_docs }}">boot check</a> just now. Boards come back by themselves after a restart, which takes a few minutes: reload this page then.</p>
 {% endfor %}
 </div>
 

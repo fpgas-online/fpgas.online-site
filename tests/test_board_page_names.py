@@ -101,7 +101,7 @@ def test_the_list_and_the_boards_pages_lead_on(c, settings):
 
 @pytest.mark.django_db
 def test_an_empty_list_says_so(c):
-    assert "No board has passed its check just now" in c.get("/fpgas/").content.decode()
+    assert "boot check</a> just now. Boards come back by themselves" in c.get("/fpgas/").content.decode()
 
 
 @pytest.mark.django_db

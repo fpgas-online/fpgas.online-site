@@ -74,6 +74,24 @@ def board_names(machine):
     return " + ".join(board.name for board in named if board.name), "" if shown or not named else named[0].tt_url
 
 
+def not_ready():
+    """The boards that will probably be offered again within minutes, for the list of boards: {"name", "hostname",
+    "state"} of each, by name; `state` is one of WAITING. Somebody who pressed Reset looks for theirs there.
+
+    A Pi that was silent for longer than a restart takes comes in once it checks in. Its page knows earlier, by the
+    records of its port (link_up_since()), which would be one more query for every Pi that is switched off."""
+    now = timezone.now()
+    found = []
+    for machine in reporting_machines():
+        if machine["offered"] or not (machine["checked_in"] or now - machine["last_seen"] <= RESTART_WITHIN):
+            continue
+        name, tt_url = board_names(machine)
+        state = away_state(machine, busy_since(machine["machine"]), tt_url, now)
+        if name and state in WAITING:
+            found.append({"name": name, "hostname": machine["hostname"], "state": state})
+    return sorted(found, key=lambda board: (board["name"], board["hostname"]))
+
+
 def away(request, hostname, uploading=False):
     """The 404 answer for the address of a board that is not offered: which board it is, what its Pi is doing and how
     long that takes; or that no board has this address. `uploading`: the visitor sent a file, so it says first that

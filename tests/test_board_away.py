@@ -119,6 +119,41 @@ def test_a_pi_whose_link_keeps_coming_up_is_not_waited_for_for_ever(c):
     assert "switched off or has a fault" in page(c)
 
 
+def test_the_list_names_the_boards_that_are_probably_back_in_minutes(c, settings):
+    """Issue #250: who pressed Reset looks for the board there."""
+    def line():
+        html = c.get("/fpgas/").content.decode()
+        return html.split('<p id="not-ready">')[1].split("</p>")[0] if "not-ready" in html else ""
+
+    m = acorn()
+    assert line() == "", "it is offered"
+    assert "Every board below passed" in c.get("/fpgas/").content.decode()
+    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
+    assert line().endswith(f'<a href="{HOST}.html">acorn-holly</a> (not answering just now).')
+    assert "Every board below passed" not in c.get("/fpgas/").content.decode(), "there is none"
+    Machine.objects.filter(pk=m.pk).update(online=True, last_seen=timezone.now(), last_boot_id="b2")
+    assert line().endswith("(starting).")
+    verifying(m)
+    assert line().endswith("(being checked).")
+    settings.SETUP_PORT = 46
+    assert line() == ""
+
+
+@pytest.mark.parametrize("changes", [{"online": False, "last_seen": ago(days=1)}, {"last_boot_id": "b2"}])
+def test_the_list_names_no_board_that_waiting_does_not_help(c, changes):
+    m = acorn(**changes)
+    if m.online and "last_boot_id" in changes:
+        verifying(m, minutes=-40)
+    assert "not-ready" not in c.get("/fpgas/").content.decode()
+
+
+def test_the_list_names_no_board_of_the_tiny_tapeout_site_and_none_without_a_name(c):
+    chip = {"chip": "asic", "shuttle": "tt07", "usb_serial": "de641070db746f27"}
+    for m in (verified_pi("pi-sw2-p7", ("tt", "tt-asic", chip), serial="tt"), machine("new", "pi-sw2-p8")):
+        Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
+    assert "not-ready" not in c.get("/fpgas/").content.decode()
+
+
 def test_a_pi_on_the_setup_port_is_not_said_to_have_failed(c, settings):
     settings.SETUP_PORT = 46
     acorn()
