@@ -223,6 +223,8 @@ function mount() {
     const fmtErr = (b) => (b && b.error ? b.error + (b.detail ? ' — ' + b.detail : '') : 'unexpected error');
     // nginx/Django error pages (413, 502, 504, 403, 405, ...) aren't JSON: fall back to the status line
     const readJson = async (r) => { try { return await r.json(); } catch { return null; } };
+    // no answer in time, or none that can be read: the Pi may have done what it was asked
+    const noAnswer = (r) => r.status === 502 || r.status === 504;
     const errMsg = (b, r) => (b ? fmtErr(b) : 'HTTP ' + r.status + ' ' + r.statusText);
     // only render Docs/Source links whose URL we trust enough to point a click at
     const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//i.test(u.trim()) ? u.trim() : null);
@@ -264,6 +266,7 @@ function mount() {
           await loadDesigns();
           await (window.ttCommander && window.ttCommander.refreshDesigns ? window.ttCommander.refreshDesigns() : Promise.resolve());
         },
+        onFailed: loadDesigns,
       });
       panel.loadIndex();
     }
@@ -350,8 +353,7 @@ function mount() {
           return await refused('Could not reach the Pi: ' + e);
         }
         const b = await readJson(r);
-        // no answer in time, or none that can be read: the Pi may have done it
-        const unsure = r.status === 502 || r.status === 504 ? '. It may be loaded all the same: the list shows what runs.' : '';
+        const unsure = noAnswer(r) ? '. It may be loaded all the same: the list shows what runs.' : '';
         if (!r.ok) return await refused(errMsg(b, r) + unsure);
         showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false);
         appendLog('design ' + name + ' loaded');
@@ -391,10 +393,12 @@ function mount() {
       // re-enabling them is a no-op, so the fresh 'Running' button stays disabled
       const releaseUpload = holdRuns();
       if (panel) panel.busy(true);
+      const arrived = '. The file may have arrived all the same: it is in the list of uploads then.';
+      const failed = async (why) => { await loadDesigns(); showMsg(why, true); };  // in this order, as in enable()
       try {
         const r = await fetch(api + '/bitstream', { method: 'POST', headers: { 'X-CSRFToken': csrf() }, body: fd });
         const b = await readJson(r);
-        if (!r.ok) { showMsg(errMsg(b, r), true); return; }
+        if (!r.ok) { await failed(errMsg(b, r) + (noAnswer(r) ? arrived : '')); return; }
         const evicted = b.evicted || [];
         showMsg('Uploaded ' + b.name + ' (' + b.size + ' bytes)' + (evicted.length ? '; evicted ' + evicted.join(', ') : ''), false);
         appendLog('uploaded ' + b.name);
@@ -403,7 +407,7 @@ function mount() {
         const why = await enable(b.name, clockHz, (reason) => `Uploaded ${b.name}, but it could not be loaded: ${reason}`);
         if (!why) form.reset();
       } catch (e) {
-        showMsg('Upload failed: ' + e, true);
+        await failed('Upload failed: ' + e + arrived);
       } finally {
         releaseUpload();
         if (panel) panel.busy(false);

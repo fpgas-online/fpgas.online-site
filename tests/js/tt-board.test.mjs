@@ -214,8 +214,8 @@ class El {
 }
 
 // an FPGA board's page; `designs` is the site's answer to /designs, `fields` what stands in the upload form,
-// `refusal` the site's answer to a load, if it refuses it
-async function designsPage(designs, fields = {}, refusal = null, window = {}, status = null) {
+// `refusal` the site's answer to a load, if it refuses it, and `noUpload` the one to an upload
+async function designsPage(designs, fields = {}, refusal = null, window = {}, status = null, noUpload = null) {
   const elements = Object.fromEntries(
     ["tt-gallery-list", "tt-upload-list", "tt-gallery-msg", "tt-running"].map((id) => [id, new El(id)]));
   const form = { elements: { name: { value: "mine" }, file: { files: [{ size: 104090 }] }, clock_hz: { value: "" }, ...fields }, resets: 0, reset() { this.resets++; } };
@@ -236,6 +236,7 @@ async function designsPage(designs, fields = {}, refusal = null, window = {}, st
     if (url.endsWith("/designs")) { sent.push("designs"); return { ok: true, json: async () => designs }; }
     sent.push([url, options.body instanceof FormData ? options.body.keys : JSON.parse(options.body)]);
     if (refusal && url.endsWith("/enable")) return refusal();
+    if (noUpload && url.endsWith("/bitstream")) return noUpload();
     return { ok: true, json: async () => ({ name: "mine", size: 104090, evicted: [] }) };
   };
   vm.runInNewContext(SOURCE, { document, fetch, FormData, window, location: {}, console, setInterval() {}, setTimeout() {} });
@@ -341,6 +342,22 @@ test("an upload the Pi keeps and the board does not load is listed, and the form
   const run = await designsPage(ONE, {}, refused);
   await run.el("tt-gallery-list").all("button")[0].onclick();
   assert.equal(run.el("tt-gallery-msg").textContent, "another task is running", "a Run is no upload");
+});
+
+test("after an upload that failed the lists are read again: the file may be on the Pi", async () => {
+  const perhaps = ". The file may have arrived all the same: it is in the list of uploads then.";
+  for (const [answer, says] of [
+    [() => ({ ok: false, status: 400, json: async () => ({ error: "bad name", detail: "" }) }), "bad name"],
+    [() => ({ ok: false, status: 502, json: async () => ({ error: "Pi unreachable", detail: "timed out" }) }), "Pi unreachable — timed out" + perhaps],
+    [() => { throw new Error("no network"); }, "Upload failed: Error: no network" + perhaps],
+  ]) {
+    const p = await designsPage(ONE, {}, null, {}, null, answer);
+    await p.submit();
+    assert.deepEqual(p.sent, [["/api/board/fpga-1/bitstream", ["name", "file"]], "designs"], "read again, and nothing is run");
+    assert.equal(p.el("tt-gallery-msg").textContent, says);
+    assert.match(p.el("tt-gallery-msg").className, /error/);
+    assert.equal(p.form.resets, 0);
+  }
 });
 
 test("an upload that runs is not called a failure when the Commander cannot read its list again", async () => {
