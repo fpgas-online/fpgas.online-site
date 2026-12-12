@@ -74,11 +74,11 @@ def test_one_rule_for_how_a_pi_is_doing(state, checked_in, minutes, want):
     assert condition(state, checked_in, now - datetime.timedelta(minutes=minutes), now) == want
 
 
-def ack(machine, ago, **doc):
+def ack(machine, ago, mac="98:fe:54:13:e0:60", **doc):
     """The gateway's lease record of `machine`, `ago` minutes ago."""
     return GatewayRecord.objects.create(site="welland", kind="lease", switch=2, port=4, hostname=machine.hostname,
                                         at=timezone.now() - datetime.timedelta(minutes=ago), doc=ACK | doc,
-                                        machine=machine)
+                                        machine=machine, mac=mac)
 
 
 @pytest.mark.django_db
@@ -113,6 +113,13 @@ def test_an_ack_just_after_the_last_beat_is_no_sign_of_a_restart():
     m = pi("pi-sw2-p4", REAL["pi-sw2-p46"], seen_ago=5)
     ack(m, 3)  # it renewed its lease, and was switched off
     assert fpga.hosts()[0].why == "it has stopped checking in"
+
+
+@pytest.mark.django_db
+def test_an_ack_with_no_mac_could_be_anybodys_on_the_pis_port():
+    m = pi("pi-sw2-p4", REAL["pi-sw2-p46"], seen_ago=60 * 7)
+    ack(m, 1, mac=None)
+    assert fpga.hosts()[0].condition == MISSING
 
 
 @pytest.mark.django_db
