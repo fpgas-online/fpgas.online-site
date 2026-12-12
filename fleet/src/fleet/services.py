@@ -256,8 +256,8 @@ def checked_in(machines=None):
     CHECKED_IN_WITHIN: a Pi that died without its last will being heard
     stays `online`, but stops beating. `machines`: of those machine ids only."""
     since = timezone.now() - CHECKED_IN_WITHIN
-    live = ports.rows().filter(online=True, last_seen__gte=since)
-    return set((live if machines is None else live.filter(pk__in=machine_ids(machines))).values_list("pk", flat=True))
+    asked = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
+    return set(asked.filter(online=True, last_seen__gte=since).values_list("pk", flat=True))
 
 
 def is_offered(state, has_checked_in):

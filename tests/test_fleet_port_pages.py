@@ -76,6 +76,7 @@ def test_the_row_from_before_the_stamps_is_history_and_no_conflict(on, settings)
         Machine.objects.create(serial=fleet.ACORN, site="welland", hostname="pi-sw1-p10", online=True,
                                last_seen=fleet.NOW)
     page = text(ACORN)
+    assert page.count("mgmt-test-pass") == 2 and "mgmt-test-fail" not in page  # both check in; one is history
     assert "Conflict" not in page and page.count("<td>history</td>") == page.count("<td>current</td>") == 1
     assert get(ACORN + "rpi-hwid.json").status_code == 200  # one current row: it is meant
     assert get(ACORN + "machine.json").json()["verified_port"] == "pi-sw1-p10"
