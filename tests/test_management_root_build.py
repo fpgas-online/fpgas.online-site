@@ -147,7 +147,10 @@ def test_a_root_record_that_cannot_be_read_is_said_and_the_pages_stand(sent, why
                                   '{"built": "0001-01-01T00:00:00+14:00", "commit": "b2ae09f"}',
                                   '{"built": "2026-12-12T03:00:00+00:00", "commit": "b2ae09f", "image": ".-x"}',
                                   '{"built": "2026-12-12T03:00:00+00:00", "commit": "b2ae09f", "image": '
-                                  + "[" * 900 + "]" * 900 + "}"])
+                                  + "[" * 900 + "]" * 900 + "}"],
+                         # named: pytest -v prints the value itself otherwise, and a million characters took it minutes
+                         ids=["number", "list", "object", "bool", "deep", "surrogate", "long", "big-number", "future",
+                              "year-1", "tag", "deep-tag"])
 def test_whatever_a_pi_sends_is_a_value_error_with_a_short_message(sent):
     m = SimpleNamespace(latest_snapshot=SimpleNamespace(document={"software": {"nfsroot_build": sent}}))
     with pytest.raises(ValueError, match="^root record: ") as caught:
