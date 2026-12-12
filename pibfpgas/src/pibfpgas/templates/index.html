@@ -20,7 +20,8 @@ table.button { margin: 0 auto; }
 table.button td { border: 1px solid black; text-align: center; padding: 10px; }
 
 .boards { display: flex; flex-wrap: wrap; gap: 16px; }
-.board { width: 320px; }
+.board { width: 320px; display: flex; flex-direction: column; align-items: flex-start; }
+.board > .video-js, .board > .no-picture { margin-top: auto; }  /* the pictures of a row line up */
 .board h1 { margin: 0; font-size: 1.4em; overflow-wrap: anywhere; }
 .board p { margin: 4px 0; }
 .board a.use { display: inline-block; margin: 4px 0 8px; padding: 6px 12px; border: 1px solid black; }
