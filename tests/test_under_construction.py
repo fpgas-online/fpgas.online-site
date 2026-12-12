@@ -1,7 +1,6 @@
 """The under-construction banner injected by UnderConstructionMiddleware.
 
-Welland is the in-development site; PS1 is the stable public one, so
-the banner is gated on a per-deployment setting rather than on a hostname --
+Welland is the in-development site and PS1 is not, so the banner is gated on a per-deployment setting rather than on a hostname --
 both welland.fpgas.online and tinytapeout.fpgas.online are served by the same
 Django process, and ps1.fpgas.online is served by the same *code*.
 """
@@ -35,18 +34,18 @@ def test_banner_shown_on_board_list(c):
 
 
 @pytest.mark.django_db
-def test_banner_offers_the_fallback_site_as_a_link(c):
+def test_banner_says_where_to_report_a_fault_and_sends_nobody_to_another_site(c):
+    """It used to say "Broken? Try ps1.fpgas.online": other boards, and cameras that were down (2026-12-12)."""
     html = c.get("/fpgas/").content.decode()
-    assert "Broken?" in html
-    assert '<a href="https://ps1.fpgas.online/"' in html
+    assert "Something broken?" in html
+    assert '<a href="https://github.com/fpgas-online/fpgas.online-site/issues/new"' in html
+    assert "ps1.fpgas.online" not in html
 
 
 @pytest.mark.django_db
-def test_fallback_host_is_configurable(c, site_settings):
-    site_settings.UNDER_CONSTRUCTION_FALLBACK = "spare.fpgas.online"
-    html = c.get("/fpgas/").content.decode()
-    assert '<a href="https://spare.fpgas.online/"' in html
-    assert "ps1.fpgas.online" not in html
+def test_the_report_address_is_configurable(c, site_settings):
+    site_settings.UNDER_CONSTRUCTION_REPORT_URL = "https://example.org/report"
+    assert '<a href="https://example.org/report"' in c.get("/fpgas/").content.decode()
 
 
 @pytest.mark.django_db
