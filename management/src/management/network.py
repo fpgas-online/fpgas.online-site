@@ -274,20 +274,20 @@ def _gateway_acks():
 
 
 def newest():
-    """{serial: Network, or the ValueError it is} of each machine that has a network-state record or a gateway ack:
+    """{machine id: Network, or the ValueError it is} of each machine that has a network-state record or a gateway ack:
     three queries however many machines there are (machines with both newest ids, the events, the gateway records).
     Records of no registered machine (GatewayRecord.machine None) are never counted."""
     events = BootEvent.objects.filter(machine=OuterRef("pk"), stage=STAGE).order_by("-id").values("pk")
     current = events.filter(boot_id=OuterRef("last_boot_id")).exclude(boot_id="")[:1]
     machines = list(Machine.objects.annotate(
         event_id=Coalesce(Subquery(current), Subquery(events[:1])), gateway_id=_gateway_acks(),
-    ).values_list("serial", "last_boot_id", "event_id", "gateway_id"))
+    ).values_list("pk", "last_boot_id", "event_id", "gateway_id"))
     event_ids = [e for _, _, e, _ in machines if e is not None]
     gateway_ids = [g for _, _, _, g in machines if g is not None]
     found_events = BootEvent.objects.in_bulk(event_ids) if event_ids else {}
     found_gateway = GatewayRecord.objects.in_bulk(gateway_ids) if gateway_ids else {}
-    return {serial: _combined(found_events.get(event_id), boot_id, found_gateway.get(gateway_id))
-            for serial, boot_id, event_id, gateway_id in machines if event_id is not None or gateway_id is not None}
+    return {machine: _combined(found_events.get(event_id), boot_id, found_gateway.get(gateway_id))
+            for machine, boot_id, event_id, gateway_id in machines if event_id is not None or gateway_id is not None}
 
 
 def summary(net):

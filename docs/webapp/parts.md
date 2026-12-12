@@ -71,6 +71,9 @@ One Django process serves the site's own name, such as `welland.fpgas.online`, a
 request it compares the host name with the setting `TTSITE_HOST`. On a match the request uses the URLs of `ttsite`; on
 any other name it uses the site's own.
 
+A site without the Tiny Tapeout pages keeps the setting empty, its default. Its pages then link to none, and a Tiny
+Tapeout FPGA board's page has the upload form like any other board's.
+
 Where the setting `UNDER_CONSTRUCTION` is on, whole HTML pages on both names carry an "under construction" banner. The
 pages under `/admin/` do not. A visitor who closes the banner does not see it for a week.
 
@@ -142,7 +145,7 @@ otherwise. Errors of nginx are in `/var/log/nginx/pib-error.log` for the site's 
 | The status box repeats "socket closed, reconnecting" | daphne, and redis behind it | `journalctl -u daphne -u redis-server` |
 | The status box says "reset failed" and a number | gunicorn, then the switch | [what the number means](urls.md#requests-to-snmp) |
 | The terminal box shows "502 Bad Gateway" | webssh | `journalctl -u wssh` |
-| The terminal box opens and has no prompt | the Pi's ssh server | `timeout 3 bash -c 'echo > /dev/tcp/ADDRESS/22' && echo answers`; when it answers, press reset ssh on the page |
+| The terminal box opens and has no prompt | the Pi's ssh server | `timeout 3 bash -c 'echo > /dev/tcp/ADDRESS/22' && echo answers`; when it answers, press "Reconnect the terminal" on the page |
 | "No camera picture from this board right now" | the camera and its service on the Pi | on the Pi: `journalctl -u fpgas-cam` |
 | The video is black, with a rewind button | the low-latency view, which is connected and gets no picture | press rewind for the slower view: when that moves, `journalctl -u mediamtx`; when it does not, the next row |
 | The slower view stands still | the stream from the Pi to nginx, RTMP | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on |

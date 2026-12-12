@@ -376,11 +376,11 @@ def error_change(port, since, before):
 
 
 def _fleet_hosts(names=None):
-    """{short hostname: serial} of the newest machine on each hostname: ONE query for every port (`names`: of those
+    """{short hostname: Machine} of the newest machine on each hostname: ONE query for every port (`names`: of those
     names only)."""
-    from fleet.services import machine_hosts
+    from fleet.services import newest_machines
 
-    return machine_hosts(names)
+    return newest_machines(names)
 
 
 GATEWAY = "gateway"
@@ -589,7 +589,7 @@ def _row(request, port, hosts, spec=None, can_power=False, vlan_names=None, netd
     switch's reading, one value a column (#130). `has_poe`: the switch's model gives the port PoE. `netboot`,
     `leased`: see boot_progress."""
     name = port.lldp_name or ""
-    serial = hosts.get(name.split(".")[0]) if name else None
+    announced = hosts.get(name.split(".")[0]) if name else None
     macs = list(port.macs or [])
     role = port_role(spec, port.port) if spec is not NO_INVENTORY else None
     neighbour_name = neighbour(name)
@@ -686,7 +686,7 @@ def _row(request, port, hosts, spec=None, can_power=False, vlan_names=None, netd
             (f"the name it announces: {name}" if name != neighbour_name else "the name it announces") if name else "",
             # a neighbour that announces a chassis and no name still has its chassis said (nothing hidden, #148)
             f"chassis {port.lldp_chassis}" if getattr(port, "lldp_chassis", None) else "") if t),
-        "lldp_url": _fleet_url(request, serial) if serial else "",
+        "lldp_url": _fleet_url(request, announced.serial) if announced else "",
         "lldp_port": lldp_port(port),
         "rx": rate(port.rx_bps),
         "tx": rate(port.tx_bps),

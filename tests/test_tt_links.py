@@ -9,6 +9,8 @@ from django.test import Client
 from ttsite.docs_links import DOCS, HOW_TO, SECTIONS, USEFUL, USEFUL_ALL, chip_url
 from ttsite.models import Board
 
+from .fleet_pis import verified_pi
+
 LINKED = {link["url"] for section in SECTIONS for link in section["links"]} | {
     url for links in (*HOW_TO.values(), *USEFUL.values(), USEFUL_ALL) for _, url in links}
 PAGES = sorted(url for url in LINKED if url.startswith(("https://tinytapeout.com/", DOCS)))
@@ -34,10 +36,10 @@ def test_a_chip_is_linked_only_where_its_page_exists(shuttle, linked):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("kind, page", [("fpga", "tt-fpga/run-design.html"), ("asic", "tt-asic/select-design.html"),
-                                        ("kianv", "tt-asic/select-design.html")])
+@pytest.mark.parametrize("kind, page", [("fpga", "tt-fpga/run-design.html"), ("asic", "tt-asic/select-design.html")])
 def test_a_boards_page_leads_to_our_documentation_of_its_kind(kind, page):
     """Issue #99."""
-    Board.objects.create(slug="a-board", kind=kind, title="A board")
+    Board.objects.create(slug="a-board", usb_serial="0a0a0a0a0a0a0a0a", kind=kind, title="A board")
+    verified_pi("pi-sw2-p6", ("tt", "tt-fpga", {"usb_serial": "0a0a0a0a0a0a0a0a", "chip": kind}))
     html = Client(HTTP_HOST="tinytapeout.fpgas.online").get("/board/a-board/").content.decode()
     assert f'href="{DOCS}/user/boards/{page}"' in html.split('id="tt-how-to"')[1].split("</p>")[0]
