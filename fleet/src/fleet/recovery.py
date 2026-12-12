@@ -84,14 +84,15 @@ def power_cycle_once(event):
         log.error("%s: %s, but its name is no port of a switch this site can power cycle", who, WHY)
         return None
 
-    from snmp_switch.switches import PoeConfigError, PoeNotABoardPort  # the fpgas-online-poe package
-    from snmp_switch.views import CycleHeld, cycle_port  # (pibfpgas.checks E002)
+    # the fpgas-online-poe package (pibfpgas.checks E002)
+    from snmp_switch.switches import PoeConfigError, PoeNotABoardPort, PoeRequestError
+    from snmp_switch.views import CycleHeld, cycle_port
 
     record = SitePowerCycle.objects.create(machine=machine, event=event, switch=int(m["switch"]), port=int(m["port"]),
                                            reason=WHY, at=timezone.now())
     try:
         cycle_port(record.switch, record.port, WHY)
-    except (CycleHeld, PoeConfigError, PoeNotABoardPort):
+    except (CycleHeld, PoeConfigError, PoeNotABoardPort, PoeRequestError):
         log.exception("%s: %s, and nothing was sent to its switch", who, WHY)
         return _finish(record, SitePowerCycle.NOT_SENT)
     except Exception:  # the switch's answer must not stop the consumer. The port may be off: finish_interrupted()

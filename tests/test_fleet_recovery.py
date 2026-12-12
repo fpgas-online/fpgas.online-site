@@ -105,6 +105,7 @@ def fails(monkeypatch, error):
 
 @pytest.mark.parametrize("error", [
     poe.CycleHeld("port 42", 30), switches.PoeConfigError("no switch settings"), switches.PoeNotABoardPort("a trunk"),
+    switches.PoeRequestError("no switch 9"),
 ])
 def test_an_attempt_that_sent_nothing_does_not_count(monkeypatch, cycled, caplog, error):
     works = poe.cycle_port
@@ -344,7 +345,7 @@ def test_the_site_refuses_to_run_beside_a_poe_package_without_cycle_port(monkeyp
     ("done", "The site power cycled this Pi at ", "It does so once: if the same check fails again, somebody has", False),
     ("started", "The site began to power cycle this Pi at ", "the site tries once a minute", True),
     ("failed", "The site tried to power cycle this Pi at ", "The port was switched on afterwards", False),
-    ("abandoned", "The site tried to power cycle this Pi at ", "did not answer for a day", True),
+    ("abandoned", "The site tried to power cycle this Pi at ", "did not confirm within a day", True),
     ("not-sent", "The site was about to power cycle this Pi at ", "sent nothing to the switch", False),
 ])
 def test_the_hosts_page_says_what_the_site_did(settings, result, words, then, port_may_be_off):
