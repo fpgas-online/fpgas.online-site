@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -51,19 +52,15 @@ def test_index_names_the_kianv_rows_in_a_line_while_none_is_connected(c, boards)
     section = html.split('<section id="kianv">')[1].split("</section>")[0]
     assert "<article" not in section and "No board set up for it is connected yet" in section
     assert '<a href="/board/kianv-1/">KianV uLinux SoC</a>' in section
-    for path in ("/", "/docs/", "/board/tt06/", "/management/"):
-        assert 'href="/#kianv"' not in c.get(path).content.decode(), path
 
 
-def test_index_has_a_card_and_a_menu_entry_for_a_connected_kianv_board(c, boards):
+def test_index_has_a_card_for_a_connected_kianv_board(c, boards):
     Board.objects.create(slug="kianv-2", usb_serial="0c0c0c0c0c0c0c0c", kind="kianv", title="KianV, connected")
     verified_pi("pi-sw2-p9", tt("0c0c0c0c0c0c0c0c", "asic", shuttle="ttsky25b"))
     html = c.get("/").content.decode()
     section = html.split('<section id="kianv">')[1].split("</section>")[0]
     assert section.count("<article") == 1 == html.count('<article id="card-kianv-2"') and "Use this board" in section
     assert "No board set up for it" not in section and '<a href="/board/kianv-1/">KianV uLinux SoC</a>' in section
-    for path in ("/", "/docs/", "/board/tt06/", "/management/"):
-        assert 'href="/#kianv" data-section="kianv"' in c.get(path).content.decode(), path
 
 
 def test_a_kianv_page_promises_nothing(c, boards):
@@ -207,13 +204,13 @@ def test_page_of_a_board_no_pi_reports_has_no_status_polling(c, boards):
     assert 'id="tt-status"' not in html
 
 
-def test_docs_page(c, db):
+def test_docs_page(c):  # no `db`: the page and the menu read nothing from the database
     html = c.get("/docs/").content.decode()
     assert "tinytapeout.com/guides/get-started-demoboard" in html
     assert "tt-micropython-firmware" in html
 
 
-def test_the_docs_notes_are_true_on_the_docs_page(c, db):
+def test_the_docs_notes_are_true_on_the_docs_page(c):
     """Issue #216: they were written for a board's page, and its terminal tab is the Linux shell now."""
     html = c.get("/docs/").content.decode()
     for words in ("this page embeds", "terminal tab", "you are driving"):
@@ -223,8 +220,9 @@ def test_the_docs_notes_are_true_on_the_docs_page(c, db):
 
 def test_chrome_nav_and_footer(c, boards):
     html = c.get("/").content.decode()
-    for item in ["Boards", "ASIC", "KianV", "FPGA", "Docs", "tinytapeout.com"]:
-        assert item in html
+    menu = html.split('<nav class="tt-nav"')[1].split("</nav>")[0]
+    assert [item.strip() for item in re.findall(r">([^<]+)</a>", menu)] == [
+        "Boards", "ASIC", "FPGA", "Docs", "tinytapeout.com &#8599;"]
     assert "not operated by Tiny Tapeout Ltd" in html
     assert "ttsite/ttlogo_400.png" in html
     css = Path(__file__).resolve().parents[1] / "ttsite" / "src" / "ttsite" / "static" / "ttsite" / "ttsite.css"
@@ -424,7 +422,7 @@ def test_the_library_says_whose_designs_it_has(c, boards, settings):
     """Issue #216: nothing said what "the VGA archive" is or where its designs come from."""
     settings.TTSITE_LIBRARY_BASE_URL = "https://archive.example/vga/"
     text = c.get("/board/fpga-1/").content.decode().split("<h3>VGA library</h3>")[1].split("</p>")[0]
-    assert "projects people sent to Tiny Tapeout" in text and "from a simulation" in text
+    assert "projects people sent to Tiny Tapeout" in text and "from a simulation" in text and "cannot be seen on this site" in text
     assert 'href="https://archive.example/vga/"' in text
 
 

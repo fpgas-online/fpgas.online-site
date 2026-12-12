@@ -288,9 +288,10 @@ class Page:
 
     @property
     def chip_name(self):
-        """What people call its chip, "Tiny Tapeout GF 0.2": the shuttle's name, and which die where there are two."""
+        """What people call the chip of a reported board, "Tiny Tapeout GF 0.2": the shuttle's name, and which die where
+        there are two."""
         if not self.shuttle:
-            return self.title
+            return f"a chip that did not give its name (board {self.live.usb_serial})"
         name = f"Tiny Tapeout {SHUTTLES[self.shuttle]}" if self.shuttle in SHUTTLES else self.shuttle
         return name if self.die == self.shuttle else f"{name} ({self.die})"
 
@@ -447,16 +448,11 @@ def pages(usb_serials=None):
             if p.row and _is_chip_row(p.row) else p for p in boards]
 
 
-def kianv_connected():
-    """Whether some Pi reported a board set up for KianV: the menu of every page names that section only then."""
-    serials = set(Board.objects.filter(kind="kianv").exclude(usb_serial="").values_list("usb_serial", flat=True))
-    return bool(serials) and any(board.kind == ASIC for board in reported(serials).values())
-
-
 def usable(every):
-    """Of these pages, the boards a visitor can use now: `chips`, [(the chip's name, its boards)], and `fpga` boards."""
+    """Of these pages, the boards a visitor can use now: `chips`, [(the chip's name, its boards)], and `fpga` boards.
+    The chips are the newest first, whatever `sort_order` a catalogue row gives a board in its own section."""
     chips = {}
-    for p in every:
+    for p in sorted(every, key=lambda p: -launched(p.shuttle)):
         if p.has_commander and p.kind == ASIC:
             chips.setdefault(p.chip_name, []).append(p)
     return {"chips": list(chips.items()), "fpga": [p for p in every if p.has_commander and p.kind == FPGA]}

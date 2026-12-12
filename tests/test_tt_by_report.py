@@ -734,6 +734,20 @@ def test_the_top_of_the_list_names_the_chips_and_fpga_boards_that_can_be_used(c)
 
 
 @pytest.mark.django_db
+def test_the_chips_that_can_be_used_are_named_the_newest_first_and_one_without_a_name_last(c):
+    """Whatever place a KianV row gives its board in its own section."""
+    Board.objects.create(slug="kianv-1", kind="kianv", usb_serial=CHIP6, shuttle="tt06", title="K", sort_order=1)
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    verified_pi("pi-sw2-p7", tt("00000000000000f1", "asic"))
+    verified_pi("pi-sw2-p9", tt("00000000000000f2", "asic", shuttle="ttsky25b"))
+    html = c.get("/").content.decode()
+    assert usable_line(html, "chips") == (
+        'Chips you can use now: <a href="/#card-tt-00000000000000f2">Tiny Tapeout SKY 25b</a>, '
+        '<a href="/#card-kianv-1">Tiny Tapeout 6</a>, '
+        '<a href="/#card-tt-00000000000000f1">a chip that did not give its name (board 00000000000000f1)</a>.')
+
+
+@pytest.mark.django_db
 def test_the_top_of_the_list_says_when_nothing_can_be_used(c):
     chip_row()
     html = c.get("/").content.decode()
