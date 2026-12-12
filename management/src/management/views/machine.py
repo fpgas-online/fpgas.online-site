@@ -63,7 +63,7 @@ BOOT_TITLE = ("a boot: one power-on of the Pi, named by the id its kernel gives 
 START_TITLE = ("why the boot it is running began, as the Pi's chip remembers it: a power-on reset (its power came on, or its "
                "reset line was pulled; a Pi 4B older than Rev 1.4 can say it after a reboot too, so it does not prove that "
                "the power was away), or a restart that kept the power (a reboot or a watchdog); unknown: the chip's value "
-               "says neither; –: its Pi root does not say")
+               "says neither; could not be read: the Pi's kernel log says why; –: its Pi root does not say")
 # Each board kind's page on the docs site. A kind with no page links nothing. A check links its own section of the
 # checks page (check_docs, #140), one target a check, from its header and its marks alike.
 BOARD_DOCS = {
@@ -679,7 +679,8 @@ def machine_json(request, serial):
                  | null (not started), "offered": bool, "offered_reason": null | why not, "board_page": null | its
                  visitor page, "online": bool (its last status), "first_seen", "last_seen" | null, "checked" | null,
                  "uptime_s" | null (null once it stops checking in), "boot_id" | null, "start": null (its Pi root
-                 does not say) | {"reason": "power-on-reset" | "restart" | "unknown", "rsts": the chip's PM_RSTS}: why that
+                 does not say) | {"reason": "power-on-reset" | "restart" | "unknown" | "unreadable", "rsts": the
+                 chip's PM_RSTS, null when unreadable}: why that
                  boot began, "setup_port": bool,
                  "cameras": [as the registration lists them] | null,
                  "site_power_cycle": null | {"at", "result": "started" | "done" | "failed" | "abandoned" | "not-sent",

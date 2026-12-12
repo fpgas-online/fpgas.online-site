@@ -75,7 +75,7 @@
     <tr><th scope="row" title="whether its last status said it is online"><a class="mgmt-goto" href="#events">Online</a></th><td><span class="badge {% if machine.online %}online{% else %}offline{% endif %}">{% if machine.online %}online{% else %}offline{% endif %}</span></td></tr>
     <tr><th scope="row" title="{{ registration_title }}"><a class="mgmt-goto" href="#registrations">First registered</a></th><td>{{ first_seen }}</td></tr>
     <tr><th scope="row" title="{{ boot_title }}"><a class="mgmt-goto" href="#events">Boot</a></th><td><code>{{ machine.last_boot_id|default:"–" }}</code></td></tr>
-    <tr><th scope="row" title="{{ start_title }}"><a class="mgmt-goto" href="#events">Start</a></th><td{% if start %} title="PM_RSTS {{ start.rsts }}"{% endif %}>{{ start.text|default:"–" }}</td></tr>
+    <tr><th scope="row" title="{{ start_title }}"><a class="mgmt-goto" href="#events">Start</a></th><td{% if start.rsts %} title="PM_RSTS {{ start.rsts }}"{% endif %}>{{ start.text|default:"–" }}</td></tr>
     <tr><th scope="row" title="{{ head_titles.root }}"><a class="mgmt-goto" href="#registrations">Root</a></th><td title="{{ root.title }}">{{ root.text }}{% if root_note %} <span class="mgmt-reason">{{ root.title }}</span>{% endif %}</td></tr>
   </tbody>
 </table>
