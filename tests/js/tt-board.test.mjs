@@ -234,3 +234,44 @@ test("the clock of an upload goes with its load, and only when one was given", a
   assert.deepEqual(none.sent[1], ["/api/board/fpga-1/designs/mine/enable", {}], "the clock stays as it is");
   assert.equal(none.el("tt-gallery-msg").textContent, "mine is running");
 });
+
+const LISTED = [
+  { name: "tt_um_a", title: "Counter", source: "demo", author: "us", description: "counts", clock_hz: 10 },
+  { name: "tt_um_crc32", title: "", source: "upload", author: "", description: "", clock_hz: null },
+  { name: "ttsky26a_x", title: "", source: "library", author: "", description: "", clock_hz: null },
+];
+const titles = (list) => list.children.map((li) => li.all("h4").map((h) => h.text)[0] || li.text);
+
+test("visitors' uploads stand apart from the ready-made designs", async () => {
+  const p = await designsPage({ enabled: "tt_um_crc32", designs: LISTED });
+  assert.deepEqual(titles(p.el("tt-gallery-list")), ["Counter"]);
+  assert.deepEqual(titles(p.el("tt-upload-list")), ["tt_um_crc32"]);
+  const [upload] = p.el("tt-upload-list").children;
+  assert.equal(upload.all("button")[0].text, "Running");
+  assert.equal(upload.all("p")[0].hidden, true, "an upload has no description");
+  assert.equal(p.el("tt-running").hidden, true, "the list itself shows what runs");
+  const none = await designsPage({ enabled: "tt_um_a", designs: LISTED.slice(0, 1) });
+  assert.deepEqual(titles(none.el("tt-upload-list")), ["No uploads on this board now."]);
+});
+
+test("what runs and is in no list is said", async () => {
+  const shown = async (enabled) => {
+    const { hidden, text } = (await designsPage({ enabled, designs: LISTED })).el("tt-running");
+    return [hidden, text];
+  };
+  const [hidden, idle] = await shown("idle_display");
+  assert.equal(hidden, false);
+  assert.match(idle, /^Running now: the idle display, a moving pattern/);
+  assert.deepEqual(await shown("tt_um_gone"), [false, "Running now: tt_um_gone, which is not in the lists below."]);
+  assert.deepEqual(await shown(null), [false, "The board does not say which design is running."]);
+  assert.equal((await shown("ttsky26a_x"))[0], true, "a running library design has its card");
+});
+
+test("a load holds the Run buttons of both lists", async () => {
+  const p = await designsPage({ enabled: null, designs: LISTED });
+  const buttons = ["tt-gallery-list", "tt-upload-list"].map((id) => p.el(id).all("button")[0]);
+  const load = buttons[0].onclick();
+  assert.deepEqual(buttons.map((button) => button.disabled), [true, true]);
+  await load;
+  assert.deepEqual(p.sent, [["/api/board/fpga-1/designs/tt_um_a/enable", { clock_hz: 10 }]]);
+});

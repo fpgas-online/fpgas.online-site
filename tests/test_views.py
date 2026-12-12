@@ -379,6 +379,16 @@ def test_the_upload_says_what_the_file_is_and_leads_to_how_to_make_one(c, boards
     assert "How to run your own design" in c.get("/docs/").content.decode()
 
 
+def test_the_gallery_has_a_heading_for_the_ready_made_designs_and_one_for_uploads(c, boards, settings):
+    settings.TTSITE_LIBRARY_BASE_URL = "https://archive.example/vga/"
+    html = c.get("/board/fpga-1/").content.decode()
+    places = [html.index(part) for part in (
+        "<h2>Designs on this board</h2>", 'id="tt-running"', "<h3>Ready-made designs</h3>", 'id="tt-gallery-list"',
+        "<h3>Visitors' uploads</h3>", "They go when its Raspberry Pi restarts", 'id="tt-upload-list"',
+        "<h3>VGA library</h3>", "<h3>Upload your own bitstream</h3>")]
+    assert places == sorted(places)
+
+
 def test_asic_board_page_has_no_gallery(c, boards):
     html = c.get("/board/tt06/").content.decode()
     assert 'id="tt-gallery"' not in html and 'id="tt-upload"' not in html

@@ -13,7 +13,7 @@ CHIP_PAGES = {
 }
 
 # Every shuttle, the oldest first, with the name that follows "Tiny Tapeout": the list's order, and how a page names a
-# chip. Order and names are those of https://index.tinytapeout.com/index.json, the list the Commander reads, on 12 December
+# chip. Order and names are those of https://index.tinytapeout.com/index.json, Tiny Tapeout's own list, on 12 December
 # 2026 (with "0.3" for its "0p3"). tt01 and tt10 are not in it; each stands by its number.
 SHUTTLES = {
     "tt01": "1", "tt02": "2", "tt03": "3", "tt03p5": "3.5", "tt04": "4", "tt05": "5", "tt05of": "5 Open Frame",

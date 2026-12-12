@@ -50,7 +50,12 @@
   <section class="tt-gallery" id="tt-gallery" data-api-base="{{ board.api_base }}">
     <h2>Designs on this board</h2>
     <p id="tt-gallery-msg" class="tt-msg" hidden></p>
+    <p id="tt-running" hidden></p>
+    <h3>Ready-made designs</h3>
     <ul id="tt-gallery-list" class="tt-design-list"><li class="tt-design tt-design--loading">Loading designs from the Pi&hellip;</li></ul>
+    <h3>Visitors' uploads</h3>
+    <p class="tt-help">Designs that people who used this board uploaded. They go when its Raspberry Pi restarts, as it does at every power cycle.</p>
+    <ul id="tt-upload-list" class="tt-design-list"></ul>
     {% if library_enabled %}<section class="tt-library" id="tt-library">
       <h3>VGA library</h3>
       <p class="tt-help">Prebuilt FPGA bitstreams of Tiny Tapeout VGA designs from the <a href="{{ library_base_url }}" target="_blank" rel="noopener">VGA archive</a>. Load one to run it on this board.</p>

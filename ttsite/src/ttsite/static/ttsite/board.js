@@ -192,7 +192,11 @@ function mount() {
   if (gallery) {
     const MAX_BITSTREAM_BYTES = 262144; // keep in sync with daemon.MAX_BITSTREAM_BYTES server-side
     const api = gallery.dataset.apiBase;
-    const list = document.getElementById('tt-gallery-list');
+    const list = document.getElementById('tt-gallery-list');  // the ready-made designs
+    const uploads = document.getElementById('tt-upload-list');  // what visitors uploaded
+    const running = document.getElementById('tt-running');
+    const IDLE_NAME = 'idle_display';  // the daemon's name for the pattern it loads itself; library.py has it too
+    const clearLists = () => { list.innerHTML = ''; uploads.innerHTML = ''; running.hidden = true; };
     const msg = document.getElementById('tt-gallery-msg');
     const showMsg = (text, isError) => { msg.hidden = !text; msg.textContent = text || ''; msg.className = 'tt-msg' + (isError ? ' tt-msg--error' : ''); };
     const fmtErr = (b) => (b && b.error ? b.error + (b.detail ? ' — ' + b.detail : '') : 'unexpected error');
@@ -207,6 +211,7 @@ function mount() {
       held.forEach((btn) => { btn.disabled = true; });
       return () => held.forEach((btn) => { btn.disabled = false; });
     };
+    const holdRuns = () => holdButtons([list, uploads].flatMap((ul) => [...ul.querySelectorAll('button')]));
     // the VGA library panel, when the page has one (TTSITE_LIBRARY_BASE_URL set) and library.js loaded
     const librarySection = document.getElementById('tt-library');
     const libraryBody = document.getElementById('tt-library-body');
@@ -228,7 +233,7 @@ function mount() {
         setHidden: (hidden) => { librarySection.hidden = hidden; },
         // a library load disables every Run button too; as in enable(), a re-rendered gallery has fresh buttons
         setBusy: (on) => {
-          if (on) { release = holdButtons(document.querySelectorAll('#tt-gallery-list button, #tt-upload button')); }
+          if (on) { release = holdButtons(document.querySelectorAll('#tt-gallery-list button, #tt-upload-list button, #tt-upload button')); }
           else if (release) { release(); release = null; }
         },
         // the gallery titles an enabled library entry from the index
@@ -245,20 +250,35 @@ function mount() {
       try {
         const r = await fetch(api + '/designs', { cache: 'no-store' });
         const b = await readJson(r);
-        if (!r.ok) { list.innerHTML = ''; showMsg(errMsg(b, r), true); return; }
+        if (!r.ok) { clearLists(); showMsg(errMsg(b, r), true); return; }
         render(b);
-      } catch (e) { list.innerHTML = ''; showMsg('Could not reach the Pi: ' + e, true); }
+      } catch (e) { clearLists(); showMsg('Could not reach the Pi: ' + e, true); }
     }
     function render(b) {
       lastDesigns = b;
       if (panel) panel.setDesigns(b);
-      list.innerHTML = '';
+      clearLists();
       // a library entry cached on the Pi shows here only while it is enabled; the panel lists the rest
       const items = (b.designs || []).filter((design) => design.source !== 'library' || b.enabled === design.name);
-      if (!items.length) { list.innerHTML = '<li class="tt-design">No designs on this board yet.</li>'; return; }
+      const isUpload = (design) => design.source === 'upload';
+      draw(list, items.filter((design) => !isUpload(design)), b.enabled, 'No ready-made designs on this board.');
+      draw(uploads, items.filter(isUpload), b.enabled, 'No uploads on this board now.');
+      // what runs and is in neither list has no "Running" button to show it
+      running.hidden = items.some((design) => design.name === b.enabled);
+      running.textContent = b.enabled === IDLE_NAME
+        ? "Running now: the idle display, a moving pattern that the board's Raspberry Pi loads while nobody uses the board. Run a design to replace it."
+        : b.enabled ? 'Running now: ' + b.enabled + ', which is not in the lists below.'
+          : 'The board does not say which design is running.';
+    }
+    function draw(into, items, enabled, none) {
+      if (!items.length) {
+        const li = document.createElement('li'); li.className = 'tt-design'; li.textContent = none;
+        into.appendChild(li);
+        return;
+      }
       items.forEach((design) => {
         const li = document.createElement('li');
-        const isRunning = b.enabled === design.name;
+        const isRunning = enabled === design.name;
         li.className = 'tt-design' + (isRunning ? ' tt-design--enabled' : '');
         // /designs carries no metadata for a library entry: its title comes from the site's index
         const title = design.source === 'library' && panel ? panel.title(design.name) : null;
@@ -267,6 +287,7 @@ function mount() {
         const badge = document.createElement('span'); badge.className = 'tt-badge tt-badge--' + source; badge.textContent = design.source;
         h.appendChild(badge);
         const p = document.createElement('p'); p.textContent = (design.author ? 'by ' + design.author + ' — ' : '') + (design.description || '');
+        p.hidden = !p.textContent;  // an upload comes with a name only
         const run = document.createElement('button'); run.className = 'tt-btn'; run.type = 'button';
         run.textContent = isRunning ? 'Running' : 'Run';
         run.disabled = isRunning;
@@ -278,12 +299,12 @@ function mount() {
           const a = document.createElement('a'); a.href = safe; a.target = '_blank'; a.rel = 'noopener'; a.textContent = label + ' ↗'; a.className = 'tt-design-link';
           li.appendChild(a);
         });
-        list.appendChild(li);
+        into.appendChild(li);
       });
     }
     async function enable(name, clockHz) {
       showMsg('Loading ' + name + '…', false);
-      const releaseButtons = holdButtons(list.querySelectorAll('button'));
+      const releaseButtons = holdRuns();
       if (panel) panel.busy(true);
       try {
         const r = await fetch(api + '/designs/' + encodeURIComponent(name) + '/enable', {
@@ -324,7 +345,7 @@ function mount() {
       showMsg('Uploading…', false);
       // snapshot the buttons: after enable() re-renders, these are detached nodes and
       // re-enabling them is a no-op, so the fresh 'Running' button stays disabled
-      const releaseUpload = holdButtons(list.querySelectorAll('button'));
+      const releaseUpload = holdRuns();
       if (panel) panel.busy(true);
       try {
         const r = await fetch(api + '/bitstream', { method: 'POST', headers: { 'X-CSRFToken': csrf() }, body: fd });
