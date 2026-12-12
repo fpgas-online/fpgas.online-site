@@ -21,7 +21,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     // The PoE endpoints answer JSON: {"state": ...} on success, {"error": ...}
     // with a 4xx/5xx otherwise. Put either in the status box, so a refused
-    // power cycle no longer looks like a successful one.
+    // power cycle no longer looks like a successful one. The box says what a
+    // power cycle means for a visitor; the answer itself is in the console.
     function show_poe_result(what){
         return function(response){
             return response.json().then(function(json){
@@ -31,7 +32,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     addTextAndScrollToBottom(what + ': PoE ' + json.state);
                 } else if (Array.isArray(json[PiID])) {
                     // /snmp/toggle answers {"<port>": ["off", "on"]}
-                    addTextAndScrollToBottom(what + ': PoE ' + json[PiID].join(' then '));
+                    addTextAndScrollToBottom(what + ': the power was cut and restored. The board is back in about two '
+                        + 'minutes, and the terminal and the camera then connect again by themselves.');
                 }
                 console.log(json);
             });
@@ -171,6 +173,11 @@ function PiStatus(PiID, PiSwitch, PiName) {
     document.getElementById('reset'+PiID).onclick = function(e) {
 
         e.preventDefault();
+
+        if (!confirm("Reset this board? Everyone using it will be interrupted, and the files on its Raspberry Pi, "
+                     + "uploads included, will be lost.")) {
+            return;
+        }
 
         // A fresh socket now, rather than whenever the backoff would next
         // retry, so none of the boot messages are missed.
