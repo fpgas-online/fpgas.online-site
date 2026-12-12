@@ -123,11 +123,12 @@ def test_two_boards_on_one_pi_are_both_named(c):
 @pytest.mark.django_db
 def test_a_tiny_tapeout_board_has_its_page_on_any_port_and_the_old_address_leads_to_the_list(c):
     """#188: /fpgas/tt.html was one page for the board on port 21, and a 404 for a board anywhere else."""
-    verified_pi("pi-sw1-p7", ("tt", "tt-fpga"))
+    verified_pi("pi-sw1-p7", ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": "4df39a7a6856f86f"}))
     old = c.get("/fpgas/tt.html")
     assert (old.status_code, old["Location"]) == (302, "/fpgas/")
     assert 'href="pi-sw1-p7.html"' in c.get("/fpgas/").content.decode()
-    assert "Accessing pi-sw1-p7 &mdash; TT FPGA" in c.get("/fpgas/pi-sw1-p7.html").content.decode()
+    page = c.get("/fpgas/pi-sw1-p7.html").content.decode()
+    assert '<h1 data-hostname="pi-sw1-p7">TT FPGA 4df39a7a6856f86f</h1>' in page
 
 
 @pytest.mark.django_db
