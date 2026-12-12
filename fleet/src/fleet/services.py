@@ -64,21 +64,22 @@ def register_document(doc, retained=False):
 
 
 # why a Pi's boot began (fpgas.online-setup-pi, onpi/restart-reason): a power-on reset (its power came on, or its reset
-# line was pulled), a restart that kept the power (a reboot or a watchdog), or the chip's value says neither
-START_REASONS = ("power-on-reset", "restart", "unknown")
+# line was pulled), a restart that kept the power (a reboot or a watchdog), or the chip's value says neither. The
+# word it sends, and the words a page shows for it
+START_REASONS = {"power-on-reset": "power-on reset", "restart": "restarted, power kept", "unknown": "unknown"}
 _RSTS = re.compile(r"0x[0-9a-fA-F]{1,8}")
 
 
 def start_reason(serial, sent):
-    """A status's "start" as it is kept, None for none (an older Pi root sends no such key, a board that cannot tell
-    sends null) and for one that cannot be read, which is logged."""
+    """A start as a status sends it, or as it is stored: {"reason", "rsts"}, None for none (an older Pi root sends no
+    such key, a board that cannot tell sends null) and for one that cannot be read, which is logged."""
     if sent is None:
         return None
     if isinstance(sent, dict):
         reason, rsts = sent.get("reason"), sent.get("rsts")
-        if reason in START_REASONS and isinstance(rsts, str) and _RSTS.fullmatch(rsts):
+        if isinstance(reason, str) and reason in START_REASONS and isinstance(rsts, str) and _RSTS.fullmatch(rsts):
             return {"reason": reason, "rsts": rsts}
-    log.warning("status of %s: unreadable start %.100r ignored", serial, sent)
+    log.warning("%s: unreadable start %.100r ignored", serial, sent)
     return None
 
 

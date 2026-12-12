@@ -51,7 +51,7 @@ def test_why_a_boot_began_is_kept_with_that_boot_alone():
     register_document(DOC)
     serial, start = "c36b093f773d46b8", {"reason": "power-on-reset", "rsts": "0x1000"}
     beat = {"online": True, "boot_id": "b1", "uptime_s": 61, "start": start}
-    assert status(serial, beat).last_start == start
+    assert status(serial, beat, retained=True).last_start == start  # the broker's copy names its own boot too
     status(serial, {"online": False, "reason": "connection-lost"})  # the will says nothing about the boot
     assert Machine.objects.get().last_start == start
     assert status(serial, {**beat, "boot_id": "b2", "start": None}).last_start is None  # a board that cannot tell

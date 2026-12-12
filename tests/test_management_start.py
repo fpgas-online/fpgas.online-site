@@ -23,5 +23,20 @@ def test_the_pis_page_and_machine_json_say_why_its_boot_began(settings, start, w
     machine.save()
     client = Client(HTTP_HOST="welland.fpgas.online")
     html = client.get(f"/fleet/{machine.serial}/").content.decode()
+    assert "a power-on reset (its power came on, or its reset line was pulled)" in html  # on the header
     assert re.search(r">Start</a></th><td(.*?)>(.*?)</td>", html).groups() == (title, words)
     assert client.get(f"/fleet/{machine.serial}/machine.json").json()["machine"]["start"] == start
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("stored", [{"reason": "bogus", "rsts": "0x1"}, {"rsts": "0x1"}, {"reason": ["restart"], "rsts": "0x1"}, "text", [1]])
+def test_a_stored_start_this_version_does_not_know_breaks_no_page(settings, stored):
+    """services.status() stores none, but a newer version of the site may have, before a step back."""
+    settings.DOMAIN_NAME = "welland.fpgas.online"
+    machine = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    machine.last_start = stored
+    machine.save()
+    client = Client(HTTP_HOST="welland.fpgas.online")
+    got = client.get(f"/fleet/{machine.serial}/")
+    assert got.status_code == 200 and re.search(r">Start</a></th><td>–</td>", got.content.decode())
+    assert client.get(f"/fleet/{machine.serial}/machine.json").json()["machine"]["start"] is None

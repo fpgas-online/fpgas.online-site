@@ -18,7 +18,14 @@ from django.utils.html import format_html
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from fleet.models import BootEvent, Machine
-from fleet.services import FPGA_STAGES, SETUP_PORT_REASON, SETUP_PORT_STATE, on_setup_port
+from fleet.services import (
+    FPGA_STAGES,
+    SETUP_PORT_REASON,
+    SETUP_PORT_STATE,
+    START_REASONS,
+    on_setup_port,
+    start_reason,
+)
 from fleet.timeago import ago_time, exact
 
 from fleet import hwid, jsonview, labelart
@@ -56,7 +63,6 @@ BOOT_TITLE = ("a boot: one power-on of the Pi, named by the id its kernel gives 
 START_TITLE = ("why the boot it is running began, as the Pi's chip remembers it: a power-on reset (its power came on, or its "
                "reset line was pulled), or a restart that kept the power (a reboot or a watchdog); – when its Pi root "
                "does not say")
-START_WORDS = {"power-on-reset": "power-on reset", "restart": "restarted, power kept", "unknown": "unknown"}
 # Each board kind's page on the docs site. A kind with no page links nothing. A check links its own section of the
 # checks page (check_docs, #140), one target a check, from its header and its marks alike.
 BOARD_DOCS = {
@@ -430,6 +436,7 @@ def _page(request, facts):
     history_groups = facts.history_groups
     boot = boot_mark(host, timezone.localtime(host.checked).strftime("%-d %b %H:%M") if host.checked else "")[0]
     root, root_note = root_cell(entry)
+    start = start_reason(entry.serial, entry.last_start)
     return render(request, "management/machine.html", {
         # its switch port's row, as the switch port dashboard draws it, with the PoE and link buttons (round 6 item 6)
         "switch_port": facts.switch_port, "switch_head_titles": switches.head_titles(),
@@ -475,7 +482,7 @@ def _page(request, facts):
                            jsonview.render(snap.document)) for snap in facts.snapshots],
         "root": root, "root_note": root_note,
         "registration_title": REGISTRATION_TITLE, "boot_title": BOOT_TITLE,
-        "start_title": START_TITLE, "start": START_WORDS[entry.last_start["reason"]] if entry.last_start else "",
+        "start_title": START_TITLE, "start": start and {"text": START_REASONS[start["reason"]], "rsts": start["rsts"]},
         "events": facts.events, "event_kind_titles": EVENT_KIND_TITLES,
         "zone": localtime.zone_name(),
         "fleet": _url(request, "fleet-list"),
@@ -594,7 +601,8 @@ def _document(request, facts, console_limit=None):
             "first_seen": network.utc(entry.first_seen), "last_seen": network.utc(entry.last_seen),
             "checked": network.utc(host.checked),
             "uptime_s": entry.last_uptime_s if host.uptime else None,  # null: 0 ("none reported") or not checking in
-            "boot_id": _null(entry.last_boot_id), "start": entry.last_start, "setup_port": host.setup_port, "cameras": _cameras(entry),
+            "boot_id": _null(entry.last_boot_id), "start": start_reason(entry.serial, entry.last_start),
+            "setup_port": host.setup_port, "cameras": _cameras(entry),
             "site_power_cycle": {"at": network.utc(facts.site_cycle.at), "result": facts.site_cycle.result,
                                  "reason": facts.site_cycle.reason} if facts.site_cycle else None,
             "root": rootbuild.entry(entry),
