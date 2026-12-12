@@ -304,10 +304,12 @@ def found_boards():
 _BOARD_KEY = re.compile(r"board(0|[1-9][0-9]{0,2})")
 # No Pi carries more boards than this; further entries are not read.
 MAX_BOARDS = 16
+# No board's `board<i>_tests` is longer; the rest is not read.
+MAX_TESTS = 2000
 # A `board<i>` entry that is not "<board> <variant> <result>". It is kept, so
 # that a Pi whose report cannot be read is not mistaken for one that
 # reported no board.
-UNREADABLE = {"board": "", "variant": "", "result": "", "reason": "", "identity": {}}
+UNREADABLE = {"board": "", "variant": "", "result": "", "reason": "", "tests": {}, "identity": {}}
 
 
 def _reported_boards(detail):
@@ -325,9 +327,11 @@ def _reported_boards(detail):
         identity = {key[len(prefix):]: str(value) for key, value in detail.items()
                     if isinstance(key, str) and key.startswith(prefix)}
         reason = detail.get(f"board{index}_reason", "")
+        tests = detail.get(f"board{index}_tests", "")
+        tests = [word.partition("=") for word in tests[:MAX_TESTS].split()] if isinstance(tests, str) else []
         boards.append({"board": name, "variant": "" if variant == "-" else variant,
                        "result": result, "reason": reason if isinstance(reason, str) else "",
-                       "identity": identity})
+                       "tests": {name: said for name, _, said in tests if said}, "identity": identity})
     return boards
 
 
@@ -348,8 +352,9 @@ def fpga_reports(serials=None):
     gives it, and `boards` the boards its `fpga-verified` event reported
     ([] while the check is running again, or when it named none).
 
-    Each board is {"board", "variant", "result", "reason", "identity"}:
-    `reason` is the check's `board<i>_reason` ("" when it sent none), and `board` is the
+    Each board is {"board", "variant", "result", "reason", "tests", "identity"}:
+    `reason` is the check's `board<i>_reason` ("" when it sent none), `tests` is {test: its
+    result} from `board<i>_tests` ("sdk=pass wiring=fail"), in its order, and `board` is the
     name in `board<i>` (fpgas-verify's board module: "acorn", "tt", ...),
     `variant` is "" when none was decided, and `identity` holds the
     `board<i>_identity_*` fields. The identity's own `kind` is not used for
@@ -703,9 +708,15 @@ def latest_gateway_lease(machine):
     return machine.gateway_records.filter(kind="lease").order_by("-at", "-id").first()
 
 
+def gateway_acks():
+    """Every lease record that is a DHCPACK from the gateway for an IPv4 address (doc["acked_at"] set: a new lease or
+    a renewal, not a del, a release, or dnsmasq's re-read at its own start), the newest first. IPv4 only, because its
+    times are shown beside the Pi's IPv4 lease (site #193)."""
+    return (GatewayRecord.objects.filter(kind="lease", doc__family=4, doc__acked_at__isnull=False)
+            .exclude(doc__acked_at=None).order_by("-at", "-id"))
+
+
 def latest_gateway_ack(machine):
-    """The newest lease record that is a DHCPACK from the gateway to `machine` (doc["acked_at"] set: a new lease or a
-    renewal, not a del, a release, or dnsmasq's re-read at its own start), or None. Its doc["acked_at"] is the
-    gateway's half of the registry's network.last_ack."""
-    return (machine.gateway_records.filter(kind="lease", doc__acked_at__isnull=False)
-            .exclude(doc__acked_at=None).order_by("-at", "-id").first())
+    """The newest of `machine`'s gateway_acks(), or None. Its doc["acked_at"] is the gateway's half of the registry's
+    network.last_ack."""
+    return gateway_acks().filter(machine=machine).first()
