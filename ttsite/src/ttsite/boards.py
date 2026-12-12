@@ -170,7 +170,7 @@ class Reported:
     check_reason: str  # the check's own words for that result ("" when it gave none)
     tests: dict = field(hash=False, compare=False)  # {test: its result}, in the check's order
     state: str  # the Pi's check this boot: "pass", "fail", "verifying", "" (not started), ...
-    offered: bool  # the board is named this boot and its Pi is offered (fleet.services.is_offered), as at /fpgas/
+    offered: bool  # the board is named this boot and its Pi is offered (fleet.services.is_offered), as at /fpgas/; not held
     pi: Pi  # where it is now: the Pi's own registration
     pi_serial: str
     machine: int  # its Pi's row
@@ -258,13 +258,16 @@ def reported(usb_serials=None):
                 f"its Raspberry Pi's boot check did not name it this boot (the check's result: {machine['state'][:20]})")
         board = now.get(serial, last)
         kind, reason = kind_of(board)
+        hold = next((hold for named, hold in zip(machine["last_boards"], machine.get("holds", ()), strict=False)
+                     if named["board"] == "tt" and usb_serial_of(named) == serial), None)
         boards[serial] = Reported(
             usb_serial=serial, kind=kind, reason=reason, identity=board.get("identity", {}),
             result=str(board["result"])[:20],
             check_reason=_said(board, "reason", MAX_REASON), tests=board["tests"],
-            state=str(machine["state"])[:20], offered=current and bool(machine.get("offered")),
+            state=str(machine["state"])[:20], offered=current and bool(machine.get("offered")) and hold is None,
             pi=pi, pi_serial=machine["serial"], machine=machine["machine"],
-            checked_in=machine["checked_in"], last_seen=machine["last_seen"], held=machine.get("held"), current=current, waiting=waiting, at=machine["last_report_at"])
+            checked_in=machine["checked_in"], last_seen=machine["last_seen"], held=hold, current=current, waiting=waiting,
+            at=machine["last_report_at"])
     return boards
 
 

@@ -123,6 +123,7 @@ class BoardHold(models.Model):
     itself at `until`. Kept after that: who held which board, when and why."""
 
     board = models.CharField(max_length=40)  # the value on its label that its check reads: a DNA, a USB serial
+    kind = models.CharField(max_length=40)  # its type, as the check calls it ("acorn")
     label = models.CharField(max_length=100)  # that label as printed, when it was held
     pi_serial = models.CharField(max_length=32)  # the Pi it was on then
     since = models.DateTimeField(auto_now_add=True)

@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 from fleet.models import BoardHold, BootEvent
-from fleet.services import held_words, reporting_machines
+from fleet.services import board_value, held_words, reporting_machines
 
 from management.fpga import report_boards
 
@@ -15,16 +15,18 @@ LISTED = 20
 
 
 def named(label):
-    """(the board's value, its label, the serial of its Pi): the one board of any Pi's last report that `label` names,
+    """(the board's value, its kind, its label, the serial of its Pi): the one board of any Pi's last report that `label` names,
     by the name on its label, by the value under it or by both. CommandError when none or several have it."""
     machines = [m for m in reporting_machines() if m["last_report"]]
     details = dict(BootEvent.objects.filter(pk__in=[m["last_report"] for m in machines]).values_list("pk", "detail"))
     found, without = {}, False
     for machine in sorted(machines, key=lambda m: m["last_report"]):  # a board two Pis name is on the last to do so
-        for board in report_boards(details.get(machine["last_report"], {})):
+        shown = report_boards(details.get(machine["last_report"], {}))
+        for board, read in zip(shown, machine["last_boards"], strict=True):
             if label and label in (board["id"], board["label"], board["name"]):
-                if board["id"]:
-                    found[board["id"]] = (board["id"], board["label"], machine["serial"])
+                value = board_value(read)
+                if value:
+                    found[value] = (value, read["board"], board["label"], machine["serial"])
                 else:
                     without = True
     if len(found) == 1 and not without:
@@ -33,15 +35,15 @@ def named(label):
         raise CommandError(f"{label!r} has no value that its boot check reads, so it cannot be told from another one")
     if not found:
         raise CommandError(f"no Raspberry Pi has reported a board {label!r}: give the name or the value on its label, as /fleet/ shows them")
-    raise CommandError(f"{label!r} names several boards: " + ", ".join(said for _, said, _ in found.values()))
+    raise CommandError(f"{label!r} names several boards: " + ", ".join(said for _, _, said, _ in found.values()))
 
 
 class Command(BaseCommand):
     help = ("Keep one board from visitors for a while, although it works. A hold takes the board off the lists and its "
             "page and upload away, through restarts and boot checks, and ends by itself. IT IS NOT A LOCK: it does not stop "
-            "a power cut, nor somebody who has the ssh command or an open terminal. A Raspberry Pi with several "
-            "boards is held whole, and the site does not power cycle it by itself meanwhile. WHO and WHY are shown on "
-            "public pages.")
+            "a power cut, nor somebody who has the ssh command, an open terminal or an open Tiny Tapeout page. The "
+            "site does not power cycle its Raspberry Pi by itself meanwhile. WHO and WHY are shown on public pages. Run it "
+            "as the site's own user.")
 
     def add_arguments(self, parser):
         actions = parser.add_subparsers(dest="action", required=True)
@@ -70,13 +72,13 @@ class Command(BaseCommand):
         by, why = self._words(by, why)
         if not 1 <= minutes <= MAX_MINUTES:
             raise CommandError(f"--minutes must be 1 to {MAX_MINUTES}")
-        board, said, pi_serial = named(label)
+        board, kind, said, pi_serial = named(label)
         now = timezone.now()
         # pages give the end to the minute: the hold is never over before the minute it names begins
         until = (now + datetime.timedelta(minutes=minutes, seconds=59)).replace(second=0, microsecond=0)
         with transaction.atomic():  # no moment without a hold between the old one and the new
             before = self._running(board, now).update(cleared_at=now, cleared_by=by, cleared_why="held anew")
-            hold = BoardHold.objects.create(board=board, label=said, pi_serial=pi_serial, until=until, by=by, why=why)
+            hold = BoardHold.objects.create(board=board, kind=kind, label=said, pi_serial=pi_serial, until=until, by=by, why=why)
         self.stdout.write(f"{said}: {held_words(hold)}, by {by}: {why}" + (" (in place of the hold it had)" if before else ""))
         self.stdout.write("It is not a lock: a power cut, the ssh command and an open terminal still reach it.")
 

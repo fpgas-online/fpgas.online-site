@@ -13,7 +13,9 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
 from django.utils import timezone
 from fleet.models import BoardHold, BootEvent, Machine, SitePowerCycle
-from fleet.services import held, offered_hosts
+from fleet.services import held, held_words
+from management.fpga import report_boards
+from pibfpgas.pis import offered
 from pibfpgas.poe import registered_on
 
 from fleet import recovery
@@ -45,6 +47,10 @@ def hold_set(label=DNA, minutes=45, why="fallback test"):
 def over():
     """The time of every hold has come."""
     BoardHold.objects.update(until=timezone.now() - datetime.timedelta(seconds=1))
+
+
+def offered_now():
+    return [pi.hostname for pi in offered()]
 
 
 def get(c, path):
@@ -99,7 +105,7 @@ def test_a_hold_outlives_a_restart_and_a_check_that_passes(c):
     Machine.objects.filter(pk=m.pk).update(online=True, last_seen=timezone.now(), last_boot_id="b2")
     BootEvent.objects.create(machine=m, boot_id="b2", stage="fpga-verified", ts=timezone.now(),
                              detail={"result": "pass", **verified_detail([WILLOW])})
-    assert offered_hosts() == {} and WORDS.search(get(c, f"/fpgas/{HOST}.html"))
+    assert offered_now() == [] and WORDS.search(get(c, f"/fpgas/{HOST}.html"))
 
 
 def test_a_check_that_cannot_read_the_boards_value_does_not_end_the_hold(c):
@@ -107,14 +113,120 @@ def test_a_check_that_cannot_read_the_boards_value_does_not_end_the_hold(c):
     hold_set()
     BootEvent.objects.create(machine=m, boot_id="b1", stage="fpga-verified", ts=timezone.now(),
                              detail={"result": "pass", **verified_detail([("acorn", "cle-215+")])})
-    assert offered_hosts() == {}
+    assert offered_now() == []
 
 
 def test_a_hold_follows_the_board_to_another_pi(c):
     verified_pi(HOST, WILLOW)
     hold_set()
     moved = verified_pi(NEXT, WILLOW)
-    assert offered_hosts() == {} and moved.pk in held()
+    assert offered_now() == [] and moved.pk in held()
+
+
+def check(m, *boards, result="pass"):
+    """Another boot check of a machine, in the boot it runs."""
+    return BootEvent.objects.create(machine=m, boot_id="b1", stage="fpga-verified", ts=timezone.now(),
+                                    detail={"result": result, **verified_detail(list(boards))})
+
+
+def test_swapped_boards_hold_the_held_one_only(c):
+    """Nobody holds acorn-holly: the Pi that the hold began on does not keep it from visitors."""
+    here, there = verified_pi(HOST, WILLOW), verified_pi(NEXT, OTHER)
+    hold_set()
+    check(here, OTHER)
+    check(there, WILLOW)
+    assert offered_now() == [HOST] and "acorn-willow" in get(c, "/fpgas/").split('<p id="held">')[1].split("</p>")[0]
+
+
+@pytest.mark.parametrize("read", [None, DNA[:-2]])
+def test_a_moved_board_stays_held_when_its_value_is_not_read(c, read):
+    here, there = verified_pi(HOST, WILLOW), verified_pi(NEXT, OTHER)
+    hold_set()
+    check(here, OTHER)
+    check(there, WILLOW)
+    check(there, ("acorn", "cle-215+", {"dna": read} if read else {}))
+    assert offered_now() == [HOST]
+    check(here, ("acorn", "cle-215+"))  # it read acorn-holly since: the board it cannot read now is not the held one
+    assert offered_now() == [HOST]
+
+
+def test_a_value_in_capitals_is_the_same_value(c):
+    m = verified_pi(HOST, WILLOW)
+    hold_set()
+    check(m, ("acorn", "cle-215+", {"dna": DNA.upper().replace("X", "x")}))
+    assert offered_now() == []
+
+
+def test_a_board_of_another_kind_without_a_value_is_not_the_held_one(c):
+    m = verified_pi(HOST, WILLOW)
+    hold_set()
+    check(m, ("fomu", "evt"))
+    assert offered_now() == [HOST]
+
+
+def test_two_boards_on_one_pi_are_held_one_by_one(c, settings):
+    tt = Client(HTTP_HOST=settings.TTSITE_HOST)
+    address, panel = f"/board/tt-{TT_SERIAL}/", 'id="tt-commander-panel"'
+    m = verified_pi(HOST, WILLOW, TT)
+    hold_set()
+    assert offered_now() == [] and panel in get(tt, address) and 'id="held"' not in get(tt, address)
+    entry, = c.get("/fleet/registry.json").json()["machines"]
+    assert entry["offered"] is True and entry["held"]["board"] == f"acorn-willow {DNA}"
+    assert c.get(f"/fleet/{m.serial}/machine.json").json()["machine"]["board_page"].endswith(address)
+    hold("clear", DNA, "--by", "x", "--why", "y")
+    hold_set(TT_SERIAL)
+    assert offered_now() == [HOST] and panel not in get(tt, address) and WORDS.search(get(tt, address))
+    assert c.get(f"/fleet/{m.serial}/machine.json").json()["machine"]["board_page"].endswith(f"/fpgas/{HOST}.html")
+    hold_set()
+    entry, = c.get("/fleet/registry.json").json()["machines"]
+    assert entry["offered"] is False
+
+
+def test_a_held_tiny_tapeout_board_changes_nothing_under_fpgas(c):
+    verified_pi(HOST, TT)
+    before = get(c, f"/fpgas/{HOST}.html")
+    hold_set(TT_SERIAL)
+    assert "is on the Tiny Tapeout site" in before and get(c, f"/fpgas/{HOST}.html") == before
+    assert 'id="held"' not in get(c, "/fpgas/")
+
+
+def test_a_held_board_on_the_setup_port_is_not_said_to_come_back(c, monkeypatch):
+    verified_pi(HOST, WILLOW)
+    hold_set()
+    monkeypatch.setattr("pibfpgas.away.on_setup_port", lambda hostname: True)
+    assert not WORDS.search(get(c, f"/fpgas/{HOST}.html"))
+
+
+def test_a_moved_board_is_in_the_list_once(c):
+    verified_pi(HOST, WILLOW)
+    hold_set()
+    verified_pi(NEXT, WILLOW)
+    line = get(c, "/fpgas/").split('<p id="held">')[1].split("</p>")[0]
+    assert line.count("acorn-willow") == 1 and f'href="{NEXT}.html"' in line
+
+
+def test_a_held_board_that_is_silent_for_long_stays_in_the_list(c):
+    m = verified_pi(HOST, WILLOW)
+    hold_set()
+    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=timezone.now() - datetime.timedelta(hours=2))
+    assert 'id="held"' in get(c, "/fpgas/")
+
+
+def test_the_page_of_a_held_board_comes_back_at_the_end(c):
+    verified_pi(HOST, WILLOW)
+    hold_set(minutes=2)
+    again = int(re.search(r'http-equiv="refresh" content="(\d+);', get(c, f"/fpgas/{HOST}.html"))[1])
+    left = (BoardHold.objects.get().until - timezone.now()).total_seconds()
+    assert left <= again <= left + 3
+
+
+def test_of_two_holds_the_later_end_counts(c):
+    m = verified_pi(HOST, WILLOW)
+    hold_set(minutes=90)
+    first = BoardHold.objects.get()
+    BoardHold.objects.create(board=DNA, kind="acorn", label="x", pi_serial=m.serial, by="x", why="y",
+                             until=timezone.now() + datetime.timedelta(minutes=5))
+    assert held() == {m.pk: (first,)}
 
 
 def test_a_hold_ends_by_itself(c):
@@ -136,7 +248,7 @@ def test_a_board_that_is_not_held_keeps_every_control(c, settings):
     before = [strip.sub("", get(client, path)) for client, path in pages]
     hold_set()
     assert [strip.sub("", get(client, path)) for client, path in pages] == before
-    assert set(offered_hosts()) == {"pi-sw2-p7", NEXT}
+    assert offered_now() == ["pi-sw2-p7", NEXT]
 
 
 def test_a_hold_is_no_lock_on_the_switch_port(c):
@@ -169,7 +281,7 @@ def test_the_command_takes_what_the_label_says(c, label):
     hold_set(label)
     assert BoardHold.objects.get().board == DNA
     hold("clear", label, "--by", "fo-acorn", "--why", "test over")
-    assert list(offered_hosts()) == [HOST]
+    assert offered_now() == [HOST]
     ended = BoardHold.objects.get()
     assert (ended.cleared_by, ended.cleared_why) == ("fo-acorn", "test over") and ended.cleared_at
 
@@ -189,6 +301,43 @@ def test_the_command_guesses_nothing(c):
     with pytest.raises(CommandError, match="no hold runs"):
         hold("clear", DNA, "--by", "x", "--why", "y")
     assert not BoardHold.objects.exists()
+
+
+def test_a_label_that_fits_several_boards_is_refused(c, monkeypatch):
+    verified_pi(HOST, WILLOW)
+    verified_pi(NEXT, OTHER)
+    monkeypatch.setattr("management.management.commands.board_hold.report_boards", lambda detail: [
+        {**board, "name": "twins"} for board in report_boards(detail)])
+    with pytest.raises(CommandError, match="'twins' names several boards: acorn-.*, acorn-"):
+        hold_set("twins")
+    for value in (DNA, OTHER[2]["dna"]):
+        hold_set(value)
+    BoardHold.objects.update(label="twins")
+    with pytest.raises(CommandError, match="'twins' names several held boards"):
+        hold("clear", "twins", "--by", "x", "--why", "y")
+    assert len(held()) == 2
+
+
+def test_who_and_why_have_to_fit(c):
+    verified_pi(HOST, WILLOW)
+    with pytest.raises(CommandError, match="--why must say something, in at most 200"):
+        hold_set(why="y" * 201)
+    with pytest.raises(CommandError, match="--by must say something, in at most 100"):
+        hold("set", DNA, "--minutes", "5", "--by", "x" * 101, "--why", "y")
+
+
+def test_a_hold_lasts_to_the_end_of_its_last_minute(c):
+    verified_pi(HOST, WILLOW)
+    before = timezone.now()
+    hold_set(minutes=1)
+    until = BoardHold.objects.get().until
+    assert until.second == 0 and datetime.timedelta(minutes=1) <= until - before <= datetime.timedelta(minutes=2)
+
+
+@pytest.mark.parametrize("left, words", [(119, "in 1 h 59 min"), (60, "in 1 h"), (45, "in 45 min"), (0, "in 0 min"), (-5, "in 0 min")])
+def test_the_words_say_how_long_to_the_minute(left, words):
+    hold = BoardHold(until=timezone.now() + datetime.timedelta(minutes=left, seconds=5))
+    assert held_words(hold).endswith(words)
 
 
 def test_a_new_hold_takes_the_place_of_the_one_that_runs(c):

@@ -249,9 +249,10 @@ def _check(host):
 
 def _offer(host, now, pages):
     """(offered, why not, its visitor page) for one Pi. Every "yes" links a page (rule 20): an offered Pi no visitor
-    page shows is not offered, "no visitor page". A held board's hold comes first: who asks for it, and why."""
-    if host.held is not None:
-        return False, f"{held_words(host.held)}, by {host.held.by}: {host.held.why}", ""
+    page shows is not offered, "no visitor page". A board that is held is on no page: who holds it, and why."""
+    hold = f"{held_words(host.held)}, by {host.held.by}: {host.held.why}" if host.held else ""
+    if hold and not host.offered:
+        return False, hold, ""
     if host.condition != OPERATIONAL:
         try:
             return False, _board_reason(host, now), ""  # the index's Boards rows say the same
@@ -259,7 +260,7 @@ def _offer(host, now, pages):
             return False, str(exc), ""
     page = pages.get(("pi", host.machine.hostname)) or next(
         (pages[("tt", b["usb_serial"])] for b in host.boards if b["usb_serial"] and ("tt", b["usb_serial"]) in pages), "")
-    return (True, "", page) if page else (False, "no visitor page", "")
+    return (True, "", page) if page else (False, hold or "no visitor page", "")
 
 
 def _offered(host, now, pages):
@@ -281,7 +282,7 @@ def _visitor_pages(request, host=FLEET):
     if host is None:
         raise ValueError("_visitor_pages: host is None (leave it out for every page)")
     fleet = host is FLEET
-    if not fleet and (host.condition != OPERATIONAL or host.held is not None):  # _offer reads no page of a host it does not offer
+    if not fleet and not host.offered:  # _offer reads no page of a host it does not offer
         return {}
     # the /fpgas/ pages: by path on a host that has them, else at the site's own address (DOMAIN_NAME, which the
     # /fpgas/ pages need too): tinytapeout.fpgas.online's Acorns are offered at welland.fpgas.online
@@ -299,7 +300,7 @@ def _visitor_pages(request, host=FLEET):
     # tinytapeout.fpgas.online's board pages: on its own host by path, from any other by its address
     base = "" if serves_ttsite(request) else ttsite_address()
     pages.update({("tt", page.live.usb_serial): f"{base}/board/{page.slug}/" for page in tt_pages(serials)
-                  if page.live})
+                  if page.live and page.live.held is None})
     return pages
 
 
@@ -553,8 +554,8 @@ CONDITION_KEYS = {OPERATIONAL: "operational", ATTENTION: "attention", MISSING: "
 
 def hold_entry(hold):
     """The "held" of one machine in registry.json and machine.json: the hold on its board, or None."""
-    return None if hold is None else {"until": hold.until.isoformat(), "since": hold.since.isoformat(), "by": hold.by,
-                                      "why": hold.why}
+    return None if hold is None else {"board": hold.label, "until": hold.until.isoformat(), "since": hold.since.isoformat(),
+                                      "by": hold.by, "why": hold.why}
 
 
 def registry_json(request):
@@ -564,7 +565,7 @@ def registry_json(request):
 
     {"site", "generated_at", "machines": [{"serial", "hostname", "label", "port" | null,
       "condition": "operational" | "attention" | "missing" | "checking", "offered",
-      "held": null | {"until", "since", "by", "why"},
+      "held": null | {"board", "until", "since", "by", "why"},
       "boards": [{"label", "type", "id" | null, "result", "tests": {name: result}}],
       "check": {"result": "pass" | "fail" | "error" | "missing" | "verifying" | "unknown" (unreadable) | ... | null,
                 "at" | null},
@@ -584,8 +585,9 @@ def registry_json(request):
     says (fleet.ports), null for a machine whose messages have no stamp. More than one machine can then have a serial;
     serial and verified_port together are one machine.
 
-    "held" is the hold that keeps its board from visitors until a time although it may work (manage.py board_hold):
-    "offered" is false while it runs, and "condition" says how the machine is doing all the same. It is not a lock.
+    "held" is the hold that keeps its board (the label) from visitors until a time although it may work (manage.py
+    board_hold): "offered" is false while it runs, unless the Pi has another board that is not held, and "condition"
+    says how the machine is doing all the same. It is not a lock.
 
     "setup_port" says the machine is registered on the setup / config port (fleet.services.on_setup_port): it is never
     offered and its "check" "result" is "fail" whatever its boards' own results say.
@@ -616,7 +618,7 @@ def registry_json(request):
             "label": fpga.pi_label(m),
             "port": fpga.port_text(m) if host.pi else None,
             "condition": CONDITION_KEYS[host.condition],
-            "offered": host.condition == OPERATIONAL and host.held is None,
+            "offered": host.offered,
             "held": hold_entry(host.held),
             "boards": [{"label": b["label"], "type": b["title"], "id": b["id"] or None, "result": b["result"],
                         "tests": dict(b["reported_tests"])} for b in host.boards],

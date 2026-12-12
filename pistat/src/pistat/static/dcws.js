@@ -84,8 +84,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
           .then(function(response){
             if (!response.ok) {
                 addTextAndScrollToBottom('ping failed (' + response.status + ')' + (response.status === 404
-                    ? ': the board is not offered just now. After a Reset it is back in about two minutes and is then '
-                        + 'checked; a ping works after that.' : ''));
+                    ? ': the board is not offered just now. Load this page again: it says why, and when it is back.' : ''));
                 tell(response.status === 404 ? 'Not asked: the board is not offered just now.'
                     : 'The site did not ask: HTTP ' + response.status + '.');
                 return;

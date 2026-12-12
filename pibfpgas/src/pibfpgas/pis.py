@@ -16,7 +16,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 
-from fleet.services import Check, offered_checks
+from fleet.services import Check, machine_hosts, offered_checks, reporting_machines
 from ttsite.middleware import ttsite_address
 
 log = logging.getLogger(__name__)
@@ -242,12 +242,29 @@ class Pi:
 def offered(hostnames=None):
     """The Pis to offer, in (switch, port) order: those whose registered
     machine has checked in recently and passed its FPGA check this boot
-    (fleet.services.offered_checks). The others still boot and take ssh, so
+    (fleet.services.offered_checks), and whose page is about no held board
+    (page_hold). The others still boot and take ssh, so
     someone can log in and see what is wrong, but users are not sent to
     them. `hostnames`: of those hostnames only."""
-    pis = (Pi.from_hostname(host, check.boards, check) for host, check in offered_checks(hostnames).items())
+    pis = (Pi.from_hostname(host, check.boards, check) for host, check in offered_checks(hostnames).items()
+           if page_hold(check.boards, check.holds) is None)
     return sorted((pi for pi in pis if pi is not None),
                   key=lambda pi: (pi.switch or 0, pi.port))
+
+
+def page_hold(boards, holds):
+    """The hold (fleet.services.held) that keeps a Pi's page, uploads and ping from visitors, or None. `holds`: of each of
+    `boards`. One page serves every board of a Pi that this site shows, so a hold on any of them counts; one on a board
+    of the Tiny Tapeout site does not, which holds it there, unless the Pi has no other board."""
+    of = list(zip(boards, holds, strict=False))
+    shown = [hold for board, hold in of if shown_here(board)]
+    return max(filter(None, shown or [hold for _, hold in of]), key=lambda hold: hold.until, default=None)
+
+
+def hold_on(hostname):
+    """The hold that keeps the page of the Pi with this hostname from visitors, or None."""
+    machine = machine_hosts([hostname]).get(hostname)
+    return next((page_hold(m["last_boards"], m["holds"]) for m in (reporting_machines([machine]) if machine else ())), None)
 
 
 def offered_pi(hostname):

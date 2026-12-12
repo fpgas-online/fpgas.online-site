@@ -200,7 +200,7 @@ fpgas.online-infra holds for ps1 differs from welland's in these points:
 
 ## Keep a board from visitors for a while
 
-A board that works is offered to visitors. To keep one for a test or a repair, hold it, on the gateway in `/srv/www/pib/`:
+A board that works is offered to visitors. To keep one for a test or a repair, hold it, on the gateway in `/srv/www/pib/`, as the user the site runs as (it writes the database):
 
 ```
 venv/bin/python manage.py board_hold set acorn-willow --minutes 45 --by fo-acorn --why "fallback test"
@@ -211,9 +211,10 @@ venv/bin/python manage.py board_hold clear acorn-willow --by fo-acorn --why "tes
 Name the board by its label: the name, the value under it, or both. The hold:
 
 - takes the board off the lists; its page, an upload and the Tiny Tapeout site say "held for maintenance until 11:45 UTC, in 42 min";
-- lasts through restarts and boot checks that pass, and goes with the board to another Pi. The Pi it was on stays held too;
+- lasts through restarts and boot checks, and goes with the board to another Pi. A board of the same type whose check cannot read its value counts as the held one on the Pi that had that last;
+- leaves every other board alone. One `/fpgas/` page serves all the boards of a Pi that it shows, so those are held together;
 - ends by itself, after 12 hours at most. `set` on a held board gives it a new end, and no visitor gets the board in between;
-- stops the site's own power cycle of that board after a failed check;
+- stops the site's own power cycle of its Pi after a failed `power-cycle` check. The site does not make up for it when the hold ends: press Reset then;
 - is shown with who and why on `/fleet/` and in `/fleet/registry.json` and `/fleet/SERIAL/machine.json` (`held`), which are public.
 
-**It is not a lock.** It does not stop a power cut, because every access port can always be switched. It does not stop somebody who has the ssh command or an open terminal: those do not pass through the site. What is done on a held board has to survive both.
+**It is not a lock.** It does not stop a power cut, because every access port can always be switched. It does not stop somebody who has the ssh command, an open terminal or a Tiny Tapeout page that was open before. What is done on a held board has to survive both.

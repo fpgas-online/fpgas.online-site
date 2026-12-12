@@ -373,7 +373,17 @@ class Host:
     boards_unread: bool = False  # no board reported, and its registration may lack one (_boards_unread)
     asking_at: object = None  # the gateway's last ACK, for one that asks and does not check in (asking_for_address)
     setup_port: bool = False  # registered on the setup / config port (fleet.services.on_setup_port): never offered
-    held: object = None  # the hold on its board (fleet.services.held): not offered while it runs, whatever its condition
+    holds: tuple = ()  # the hold on each board its check names, or None (fleet.services.held)
+
+    @property
+    def held(self):
+        """The hold on a board of it, the one that ends last of several; None when none is held."""
+        return max(filter(None, self.holds), key=lambda hold: hold.until, default=None)
+
+    @property
+    def offered(self):
+        """Whether visitors are offered a board of it: it is operational, and not every board is held."""
+        return self.condition == "operational" and not (self.holds and all(self.holds))
 
     @property
     def condition_title(self):
@@ -500,7 +510,7 @@ def hosts(now=None, machines=None):
                          boards_unread=unread,
                          registered_kinds=list(dict.fromkeys(_text(k, 40) for k in kinds if k)),
                          pi=Pi.from_hostname(m.hostname.split(".")[0]) if m.hostname else None,
-                         setup_port=on_setup_port(m.hostname), held=holds.get(m.pk)))
+                         setup_port=on_setup_port(m.hostname), holds=holds.get(m.pk, ())))
     return sorted(rows, key=lambda r: r.place)
 
 

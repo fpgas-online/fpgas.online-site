@@ -617,8 +617,7 @@ def test_a_board_whose_pi_has_not_reported_this_boot_is_not_ready(c, commander, 
 ])
 def test_one_rule_offers_a_pi_on_both_sites(state, checked_in, offered):
     from fleet.services import is_offered
-    assert is_offered(state, checked_in, None) is offered
-    assert is_offered(state, checked_in, object()) is False  # held
+    assert is_offered(state, checked_in) is offered
 
 
 # --- a chip's row is words about the chip; the boards that carry it are the tiles ------------------------------
