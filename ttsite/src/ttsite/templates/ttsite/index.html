@@ -44,7 +44,7 @@
       <article class="tt-card">
         <h3>{{ b.title }}</h3>
         <video id="tt-thumb-{{ b.slug }}" class="video-js tt-thumb" muted autoplay playsinline preload="none" data-setup='{"fluid":true, "sources": [{"src": "{{ b.stream_url }}", "type": "application/x-mpegURL"}]}'></video>
-        <p>{{ b.why_no_controls }}</p>
+        <p>{{ b.card_status }}</p>
         <a class="tt-btn" href="/board/{{ b.slug }}/">See this board</a>
       </article>
     {% endfor %}

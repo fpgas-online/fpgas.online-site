@@ -133,13 +133,14 @@ its FPGA check passed in the boot it is running now.
 | `fleet/services.py` `machine_hosts()`, `checked_in()` | the registration's hostname; the status beat's `online` and arrival time | Which machine is on each port, and whether it is there now |
 | `fleet/services.py` `fpga_states()`, `offered_hosts()` | `fpga-verifying`, `fpga-verified` `result`, current boot only | Which Pis `/fpgas/` lists and serves pages and uploads for |
 | `fleet/services.py` `verified_boards()` | `fpga-verified` `board<i>` and `board<i>_identity_*`, current boot only | The board name on `/fpgas/` and each board page, and which boards are shown: a Tiny Tapeout board only when its variant is `tt-fpga` (`pibfpgas/pis.py` `listed()`) |
+| `management/fpga.py` `board_tests()` and the functions beside it | `fpga-verified` `board<i>_tests`, `board<i>_reason` and the other `board<i>_*` fields about its tests | Each board's checks on the management pages |
+| `ttsite/boards.py` `why_no_controls` | `fpga-verified` `board<i>_tests`, `board<i>_reason`, current boot only | What a Tiny Tapeout board's page says when the board is not offered |
 | `fleet/services.py` `found_boards()` | `fpga-board-found` `board`, `variant`, `where`, current boot only | Nothing on the board pages any more; the events are still stored and shown on `/fleet/<serial>/` |
 | `fleet/hwid.py` `fpga_boards()` | `fpga-board-identified` with `schema` `fpga-identity/1` | rpi-hwid label documents |
 | `fleet/consumer.py` `_bridge()` | the stage name of every event | A `piview: <stage>` line in that Pi's status log (group `pistat_<hostname>`) |
 | `/fleet/<serial>/` page | every event of the current boot | Shown raw, for debugging |
 
-Not read anywhere yet: per-test results, `board<i>_tests` / `board<i>_reason`
-in `fpga-verified`, and `fpga-no-board`'s reason.
+Not read anywhere yet: `fpga-no-board`'s reason.
 
 The broker takes anonymous messages from any Pi on the site LAN, so the
 listing is only as trustworthy as that (fpgas.online-infra#196). The
