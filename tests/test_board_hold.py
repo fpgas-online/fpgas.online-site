@@ -224,10 +224,10 @@ def test_the_migration_goes_back_and_forth():
     verified_pi(HOST, WILLOW)
     hold_set()
     try:
-        MigrationExecutor(connection).migrate([("fleet", "0010_machine_per_port")])
+        MigrationExecutor(connection).migrate([("fleet", "0010_machine_per_port")])  # the way back in the pull request
         assert "fleet_boardhold" not in connection.introspection.table_names()
         assert Machine.objects.filter(hostname=HOST).exists()
     finally:
-        MigrationExecutor(connection).migrate([("fleet", "0011_board_hold")])
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes("fleet"))
     assert not BoardHold.objects.exists()
     assert json.loads(Client(HTTP_HOST="welland.fpgas.online").get("/fleet/registry.json").content)["machines"][0]["held"] is None

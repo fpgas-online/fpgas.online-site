@@ -265,5 +265,5 @@ def test_a_pass_from_the_older_fpgas_verify_without_a_kind_is_listed(c):
 @pytest.mark.django_db
 def test_state_and_boards_are_read_together(django_assert_num_queries):
     verified_pi("pi-sw2-p46", ("acorn", "cle-215+"))
-    with django_assert_num_queries(3):  # hostnames, check-ins, FPGA events: one read each
+    with django_assert_num_queries(4):  # hostnames, check-ins, FPGA events, holds: one read each
         assert [pi.boards for pi in offered()] == ["Acorn (cle-215+)"]
