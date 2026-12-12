@@ -454,6 +454,13 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
     class FakeClient:
         def __init__(self, *args, **kwargs):
             made.append(self)
+            self.kwargs, self.subscribed = kwargs, []
+
+        def reconnect_delay_set(self, **kwargs):
+            self.reconnect = kwargs
+
+        def subscribe(self, topics):
+            self.subscribed += topics
 
         def connect(self, host, port):
             pass
@@ -468,6 +475,13 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
     fleet_consumer.Command().handle()
     assert finished == [0]  # before it listens: a port left off is switched on first (fleet.recovery)
     assert made[0].on_message is fleet_consumer.on_message
+    # the broker keeps what comes while the consumer is away: not a status, of which it has the newest
+    assert made[0].kwargs == {"client_id": fleet_consumer.CLIENT_ID, "clean_session": False}
+    made[0].on_connect(made[0], None, {}, 0, None)
+    assert made[0].reconnect == {"max_delay": 10}
+    assert ("fpgas/+/gw/+", 0) in made[0].subscribed  # so many that they would push the events out
+    kinds = {topic.split("/")[-1]: qos for topic, qos in made[0].subscribed if "/pi/" in topic}
+    assert kinds == {"registration": 1, "event": 1, "status": 0} and set(kinds) == set(fleet_consumer.consumer.KINDS)
 
     seen = []
     monkeypatch.setattr(fleet_consumer.consumer, "dispatch",

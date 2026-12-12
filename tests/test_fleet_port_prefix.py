@@ -123,20 +123,23 @@ def test_the_setting_is_true_or_false(settings, value):
         ports.port_prefix_on()
 
 
-@pytest.mark.parametrize("on, topics", [
-    (False, ["fpgas/+/pi/+/+", "fpgas/+/gw/+"]),
-    (True, ["fpgas/+/pi/+/+", "fpgas/+/gw/+", "port/+/fpgas/+/pi/+/+", "port/+/fpgas/+/gw/+"]),
-])
+PLAIN = [("fpgas/+/pi/+/registration", 1), ("fpgas/+/pi/+/event", 1), ("fpgas/+/pi/+/status", 0), ("fpgas/+/gw/+", 0)]
+
+
+@pytest.mark.parametrize("on, topics", [(False, PLAIN), (True, PLAIN + [(f"port/+/{topic}", qos) for topic, qos in PLAIN])])
 def test_the_command_subscribes_to_the_stamped_form_only_when_on(monkeypatch, settings, on, topics):
     from fleet.management.commands import fleet_consumer
     subscribed = []
 
     class FakeClient:
-        def __init__(self, *args):
+        def __init__(self, *args, **kwargs):
             pass
 
-        def subscribe(self, topic, qos):
-            subscribed.append(topic)
+        def reconnect_delay_set(self, **kwargs):
+            pass
+
+        def subscribe(self, topics):
+            subscribed.extend(topics)
 
         def connect(self, host, port):
             pass

@@ -74,6 +74,15 @@ any other name it uses the site's own.
 A site without the Tiny Tapeout pages keeps the setting empty, its default. Its pages then link to none, and a Tiny
 Tapeout FPGA board's page has the upload form like any other board's.
 
+Three more settings hold what is particular to one site: where it is, and whom to write to. Each is empty by default,
+and an empty one leaves its words or its link out of the pages:
+
+| Setting | At welland | Where a visitor reads it |
+|---|---|---|
+| `SITE_PLACE` | `Welland, South Australia` | The first lines of the Tiny Tapeout site, and the foot of each of its pages |
+| `SITE_PLACE_SHORT` | `Welland` | "Where now" on a Tiny Tapeout board's page, before the Pi's hostname |
+| `SITE_CONTACT_EMAILS` | a list of e-mail addresses | "Help out!" on the list of boards writes to them |
+
 Where the setting `UNDER_CONSTRUCTION` is on, whole HTML pages on both names carry an "under construction" banner. The
 pages under `/admin/` do not. A visitor who closes the banner does not see it for a week.
 
