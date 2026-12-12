@@ -304,6 +304,14 @@ test("ping asks for the Pi by its hostname", () => {
     assert.deepEqual(page.fetches.map((f) => f.url), [`/pistat/ping/${PI_NAME}`]);
 });
 
+test("a ping that is refused says so in the status log", async () => {
+    const page = loadPage();
+    page.answers[`/pistat/ping/${PI_NAME}`] = { status: 404 };
+    page.click("pi-ping");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.match(page.log(), /ping: asking the Raspberry Pi\n.*ping failed \(404\)/);
+});
+
 // The PoE endpoints refuse with JSON {"error": ...}: 403 for a port that is
 // not a board the site offers, 429 for a second power cycle too soon. The
 // reason must reach the status box, or a refused Reset looks like a dead one.

@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -69,6 +70,19 @@ def test_a_pi_that_reported_no_board_is_headed_by_its_host_name(c):
     verified_pi("pi-sw2-p9")
     assert "<h1>pi-sw2-p9</h1>" in c.get("/fpgas/").content.decode()
     assert '<h1 data-hostname="pi-sw2-p9">pi-sw2-p9</h1>' in c.get("/fpgas/pi-sw2-p9.html").content.decode()
+
+
+@pytest.mark.django_db
+def test_each_button_says_what_it_acts_on(c):
+    """Issue #217: "Turn it off and on again:" stood before five buttons, and only the first did that. The ids are the
+    end-to-end tests' (fpgas.online-e2e-tests) and dcws.js's."""
+    verified_pi("pi-sw2-p9", ("acorn", "cle-215+"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    groups = {group.split("</legend>")[0]: group.split("</fieldset>")[0] for group in html.split("<legend>")[1:]}
+    ids = {name: re.findall(r'<input id="([^"]+)"', group) for name, group in groups.items()}
+    assert ids == {"The board": ["reset9"], "Its Raspberry Pi": ["pi-ping"],
+                   "Only this page": ["refresh-video-player9", "wssh-connect", "reconnect9"]}
+    assert "cuts its power and restores it: back in about two minutes" in groups["The board"]
 
 
 @pytest.mark.django_db

@@ -44,6 +44,19 @@
     width: fit-content;
   }
 
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+    text-align: left;
+  }
+  .controls fieldset {
+    margin: 0;
+    min-width: 0;
+    border: 1px solid black;
+  }
+
   table td {
     padding: 5px;
     border: 1px solid black;
@@ -113,17 +126,24 @@
   </tr><tr>
   <td colspan=3>
 
-  <table class="buttons">
-	 <tr>
-     <td>
-       Turn it off and on again: <input id="reset{{pi.port}}" type="submit" value="Reset" >
-        <input id="reconnect{{pi.port}}" type="submit" value="reconnect" >
-        <input id="refresh-video-player{{pi.port}}" type="submit" value="reset video player" >
-        <input id="wssh-connect" type="submit" value="reset ssh" >
-        <input id="pi-ping" type="submit" value="ping" >
-     </td>
-	 </tr>
-	</table>
+  <div class="controls">
+    <fieldset>
+      <legend>The board</legend>
+      <input id="reset{{pi.port}}" type="submit" value="Reset" >
+      cuts its power and restores it: back in about two minutes
+    </fieldset>
+    <fieldset>
+      <legend>Its Raspberry Pi</legend>
+      <input id="pi-ping" type="submit" value="Ping" >
+      asks whether it answers: the status log shows the replies
+    </fieldset>
+    <fieldset>
+      <legend>Only this page</legend>
+      <input id="refresh-video-player{{pi.port}}" type="submit" value="Restart the video" >
+      <input id="wssh-connect" type="submit" value="Reconnect the terminal" >
+      <input id="reconnect{{pi.port}}" type="submit" value="Reconnect the status log" >
+    </fieldset>
+  </div>
 
 {% for board in card.boards %}{% if board.tt_url %}
   <p class="load"><a href="{{ board.tt_url }}">Use this board with the Tiny Tapeout Commander and ready-made designs</a></p>

@@ -59,13 +59,20 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     function pi_ping(){
 
+        // the replies come by the log's socket, to everyone with the page open
+        addTextAndScrollToBottom('ping: asking the Raspberry Pi');
         fetch('/pistat/ping/'+PiName, {
           method: 'POST',
           }
         )
-          .then((response) => response.json())
-          .then((json) => console.log(json))
-          .then((error) => console.log(error));
+          .then(function(response){
+            if (!response.ok) {
+                addTextAndScrollToBottom('ping failed (' + response.status + ')');
+                return;
+            }
+            return response.json().then((json) => console.log(json));
+          })
+          .catch((error) => addTextAndScrollToBottom('ping failed: ' + error));
     };
 
     // The log socket reconnects by itself: 1 s after it drops, doubling up
