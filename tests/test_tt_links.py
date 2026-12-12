@@ -6,11 +6,11 @@ import urllib.request
 
 import pytest
 from django.test import Client
-from ttsite.docs_links import DOCS, HOW_TO, SECTIONS, chip_url
+from ttsite.docs_links import DOCS, HOW_TO, SECTIONS, USEFUL, USEFUL_ALL, chip_url
 from ttsite.models import Board
 
 LINKED = {link["url"] for section in SECTIONS for link in section["links"]} | {
-    url for links in HOW_TO.values() for _, url in links}
+    url for links in (*HOW_TO.values(), *USEFUL.values(), USEFUL_ALL) for _, url in links}
 PAGES = sorted(url for url in LINKED if url.startswith(("https://tinytapeout.com/", DOCS)))
 
 

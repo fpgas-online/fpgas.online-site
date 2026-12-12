@@ -2,10 +2,13 @@
 from `library_state` when the daemon is too old for the VGA library."""
 
 import json
+import logging
 import time
 from urllib.parse import quote
 
 import requests
+
+log = logging.getLogger(__name__)
 
 DAEMON_PORT = 8765
 
@@ -17,20 +20,35 @@ SESSION.trust_env = False
 SESSION.headers["Connection"] = "close"
 
 
-def health(board, timeout=3.0):
+def _no_answer(exc, level=logging.WARNING):
+    """Why a call got no answer, in words for the page. `requests`' own text holds the Pi's internal address and
+    Python names: it goes to the log."""
+    log.log(level, "the daemon of a Tiny Tapeout board did not answer: %s", exc)
+    if isinstance(exc, requests.Timeout):
+        return "no answer in time"
+    if isinstance(exc, requests.ConnectionError):
+        return "the connection failed"
+    return "the call failed"
+
+
+HEALTH_TIMEOUT = 3.0  # for the connect, and again for the answer
+
+
+def health(board, timeout=HEALTH_TIMEOUT):
     if board.ip is None:
         return {"reachable": False, "error": "no Pi reports this board"}
     url = f"http://{board.ip}:{DAEMON_PORT}/health"
     try:
         resp = SESSION.get(url, timeout=timeout)
     except requests.RequestException as exc:
-        return {"reachable": False, "error": str(exc)}
+        return {"reachable": False, "error": _no_answer(exc, logging.DEBUG)}  # polled by every open page: not a line each time
     if resp.status_code != 200:
-        return {"reachable": False, "error": f"HTTP {resp.status_code} from {url}"}
+        return {"reachable": False, "error": f"HTTP {resp.status_code} from the board's service"}
     try:
         data = resp.json()
     except ValueError as exc:
-        return {"reachable": False, "error": f"invalid JSON from {url}: {exc}"}
+        log.debug("%s did not answer in JSON: %s", url, exc)
+        return {"reachable": False, "error": "the board's service gave an answer that is not JSON"}
     if not isinstance(data, dict):
         return {"reachable": False, "error": "unexpected JSON shape"}
     data["reachable"] = True
@@ -52,7 +70,7 @@ def _pass_through(call):
     try:
         resp = call()
     except requests.RequestException as exc:
-        return 502, {"error": "Pi unreachable", "detail": str(exc)}
+        return 502, {"error": "Pi unreachable", "detail": _no_answer(exc)}
     try:
         body = resp.json()
     except ValueError:
@@ -130,7 +148,7 @@ def library_state(board, *, deadline: float):
     try:
         resp = SESSION.get(f"{_base(board)}/library", timeout=timeout)
     except requests.RequestException as exc:
-        return 502, {"error": "Pi unreachable", "detail": str(exc)}
+        return 502, {"error": "Pi unreachable", "detail": _no_answer(exc)}
     if resp.status_code == 404:
         try:
             resp.json()

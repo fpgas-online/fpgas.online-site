@@ -19,7 +19,8 @@
     {% if live %}<span id="tt-status" class="tt-pill tt-pill--unknown">status&hellip;</span>
     {% elif not board.carriers %}<span class="tt-pill tt-pill--soon">not connected</span>{% endif %}
     {% if live %}<div class="tt-board-controls">{% if can_power_cycle %}<button id="tt-power" class="tt-btn tt-btn--warn" title="Toggle PoE on the switch port this board's Pi is on now (switch {{ board.switch }} port {{ board.port }})">Power-cycle board</button>{% endif %}
-    <button id="refresh-tt-video" class="tt-btn">Reset video</button></div>{% endif %}
+    <button id="refresh-tt-video" class="tt-btn">Reset video</button>{% if board.has_commander %}
+    <button id="tt-ping" class="tt-btn" data-host="{{ board.hostname }}" title="Ask the site to ping this board's Raspberry Pi; the answer comes into the status log">Ping</button>{% endif %}</div>{% endif %}
   </header>
   {% if board.how_to %}<p class="tt-help" id="tt-how-to">How to: {% for text, url in board.how_to %}<a href="{{ url }}" target="_blank" rel="noopener">{{ text }} &#8599;</a>{% if not forloop.last %} &middot; {% endif %}{% endfor %}</p>{% endif %}
   {% if board.carriers %}
@@ -68,21 +69,32 @@
         {% if live %}<dt>Board</dt><dd>USB serial {{ board.live.usb_serial }}{% if board.facts.demoboard %}, {{ board.facts.demoboard }}{% endif %}{% if board.facts.sdk %}, SDK {{ board.facts.sdk }}{% endif %}</dd>
         <dt>Boot check</dt><dd>{% if board.live.current %}{{ board.check_text }}, {{ board.live.at|said_ago_time }}{% else %}{{ board.live.waiting }}{% endif %}</dd>
         <dt>Where now</dt><dd>Welland, on {{ board.hostname }}</dd>{% endif %}</dl>
+    <h2>Useful links</h2>
     <ul class="tt-links">
       {% for l in board.links %}<li><a href="{{ l.url|safe_url }}" target="_blank" rel="noopener">{{ l.label }} &#8599;</a></li>{% endfor %}
-      <li><a href="https://tinytapeout.com/guides/get-started-demoboard/" target="_blank" rel="noopener">Demo board guide &#8599;</a></li>
-      <li><a href="https://github.com/TinyTapeout/tt-micropython-firmware" target="_blank" rel="noopener">MicroPython SDK docs &#8599;</a></li>
-      <li><a href="https://tinytapeout.com/specs/pinouts/" target="_blank" rel="noopener">Pinouts &#8599;</a></li>
+      {% for text, url in board.useful_links %}<li><a href="{{ url }}" target="_blank" rel="noopener">{{ text }} &#8599;</a></li>
+      {% endfor %}
       <li><a href="/docs/">All docs &rarr;</a></li>
     </ul>
     {% if board.kind == "kianv" %}<p class="tt-notice">{% if board.pmods %}KianV boards carry a QSPI flash/PSRAM PMOD and boot Linux on the chip; the{% else %}The{% endif %} one-click boot demo arrives in a later phase.</p>{% endif %}
     {% if board.kind == "fpga" and not live %}<p class="tt-notice">FPGA emulation boards run Tiny Tapeout designs on an iCE40UP5K; this one is not connected.</p>{% endif %}
   </section>
+  {% if live %}<section class="tt-direct" id="tt-direct">
+    <h2>Accessing directly</h2>
+    <p>The camera, in your own player:</p>
+    <pre class="copy">vlc https://{{ site_host }}{{ board.stream_url }}</pre>
+    {% if board.has_commander %}<p>The board's Raspberry Pi, with your own ssh client. User pi, password <code id="ssh-password">{{ pw_plain }}</code>:</p>
+    <pre class="copy">ssh -4 -p {{ board.ssh_port }} pi@{{ domain_name }}</pre>
+    <p class="tt-help">The board's serial port belongs to a service on the Pi. For the board itself use the Commander{% if board.has_gallery %} or the designs{% endif %} above, not <code>/dev/ttboard</code>.</p>{% endif %}
+    {% if board.has_gallery %}<p>The designs on the board and which one is running, as JSON:</p>
+    <pre class="copy">curl https://{{ site_host }}{{ board.api_base }}/designs</pre>{% endif %}
+  </section>{% endif %}
   {% if live %}<section class="tt-log"><h2>Status log</h2>
     <textarea id="tt-log" rows="6" readonly></textarea></section>{% endif %}
 </div>
 {% endblock %}
 {% block scripts %}{% if live and board.has_gallery and library_enabled %}<script src="{% static 'ttsite/library.js' %}"></script>
 {% endif %}<script type="module" src="{% static 'ttsite/board.js' %}"></script>
-{% if live %}<script src="{% static 'js/mediamtx-reader.js' %}"></script>
+{% if live %}<script defer src="{% static 'js/copy-command.js' %}"></script>
+<script src="{% static 'js/mediamtx-reader.js' %}"></script>
 <script src="{% static 'js/whep-live.js' %}"></script>{% endif %}{% endblock %}

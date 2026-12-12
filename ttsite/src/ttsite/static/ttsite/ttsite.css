@@ -131,6 +131,25 @@ a { color: var(--tt-primary); }
   gap: 0.8rem;
 }
 
+pre.copy {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 0.5rem 0.5rem 0;
+  overflow-x: auto;
+  vertical-align: middle;
+}
+
+.copy-command {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--tt-primary);
+  border-radius: 4px;
+  background: none;
+  color: var(--tt-primary);
+  cursor: pointer;
+}
+
 .tt-kind {
   font-size: 0.65em;
   font-weight: 400;

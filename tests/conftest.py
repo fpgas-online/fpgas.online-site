@@ -7,6 +7,9 @@ def _in_memory_channel_layer(settings):
     settings.CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
     settings.ALLOWED_HOSTS = ["*"]
     settings.SECRET_KEY = "test-not-secret"
+    # a site's local_settings.py always has these two
+    settings.DOMAIN_NAME = "welland.fpgas.online"
+    settings.PI_PW = "cGFzc3dvcmQ="
 
 
 @pytest.fixture(autouse=True)

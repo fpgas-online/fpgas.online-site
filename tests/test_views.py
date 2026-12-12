@@ -160,6 +160,11 @@ def test_status_json_of_a_board_no_pi_reports_never_calls_daemon(c, boards, monk
     assert r.json() == {"reachable": False, "error": "not connected"}
 
 
+def test_the_pending_answer_outlasts_the_slowest_call_to_a_pi():
+    """`health` may take its timeout to connect and again to read."""
+    assert views.STATUS_PENDING_SECONDS > 2 * daemon.HEALTH_TIMEOUT
+
+
 def test_status_json_writes_pending_placeholder_before_calling_daemon(c, boards, monkeypatch):
     def slow_health(b, timeout=3.0):
         assert cache.get("ttsite:health:tt06") == {"reachable": False, "error": "pending"}

@@ -44,7 +44,7 @@ def test_health_bad_response(monkeypatch, resp):
     b = at("10.21.1.6")
     monkeypatch.setattr(daemon.SESSION, "get", lambda url, timeout: resp)
     h = daemon.health(b)
-    assert h["reachable"] is False and "error" in h
+    assert h["reachable"] is False and h["error"] and "10.21" not in h["error"]
 
 
 def test_health_connection_error(monkeypatch):
@@ -55,7 +55,25 @@ def test_health_connection_error(monkeypatch):
 
     monkeypatch.setattr(daemon.SESSION, "get", boom)
     h = daemon.health(b)
-    assert h == {"reachable": False, "error": "refused"}
+    assert h == {"reachable": False, "error": "the connection failed"}
+
+
+@pytest.mark.parametrize("exc, said", [
+    (requests.ConnectTimeout, "no answer in time"), (requests.ReadTimeout, "no answer in time"),
+    (requests.ConnectionError, "the connection failed"), (requests.TooManyRedirects, "the call failed"),
+])  # fmt: skip
+def test_the_page_never_gets_the_pis_internal_address(monkeypatch, caplog, exc, said):
+    """`requests`' text names host and port: "HTTPConnectionPool(host='10.21.1.6', port=8765): Max retries ..."."""
+    def boom(*a, **k):
+        raise exc("HTTPConnectionPool(host='10.21.1.6', port=8765): Max retries exceeded")
+
+    monkeypatch.setattr(daemon.SESSION, "get", boom)
+    b = at("10.21.1.6")
+    assert daemon.health(b) == {"reachable": False, "error": said}
+    assert "10.21.1.6" not in caplog.text, "every open page asks for this every 10 s"
+    answers = [daemon.designs(b), daemon.library_state(b, deadline=daemon.now() + 50)]
+    assert answers == [(502, {"error": "Pi unreachable", "detail": said})] * 2
+    assert caplog.text.count("10.21.1.6") == 2, "the whole text is in the log"
 
 
 @pytest.mark.parametrize("body", [["a", "list"], "a string", 42, None])
@@ -121,7 +139,7 @@ def test_daemon_unreachable_and_bad_json(monkeypatch):
         raise requests.ConnectionError("no route")
 
     monkeypatch.setattr(daemon.SESSION, "get", boom)
-    assert daemon.designs(b) == (502, {"error": "Pi unreachable", "detail": "no route"})
+    assert daemon.designs(b) == (502, {"error": "Pi unreachable", "detail": "the connection failed"})
     monkeypatch.setattr(daemon.SESSION, "get", lambda *a, **k: FakeResp(200, bad_json=True))
     status, body = daemon.designs(b)
     assert status == 502 and body["error"] == "bad response from daemon"
@@ -204,7 +222,7 @@ def test_library_state_unreachable_is_502(monkeypatch, clock):
 
     monkeypatch.setattr(daemon.SESSION, "get", boom)
     assert daemon.library_state(at("10.21.2.33"), deadline=clock() + 50) == (
-        502, {"error": "Pi unreachable", "detail": "no route"})  # fmt: skip
+        502, {"error": "Pi unreachable", "detail": "the connection failed"})  # fmt: skip
 
 
 def test_library_push_sends_meta_and_file_parts(monkeypatch, clock):
