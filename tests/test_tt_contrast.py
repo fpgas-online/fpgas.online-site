@@ -41,5 +41,21 @@ def test_text_can_be_read(text, behind):
     assert contrast(text, behind) >= 4.5
 
 
+def over(text, behind, opacity):
+    """The colour that `text` shown with this opacity has on `behind`."""
+    def parts(colour):
+        digits = colour.removeprefix("#")
+        digits = "".join(d * 2 for d in digits) if len(digits) == 3 else digits
+        return [int(digits[i:i + 2], 16) for i in (0, 2, 4)]
+    return "#" + "".join(f"{round(t * opacity + b * (1 - opacity)):02x}" for t, b in zip(parts(text), parts(behind)))
+
+
+@pytest.mark.parametrize("selector", [".tt-nav a", ".tt-nav__ext"])
+def test_the_menu_can_be_read(selector):
+    behind, menu = rule(":root")["--tt-primary"], rule(".tt-nav a")
+    opacity = float(rule(selector).get("opacity", menu["opacity"]))
+    assert contrast(over(menu["color"], behind, opacity), behind) >= 4.5
+
+
 def test_no_opacity_takes_the_contrast_away_again():
     assert "opacity" not in rule(".tt-card--soon")

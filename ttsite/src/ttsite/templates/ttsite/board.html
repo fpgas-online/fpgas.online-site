@@ -20,7 +20,7 @@
     {% elif not board.carriers %}<span class="tt-pill tt-pill--soon">not connected</span>{% endif %}
     {% if live %}<div class="tt-board-controls">{% if can_power_cycle %}<button id="tt-power" class="tt-btn tt-btn--warn" title="Toggle PoE on the switch port this board's Pi is on now (switch {{ board.switch }} port {{ board.port }})">Power-cycle board</button>{% endif %}
     <button id="refresh-tt-video" class="tt-btn">Reset video</button>{% if board.has_commander %}
-    <button id="tt-ping" class="tt-btn" data-host="{{ board.hostname }}" title="Ask the site to ping this board's Raspberry Pi; the answer comes into the status log">Ping</button>{% endif %}
+    <button id="tt-ping" class="tt-btn" data-host="{{ board.hostname }}" title="Ask the site to ping this board's Raspberry Pi; each ping comes into the status log">Ping</button>{% endif %}
     <span id="tt-last" class="tt-last" aria-live="polite"></span></div>{% endif %}
   </header>
   {% if board.how_to %}<p class="tt-help" id="tt-how-to">How to: {% for text, url in board.how_to %}<a href="{{ url }}" target="_blank" rel="noopener">{{ text }} &#8599;</a>{% if not forloop.last %} &middot; {% endif %}{% endfor %}</p>{% endif %}
@@ -59,7 +59,7 @@
     <ul id="tt-upload-list" class="tt-design-list"></ul>
     {% if library_enabled %}<section class="tt-library" id="tt-library">
       <h3>VGA library</h3>
-      <p class="tt-help">Designs that draw a picture on a VGA screen, from the projects people sent to Tiny Tapeout; each card names its author. The <a href="{{ library_base_url }}" target="_blank" rel="noopener">VGA archive &#8599;</a> built them for this board's FPGA. The picture on a card is from a simulation, not from this board.</p>
+      <p class="tt-help">Designs that draw a picture on a VGA screen, from the projects people sent to Tiny Tapeout; each card names its author. The <a href="{{ library_base_url }}" target="_blank" rel="noopener">VGA archive &#8599;</a> built them for this board's FPGA. The picture on a card is from a simulation. What a design draws on this board cannot be seen on this site: the camera shows the board only, and no VGA screen.</p>
       <p id="tt-library-msg" class="tt-msg" hidden></p>
       <div id="tt-library-body"><p class="tt-library-state">Loading the VGA library...</p></div>
     </section>{% endif %}

@@ -15,6 +15,7 @@ function page(answer) {
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
     "tt-last": { textContent: "" },
     "tt-ping": { dataset: { host: "pi-sw2-p35" }, disabled: false },
+    "refresh-tt-video": {},
   };
   const asked = [];
   const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null };
@@ -23,25 +24,41 @@ function page(answer) {
     return answer();
   };
   vm.runInNewContext(SOURCE, { document, fetch, window: {}, location: {}, console, setInterval() {}, setTimeout() {}, confirm: () => true });
-  return { asked, button: elements["tt-ping"], log: () => elements["tt-log"].value, last: () => elements["tt-last"].textContent };
+  return { asked, elements, reset: () => elements["refresh-tt-video"].onclick(), button: elements["tt-ping"], log: () => elements["tt-log"].value, last: () => elements["tt-last"].textContent };
 }
 
 test("Ping asks for the board's Pi once at a time and says so in the log", async () => {
-  const p = page(() => ({ ok: true }));
+  const p = page(() => ({ ok: true, json: async () => ({ stdouts: [] }) }));
   await p.button.onclick();
   assert.deepEqual(p.asked, [["/pistat/ping/pi-sw2-p35", "POST", true]], "the button is off while it runs");
   assert.equal(p.button.disabled, false);
   assert.match(p.log(), /UTC: ping requested\n$/);
-  assert.equal(p.last() + "\n", p.log(), "the log's last line stands beside the buttons too");
+});
+
+test("beside the buttons a ping is one sentence: the Pi answered, or it did not", async () => {
+  const pinged = async (...stdouts) => {
+    const p = page(() => ({ ok: true, json: async () => ({ stdouts }) }));
+    const done = p.button.onclick();
+    assert.equal(p.last(), "Asking the board's Raspberry Pi…");
+    await done;
+    return p.last();
+  };
+  const head = "PING 10.21.2.35 (10.21.2.35) 56(84) bytes of data.";
+  assert.equal(await pinged(head, "64 bytes from 10.21.2.35: icmp_seq=1 ttl=64 time=0.4 ms", "", "3 packets transmitted, 3 received, 0% packet loss"),
+    "The board's Raspberry Pi answered.");
+  assert.equal(await pinged(head, "From 10.21.2.1 icmp_seq=1 Destination Host Unreachable", "3 packets transmitted, 0 received, +3 errors, 100% packet loss"),
+    "The board's Raspberry Pi did not answer.");
 });
 
 test("a refusal and a dead connection are said in the log, and the button comes back", async () => {
   const refused = page(() => ({ ok: false, status: 404 }));
   await refused.button.onclick();
   assert.match(refused.log(), /ping refused \(HTTP 404\)/);
+  assert.match(refused.last(), /^Not asked: the site does not offer this board/);
   const dead = page(() => { throw new Error("no network"); });
   await dead.button.onclick();
   assert.match(dead.log(), /ping: failed: Error: no network/);
+  assert.match(dead.last(), /^The ping failed/);
   assert.equal(refused.button.disabled || dead.button.disabled, false);
 });
 
@@ -147,6 +164,7 @@ test("after a restart of the Pi an open shell connects again, and one never open
   assert.equal(p.frames.length, 2);
   assert.equal(p.frames[1].onload, undefined, "a restart of the Pi does not take the focus");
   p.says("not an object, and then not JSON");
+  assert.equal(p.elements["tt-last"].textContent, "", "the log's lines are everybody's; beside the buttons are only answers to them");
   p.raw("<html>502</html>");
   assert.match(p.elements["tt-log"].value, /UTC: <html>502<\/html>\n$/);
   assert.match(p.elements["tt-log"].value, /ssh is up\n.*visitor: ssh-up\n/);
@@ -169,13 +187,16 @@ async function powerCycled(answer) {
 test("a power cycle says that the board is away for a while, in the log and beside the button", async () => {
   const p = await powerCycled({ ok: true });
   // "power-cycle: done" is what the user docs say the log shows (fpgas.online-docs user/boards/reset.md)
-  assert.match(p.log, /UTC: power-cycle: done\. The power was cut and restored; the board should be back in about two minutes\.\n$/);
-  assert.match(p.last, /UTC: power-cycle: done\. .*about two minutes\.$/);
+  assert.match(p.log, /UTC: power-cycle: done\. The power was cut and restored\. The board is checked again and should be back in about two minutes: reload this page then\.\n$/);
+  assert.match(p.last, /^The power was cut and restored\. .*about two minutes: reload this page then\.$/);
 });
 
 test("a refused power cycle says why beside the button", async () => {
   const p = await powerCycled({ ok: false, status: 429, json: async () => ({ error: "switched a moment ago" }) });
-  assert.match(p.last, /UTC: power-cycle refused \(HTTP 429\): switched a moment ago$/);
+  assert.equal(p.last, "The power-cycle did not work: switched a moment ago");
+  assert.match(p.log, /UTC: power-cycle refused \(HTTP 429\): switched a moment ago\n$/);
+  const page502 = await powerCycled({ ok: false, status: 502, json: async () => { throw new Error("not JSON"); } });
+  assert.equal(page502.last, "The power-cycle did not work: HTTP 502");
 });
 
 // --- the designs and the upload
@@ -194,12 +215,12 @@ class El {
 
 // an FPGA board's page; `designs` is the site's answer to /designs, `fields` what stands in the upload form,
 // `refusal` the site's answer to a load, if it refuses it
-async function designsPage(designs, fields = {}, refusal = null, window = {}) {
+async function designsPage(designs, fields = {}, refusal = null, window = {}, status = null) {
   const elements = Object.fromEntries(
     ["tt-gallery-list", "tt-upload-list", "tt-gallery-msg", "tt-running"].map((id) => [id, new El(id)]));
   const form = { elements: { name: { value: "mine" }, file: { files: [{ size: 104090 }] }, clock_hz: { value: "" }, ...fields }, resets: 0, reset() { this.resets++; } };
   Object.assign(elements, {
-    "ttsite-board": { dataset: {} }, "tt-log": { value: "" }, "tt-last": {},
+    "ttsite-board": { dataset: status ? { statusUrl: "/status.json" } : {} }, "tt-status": {}, "tt-log": { value: "" }, "tt-last": {},
     "tt-gallery": { dataset: { apiBase: "/api/board/fpga-1" } }, "tt-upload": form,
   });
   const sent = [];
@@ -211,6 +232,7 @@ async function designsPage(designs, fields = {}, refusal = null, window = {}) {
     delete(key) { this.keys = this.keys.filter((k) => k !== key); }
   }
   const fetch = async (url, options) => {
+    if (url === "/status.json") return { json: async () => status };
     if (url.endsWith("/designs")) { sent.push("designs"); return { ok: true, json: async () => designs }; }
     sent.push([url, options.body instanceof FormData ? options.body.keys : JSON.parse(options.body)]);
     if (refusal && url.endsWith("/enable")) return refusal();
@@ -270,6 +292,25 @@ test("what runs and is in no list is said", async () => {
   assert.deepEqual(await shown("tt_um_gone"), [false, "Running now: tt_um_gone, which is not in the lists below."]);
   assert.deepEqual(await shown(null), [false, "Press Run on a design to start it."]);
   assert.equal((await shown("ttsky26a_x"))[0], true, "a running library design has its card");
+});
+
+test("after a restart the boot check's pattern runs under no design's name, and the Pi's status says so", async () => {
+  const line = async (enabled, status) => (await designsPage({ enabled, designs: LISTED }, {}, null, {}, status)).el("tt-running").text;
+  const idle = (state) => ({ reachable: true, board: { present: true }, idle_display: { state } });
+  assert.match(await line(null, idle("loaded")), /^Running now: the idle display/);
+  for (const status of [idle("in use"), idle("left: the SDK is not running"), { reachable: true }, { reachable: false }]) {
+    assert.equal(await line(null, status), "Press Run on a design to start it.");
+  }
+  assert.match(await line("tt_um_gone", idle("loaded")), /tt_um_gone/, "a name the Pi gives is the newer word");
+});
+
+test("Reset video says what it did", () => {
+  const p = page(() => null);
+  let loads = 0;
+  const reset = (video) => { p.elements["tt-video"] = video; p.reset(); return p.last(); };
+  assert.equal(reset({ player: { load() { loads++; } } }), "The video player was reset.");
+  assert.equal(loads, 1);
+  assert.match(reset(null), /has not started/);
 });
 
 test("a load holds the Run buttons of both lists", async () => {

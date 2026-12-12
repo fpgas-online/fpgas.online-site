@@ -62,7 +62,7 @@ a { color: var(--tt-primary); }
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
-.tt-nav__ext { opacity: 0.7; font-size: 0.9em; }
+.tt-nav__ext { font-size: 0.9em; }
 
 @media (max-width: 700px) {
   .tt-header { padding: 0.45rem 0.8rem; }
@@ -134,8 +134,21 @@ a { color: var(--tt-primary); }
   align-items: center;
   gap: 0.8rem;
 }
-/* the status log's last line: its room is there before the first one, so that nothing below moves */
-.tt-last { flex: 1 1 18rem; min-width: 0; min-height: 1.5em; font-size: 0.85rem; overflow-wrap: anywhere; }
+/* the answer to the last press of one of these buttons. Its height is fixed, with or without words: two lines beside
+   the buttons, three on a phone, as much as the page's own sentences need. A longer reason scrolls inside, so nothing
+   below ever moves. */
+.tt-last {
+  flex: 1 1 18rem;
+  min-width: 0;
+  height: 3em;
+  overflow-y: auto;
+  align-content: safe center;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .tt-last { height: 4.5em; }
+}
 
 pre.copy {
   display: inline-block;

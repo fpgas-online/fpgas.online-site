@@ -107,7 +107,7 @@ def test_a_board_nobody_reports_has_no_direct_access(c):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("result", ["pass", "fail"])
-def test_the_status_log_is_under_the_camera_and_its_last_line_beside_the_buttons(c, result):
+def test_the_status_log_is_under_the_camera_and_the_buttons_answers_beside_them(c, result):
     """Issue #216: the answers of the buttons at the top came at the very bottom of the page."""
     checked_pi("pi-sw2-p35", ("tt", "tt-fpga", REAL_FPGA), result)
     html = c.get(f"/board/tt-{FPGA4}/").content.decode()

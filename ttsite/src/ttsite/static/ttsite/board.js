@@ -9,26 +9,31 @@ function mount() {
   if (!root) return;
   const d = root.dataset;
   const log = document.getElementById('tt-log');
-  const last = document.getElementById('tt-last');  // the log's last line again, beside the buttons it answers
   const appendLog = (t) => {
     if (!log) return;
     // UTC, as the camera's clock beside it
     const line = new Date().toISOString().slice(11, 19) + ' UTC: ' + t;
     log.value += line + '\n';
     log.scrollTop = log.scrollHeight;
-    last.textContent = line;
   };
+  // beside the three buttons at the top: the answer to this visitor's last press of one, until the next. The log has
+  // everybody's lines. ttsite.css keeps a fixed height for it, so that nothing below moves.
+  const answer = (text) => { document.getElementById('tt-last').textContent = text; };
   // Django's CSRF cookie: every POST from this page (the gallery, the upload, the library, the Commander) sends it
   const csrf = () => (document.cookie.match(/(?:^|; )csrftoken=([^;]+)/) || [])[1] || '';
 
   // status pill from /board/<slug>/status.json (5 s server cache; poll every 10 s)
   const pill = document.getElementById('tt-status');
+  let idleState = '';  // what the Pi's daemon says of its idle display: "loaded" while that pattern runs
+  let sayRunning = () => {};  // the designs' "Running now" line, once there are designs
   async function refreshStatus() {
     try {
       const r = await fetch(d.statusUrl, { cache: 'no-store' });
       const s = await r.json();
       // another viewer's question to the Pi is still open: keep what the pill says, and ask again soon
       if (s.error === 'pending') { setTimeout(refreshStatus, 2000); return; }
+      idleState = (s.reachable && s.idle_display && s.idle_display.state) || '';
+      sayRunning();
       let cls = 'tt-pill--offline';
       let text = 'Pi offline';
       if (s.reachable && s.board && s.board.present) {
@@ -116,6 +121,7 @@ function mount() {
     power.onclick = async () => {
       if (!confirm('Power-cycle this board? Anyone else using it will be interrupted.')) return;
       appendLog('power-cycle requested');
+      answer('Cutting the power…');
       try {
         // snmp_switch builds "<oid>.<port>", so the port must go over as a string;
         // the switch goes with it: the site has more than one
@@ -125,7 +131,10 @@ function mount() {
           body: JSON.stringify({ port: d.port, switch: Number(d.switch) }),
         });
         if (r.ok) {
-          appendLog('power-cycle: done. The power was cut and restored; the board should be back in about two minutes.');
+          // the page does not reload itself, and what it offers was decided when it was loaded
+          const done = 'The power was cut and restored. The board is checked again and should be back in about two minutes: reload this page then.';
+          appendLog('power-cycle: done. ' + done);
+          answer(done);
         } else {
           // a refusal (not a board this site offers, power-cycled a moment
           // ago, switch not answering) says why as JSON {"error": ...}
@@ -136,9 +145,11 @@ function mount() {
             // not JSON (an nginx error page): the status is all there is
           }
           appendLog(`power-cycle refused (HTTP ${r.status})` + (why ? ': ' + why : ''));
+          answer('The power-cycle did not work: ' + (why || 'HTTP ' + r.status));
         }
       } catch (e) {
         appendLog('power-cycle: failed: ' + e);
+        answer('The site did not answer: the power may or may not have been cut.');
       }
     };
   }
@@ -148,11 +159,20 @@ function mount() {
     ping.onclick = async () => {
       ping.disabled = true;  // each takes a few seconds of one of the site's few workers
       appendLog('ping requested');
+      answer("Asking the board's Raspberry Pi…");
       try {
         const r = await fetch('/pistat/ping/' + ping.dataset.host, { method: 'POST' });
-        if (!r.ok) appendLog(`ping refused (HTTP ${r.status})`);
+        if (!r.ok) {
+          appendLog(`ping refused (HTTP ${r.status})`);
+          answer(r.status === 404 ? 'Not asked: the site does not offer this board just now.' : `The site did not ask: HTTP ${r.status}.`);
+          return;
+        }
+        // `ping`'s own lines: one "64 bytes from ..." for each answer
+        const answered = (await r.json()).stdouts.some((line) => line.includes(' bytes from '));
+        answer(answered ? "The board's Raspberry Pi answered." : "The board's Raspberry Pi did not answer.");
       } catch (e) {
         appendLog('ping: failed: ' + e);
+        answer('The ping failed: the site gave no answer that can be read.');
       } finally {
         ping.disabled = false;
       }
@@ -163,6 +183,7 @@ function mount() {
     vreset.onclick = () => {
       const v = document.getElementById('tt-video');
       if (v && v.player) v.player.load();
+      answer(v && v.player ? 'The video player was reset.' : 'The video player has not started: reload this page.');
     };
   }
 
@@ -264,11 +285,16 @@ function mount() {
       draw(list, items.filter((design) => !isUpload(design)), b.enabled, 'No ready-made designs on this board.');
       draw(uploads, items.filter(isUpload), b.enabled, 'No uploads on this board now.');
       // what runs and is in neither list has no "Running" button to show it
+      sayRunning = () => {
+        // after a restart the boot check's pattern runs and the Pi knows no design by name; its status does say so
+        const idle = b.enabled === IDLE_NAME || (!b.enabled && idleState === 'loaded');
+        const text = idle
+          ? "Running now: the idle display, a moving pattern that the board's Raspberry Pi loads while nobody uses the board. Run a design to replace it."
+          : b.enabled ? 'Running now: ' + b.enabled + ', which is not in the lists below.' : 'Press Run on a design to start it.';
+        if (running.textContent !== text) running.textContent = text;
+      };
+      sayRunning();
       running.hidden = items.some((design) => design.name === b.enabled);
-      running.textContent = b.enabled === IDLE_NAME
-        ? "Running now: the idle display, a moving pattern that the board's Raspberry Pi loads while nobody uses the board. Run a design to replace it."
-        : b.enabled ? 'Running now: ' + b.enabled + ', which is not in the lists below.'
-          : 'Press Run on a design to start it.';  // a board whose SDK is not running names none
     }
     function draw(into, items, enabled, none) {
       if (!items.length) {
