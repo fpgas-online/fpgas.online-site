@@ -498,7 +498,7 @@ def test_a_visitor_learns_what_is_wrong_and_what_helps(c, commander, tests, what
 
 
 @pytest.mark.django_db
-def test_a_board_that_restarts_is_waited_for_not_power_cycled_again(c, commander):
+def test_a_board_that_restarts_is_waited_for_not_power_cycled_again(c, commander, settings):
     """Until 12 Dec 2026 the page of a board power-cycled two minutes ago said to power-cycle it, which starts the
     wait again."""
     m = checked_pi("pi-sw2-p3", ("tt", "tt-fpga", REAL_FPGA), "pass")
@@ -535,6 +535,9 @@ def test_a_board_that_restarts_is_waited_for_not_power_cycled_again(c, commander
     BootEvent.objects.filter(pk=check.pk).update(ts=ago(hours=5))
     state, html = now(booted_at=ago(hours=5))
     assert state == "" and boards.STUCK in html and boards.WAIT + "<" not in html
+    # on the port for setting up SD cards no wait brings it back
+    settings.SETUP_PORT = 3
+    assert now(online=False, last_seen=ago(minutes=4))[0] == ""
 
 
 @pytest.mark.django_db

@@ -171,17 +171,17 @@ test("after a restart of the Pi an open shell connects again, and one never open
 });
 
 // the page of a board whose Pi is on a switch port, with the power button; `answer` is the site's to /snmp/toggle
-async function powerCycled(answer, upload = null) {
+async function powerCycled(answer, upload = null, more = {}) {
   const elements = {
     "ttsite-board": { dataset: { port: "35", switch: "2" } },
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
     "tt-last": { textContent: "" },
     "tt-power": {},
-    ...(upload && { "tt-upload": upload }),
+    ...(upload && { "tt-upload": upload }), ...more,
   };
   const timers = [];
   let asked = "", reloads = 0;
-  const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null };
+  const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null, createElement: () => ({}) };
   vm.runInNewContext(SOURCE, { document, fetch: async () => answer, window: {}, location: { reload: () => { reloads++; } }, console, setInterval() {}, setTimeout: (f, ms) => timers.push([f, ms]), confirm: (text) => { asked = text; return true; } });
   await elements["tt-power"].onclick();
   return { log: elements["tt-log"].value, last: elements["tt-last"].textContent, timers, asked, reloads: () => reloads, now: () => elements["tt-last"].textContent };
@@ -205,6 +205,19 @@ test("five minutes after a power cycle the page stays when a file was chosen mea
   p.timers[0][0]();
   assert.equal(p.reloads(), 0);
   assert.match(p.now(), /^The board should be ready\. Load this page again when you have finished here\.$/);
+});
+
+test("five minutes after a power cycle the page stays when a shell was opened, whichever tab is shown", async () => {
+  const tab = () => ({ setAttribute() {} });
+  const tabs = {
+    "tt-shell-panel": { hidden: true, dataset: { src: "/wssh/" } }, "tt-shell": { replaceChildren() {} }, "tt-commander-panel": {},
+    "tt-show-commander": tab(), "tt-show-shell": tab(), "tt-shell-restart": {},
+  };
+  const p = await powerCycled({ ok: true }, null, tabs);
+  tabs["tt-show-shell"].onclick();
+  tabs["tt-show-commander"].onclick();
+  p.timers[0][0]();
+  assert.equal(p.reloads(), 0);
 });
 
 // the page of a board whose Pi restarts; `pages` are what the site answers to the looks at it: {waiting, words}, null

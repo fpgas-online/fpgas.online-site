@@ -135,10 +135,10 @@ function mount() {
       else notice.replaceChildren(...now.childNodes);  // the same, with the time that has passed
     }, Number(notice.dataset.again) * 1000);
   }
-  // what a visitor would lose if the page were loaded again: the shell they have open, or a file they chose
+  // what a visitor would lose if the page were loaded again: the shell they have open, its tab shown or not, or a file they chose
   const inUse = () => {
     const upload = document.getElementById('tt-upload');
-    return Boolean((shellOpen && !shellPanel.hidden) || (upload && upload.elements.file.files.length));
+    return Boolean(shellOpen || (upload && upload.elements.file.files.length));
   };
 
   // power-cycle via the existing snmp_switch toggle endpoint
