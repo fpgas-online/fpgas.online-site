@@ -28,7 +28,7 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
-from fleet.services import MISSING
+from fleet.services import MISSING, latest_netboots, latest_unregistered_acks
 from fleet.timeago import ago
 from ttsite.middleware import serves_ttsite
 
@@ -556,12 +556,37 @@ def power_cell(has_poe, can_power, action, role, no_inventory, poe_title, tt_sit
                         "board has registered on")
 
 
+def boot_progress(netboot, unregistered, leased):
+    """How far booting got on a board port (site #196), or None for a port with no record and nothing unregistered on
+    it. `netboot`: the port's newest netboot file (fleet.services.netboot_file), or None; `leased`: when the gateway
+    last leased an unregistered device an address there, or None. Times are ISO 8601; `words` says the same for a
+    reader. They are the port's records: which device they are of is not known, so nothing here says "it".
+    `leased_at` is there for an unregistered device only: a registered one's lease is in its own columns."""
+    if netboot is None and not unregistered:
+        return None
+    out = {"netboot_at": netboot.at.isoformat() if netboot is not None else None,
+           "netboot_file": netboot.doc["file"] if netboot is not None else None,
+           "kernel_sent": netboot is not None and bool(netboot.doc["kernel_at"])}
+    words = []
+    if unregistered:
+        out["leased_at"] = leased.isoformat() if leased is not None else None
+        words.append("last DHCP lease to an unregistered device on this port: "
+                     + (ago(leased) if leased is not None else "none on record"))
+    words.append("last netboot file sent to this port: "
+                 + (f"{netboot.doc['file']}, {ago(netboot.at)}, "
+                    + ("a kernel was sent in that boot" if netboot.doc["kernel_at"] else "no kernel in that boot")
+                    if netboot is not None else "none on record"))
+    out["words"] = "; ".join(words)
+    return out
+
+
 def _row(request, port, hosts, spec=None, can_power=False, vlan_names=None, netdevs=None, house=(), machines=(),
-         has_poe=True, failures=(), known=(), errors_since="", errors_before=None):
+         has_poe=True, failures=(), known=(), errors_since="", errors_before=None, netboot=None, leased=None):
     """A port's row: the hardware the gateway last saw on it (`machines`: on_ports's one, the latest), whether its
     network reading is as it should be (`failures`: the inventory check's for this port with no known cause; `known`: those with one;
     `errors_since`, `errors_before`: the previous reading's time and this port's error counters then), then the
-    switch's reading, one value a column (#130). `has_poe`: the switch's model gives the port PoE."""
+    switch's reading, one value a column (#130). `has_poe`: the switch's model gives the port PoE. `netboot`,
+    `leased`: see boot_progress."""
     name = port.lldp_name or ""
     serial = hosts.get(name.split(".")[0]) if name else None
     macs = list(port.macs or [])
@@ -577,6 +602,7 @@ def _row(request, port, hosts, spec=None, can_power=False, vlan_names=None, netd
     # something on a board port (a link, or power drawn) where the gateway has leased no registered machine an address
     powered = port.poe_state == "delivering"
     unregistered = UNREGISTERED if not machines and not role and (port.link_up or powered) else ""
+    boot = None if role else boot_progress(netboot, bool(unregistered), leased)
     vlans_checked = spec is not None and spec is not NO_INVENTORY and (board or role == "gateway trunk")
     errors = error_change(port, errors_since, errors_before)
     net_ok, net_title = net_check(port, has_poe, role, machines, failures, known, vlans_checked, errors)
@@ -605,8 +631,10 @@ def _row(request, port, hosts, spec=None, can_power=False, vlan_names=None, netd
         "unregistered": unregistered,
         "unregistered_title": ("not registered: " + " and ".join(w for w, on in (("a link up", port.link_up),
                                                                                 ("PoE power drawn", powered)) if on)
-                               + ", and the gateway has leased no registered machine an address on this port")
+                               + ", and the gateway has leased no registered machine an address on this port"
+                               + (f". {boot['words'][0].upper()}{boot['words'][1:]}" if boot else ""))
                               if unregistered else "",
+        "boot": boot,
         # the State column sorts as its first machine (needs attention first), then an unregistered device, then none
         "state_sort": machines[0]["severity"] if machines else (5 if unregistered else 9),
         "lease_sort": machines[0]["lease_sort"] if machines else 9_999_999_999,
@@ -788,7 +816,6 @@ def _port_of(request, host, observed):
                   for p in v.ports if p.port == observed.port), None)
     target = found[2] if found else None
     names = [target.lldp_name.split(".")[0]] if target is not None and target.lldp_name else []
-    ctx = _context(views, _fleet_hosts(names) if names else {})
     for v in views:  # every switch's counters move on as the dashboard's would (error_baselines keeps each reading)
         baselines = error_baselines(v)
         if found and v is found[1]:
@@ -796,6 +823,7 @@ def _port_of(request, host, observed):
     if not found:
         return {"problem": "the gateway has leased this Pi an address on no port of the switches it reads"}
     position, v, p = found
+    ctx = _context(views, _fleet_hosts(names) if names else {}, switch=v.index, port=p.port)
     model, _ = _model(v)
     failures, known, issues = _failures(v, ctx["specs"][id(v)])
     row = _port_row(request, v, p, ctx, _can_power(request, v, ctx["specs"][id(v)]), _on_port(request, host, observed),
@@ -865,9 +893,10 @@ def _views():
     return sorted(_read(), key=lambda v: (v.index is None, v.index or 0))
 
 
-def _context(views, hosts):
+def _context(views, hosts, **port):
     """What every port row of `views` is drawn with, read once a request: the hostnames LLDP names (`hosts`), the
-    inventory, the VLAN names, the gateway's VLAN interfaces, the house uplink's names."""
+    inventory, the VLAN names, the gateway's VLAN interfaces, the house uplink's names, and the boot progress of the
+    unregistered (of the one `port` only, when given: switch=, port=)."""
     inventory = _inventory()
     specs = {id(v): _spec(inventory, v.index) for v in views}
     return {
@@ -875,6 +904,8 @@ def _context(views, hosts):
         "netdevs": gateway_vlan_netdevs(),  # once per request, not per port
         # the house uplink's device, masked wherever any switch's label names it (not only its own switch's)
         "house": tuple(dict.fromkeys(n for v in views for n in house_names(specs[id(v)], v.ports))),
+        "netboots": latest_netboots(**port),
+        "leases": latest_unregistered_acks(**port),
     }
 
 
@@ -883,7 +914,8 @@ def _port_row(request, v, p, ctx, powered, machines, model, failures, known, sin
     poe_ports = model.poe_port_count if model is not None else 0
     return _row(request, p, ctx["hosts"], ctx["specs"][id(v)], p.port in powered, ctx["vlan_names"], ctx["netdevs"],
                 ctx["house"], machines.get((v.index, p.port), ()) if v.index is not None else (), p.port <= poe_ports,
-                failures.get(p.port, ()), known.get(p.port, ()), since, before.get(p.port))
+                failures.get(p.port, ()), known.get(p.port, ()), since, before.get(p.port),
+                ctx["netboots"].get((v.index, p.port)), ctx["leases"].get((v.index, p.port)))
 
 
 def _empty(r):
@@ -988,7 +1020,7 @@ def head_titles():
         "state": "the State of the machine, as the Raspberry Pis page has it: "
                  + ", ".join(f"{states.MARKS[c]} {w}" for c, w in states.WORDS.items()) + f". {HEAD_TITLES['state']}. "
                  f"On this page also {UNREGISTERED} {UNREGISTERED_WORDS}: a link up or PoE power drawn on a board port "
-                 "where the gateway has leased no registered machine an address",
+                 "where the gateway has leased no registered machine an address; how far it got on hover",
         "serial": "the machine's serial number; links its own page",
         "lease": "when the gateway last leased that machine an address on this port: the observation that puts it here",
         "net": "the port's network reading against what it should be: ✓ as it should be, ✗ not, why on hover "
