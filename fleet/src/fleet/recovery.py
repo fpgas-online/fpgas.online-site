@@ -35,8 +35,8 @@ WHY = "the Acorn's FPGA did not restart with its Pi"
 MAX_ATTEMPTS = 3
 # How long after a Pi's start its boot check has reported.
 BOOT_CHECK_WITHIN = datetime.timedelta(minutes=15)
-# How old a report may be, by its own time. One can wait at the broker while the site is away, and an older one may be of
-# a boot that is over: in less time than this no Pi starts again and has its boards checked.
+# How old a report may be, by its own time. One can wait, on the Pi or at the broker, while the site is away, and an older
+# one may be of a boot that is over. Few Pis start again and have their boards checked in less time than this.
 REPORT_WITHIN = datetime.timedelta(minutes=2)
 # How often to try to switch on a port that an unfinished power cycle may have left off, and the age at which it is
 # left as it is: by then somebody may have switched it off on purpose.
