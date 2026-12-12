@@ -198,8 +198,12 @@ A Pi that is moved to another port gets a new record there. The old one stays on
 
 ### The migration
 
-Migration `fleet.0010` adds the column for the stamp and drops the rule that a serial number is unique. MIGRATION_TIMES
-Until the deploy restarts the services, the old code goes on working with the new table.
+Migration `fleet.0010` adds the column for the stamp and drops the rule that a serial number is unique. SQLite
+builds the table of the Pis again for that, and leaves the table of their events alone. With 200 Pis and 300,000 events
+(a file of 261 MB) it took 0.2 to 0.4 seconds. The whole file is locked meanwhile. The consumer waits up to 5 seconds for a
+lock, and in the measurement it waited at most 0.24 seconds and lost no message. A migration that stops with "database is
+locked" has changed nothing: run it again. That happened only backwards, with a write every 5 ms. Until the deploy
+restarts the services, the old code goes on working with the new table.
 
 Backwards, it stops when a serial number has records of more than one port, changes nothing, and lists them: delete the
 ones that are not to be kept, then run it again. With one record each it goes back, stamped or not.
