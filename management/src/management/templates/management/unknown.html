@@ -1,0 +1,8 @@
+{% extends "management/base.html" %}
+{% comment %} /fleet/<serial>/ for a serial no Pi has registered with (#201), status 404. {% endcomment %}
+{% block title %}No Raspberry Pi {{ serial }} &mdash; Management &mdash; fpgas.online{% endblock %}
+{% block body %}
+<h1>No Raspberry Pi with this serial</h1>
+<p>No Raspberry Pi with the serial <span class="mgmt-mono">{{ serial }}</span> has registered at this site.</p>
+<p><a href="{{ fleet_url }}">All Raspberry Pis</a></p>
+{% endblock %}

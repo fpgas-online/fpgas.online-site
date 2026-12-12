@@ -8,7 +8,7 @@
   --m-text-2: #444;
   --m-text-3: #555;
   --m-muted: #666;
-  --m-faint: #999;
+  --m-faint: #6b6b6b;
   --m-ghost: #bbb;
   --m-toast-text: #111;
   --m-toast: #fff;
@@ -22,12 +22,12 @@
   --m-stripe: #f4f4f4;
   --m-target: #e8f0fb;
   --m-pre: #f7f7f7;
-  --m-link: #06c;
+  --m-link: #0062c4;
   --m-focus: #0b4f8a;
   --m-good: #1b7a1b;
   --m-bad: #b00020;
   --m-worst: #e00000;
-  --m-warn: #b36b00;
+  --m-warn: #955800;
   --m-new: #5e35b1;
   --m-reason: #933;
   --m-known: #8a4b00;
@@ -40,7 +40,7 @@
   --m-empty-bg: #fafafa;
   --m-json-str: #1b6e1b;
   --m-json-num: #8a4b0b;
-  --m-quiet: #888;
+  --m-quiet: #6e6e6e;
   --m-ev-network-bg: #dbeafe;
   --m-ev-network: #1e3a8a;
   --m-ev-service-bg: #dcfce7;
