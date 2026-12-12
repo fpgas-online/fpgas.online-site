@@ -440,8 +440,9 @@ def test_a_board_whose_check_passed_is_offered(c, commander, slug, monkeypatch):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("result, reason, said", [
-    ("fail", DIP, f"(its result: fail): {DIP}."),
-    ("error", "", "(its result: error)."),
+    ("fail", DIP, f"failed: {DIP}."),
+    ("fail", "<b>loose</b>", "failed: &lt;b&gt;loose&lt;/b&gt;."),  # the reason is a Pi's text
+    ("error", "", "did not pass (its result: error)."),
 ])
 def test_a_board_whose_check_did_not_pass_keeps_its_page_and_offers_no_controls(
         c, commander, slug, monkeypatch, result, reason, said):
@@ -453,11 +454,23 @@ def test_a_board_whose_check_did_not_pass_keeps_its_page_and_offers_no_controls(
     html = c.get(f"/board/{slug}/").content.decode()
     assert 'id="tt-commander"' not in html and 'id="tt-gallery"' not in html and 'id="tt-upload"' not in html
     assert 'data-ws-path=""' in html and 'data-commander-js=""' in html
-    assert "This board is not offered: its Raspberry Pi&#x27;s boot check did not pass " + said in html
+    assert "This board is not offered: its Raspberry Pi&#x27;s boot check " + said in html
     assert "/live/pi-sw2-p33.m3u8" in html and 'id="tt-power"' in html  # the camera and the power button stay
     assert controls(c, slug, monkeypatch) == [503, 503, 503, 503]
     from fleet.services import offered_hosts
     assert m.serial not in offered_hosts().values()  # welland does not offer it either: the same rule
+
+
+@pytest.mark.django_db
+def test_a_board_that_passed_beside_one_that_failed_says_so(c, commander):
+    """A Pi's check is one for all its boards: this board's page does not say that it failed (issue #72)."""
+    m = checked_pi("pi-sw2-p35", ("tt", "tt-fpga", REAL_FPGA), "pass")
+    event = BootEvent.objects.get(machine=m)
+    event.detail |= {"result": "fail", "board1": "fomu evt fail", "board1_reason": "no USB device"}
+    event.save()
+    html = c.get(f"/board/tt-{FPGA4}/").content.decode()
+    assert "This board is not offered: it passed, but its Raspberry Pi&#x27;s boot check did not pass for everything" in html
+    assert 'id="tt-commander"' not in html
 
 
 @pytest.mark.django_db

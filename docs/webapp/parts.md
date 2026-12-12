@@ -1,0 +1,176 @@
+---
+type: explanation
+owner: fpgas.online-site maintainers
+reader: someone who runs a site and wants to know which part serves what
+review: 2027-01-12
+---
+
+# The parts of the web application
+
+This page explains which part of the web application does what on a site's gateway, and where to look when one fails.
+The web application is one project in Django, a Python web framework. It serves the board pages, the Tiny Tapeout pages
+and the management pages. The page describes the gateway that fpgas.online-infra deploys;
+[Where ps1 differs](#where-ps1-differs) is below. Each URL is on [The URLs of the web application](urls.md).
+
+## The path of a request
+
+The web server, nginx, takes every request, decrypts it and chooses a program by the path.
+
+| Program | What it is | systemd unit | Where nginx finds it | What it answers |
+|---|---|---|---|---|
+| nginx | The web server | `nginx.service` | files on disk | The slower video, `/live/`, and the static files |
+| gunicorn | Runs Django for ordinary requests | `gunicorn.service` | `/run/gunicorn.sock` | Every page Django makes |
+| daphne | Runs Django for WebSockets, the connections a page keeps open | `daphne.service` | port 8085 | The status lines and link changes, under `/ws/` |
+| webssh | A terminal in a web page | `wssh.service` | port 8888 | The board page's terminal, `/wssh/`: an ssh session to the Pi, as `pi` |
+| mediamtx | A video server | `mediamtx.service` | port 8889 | The low-latency video, `/cam/`, where the site has it |
+
+Three more programs on the gateway work behind these:
+
+| Program | What it is | systemd unit | What it does here |
+|---|---|---|---|
+| mosquitto | A broker for MQTT, a protocol for short messages | `mosquitto.service` | Takes the messages the Pis send about themselves |
+| `fleet_consumer` | A command of the web application | `fleet-consumer.service` | Reads those messages, stores them, and passes the boot stages to the open pages |
+| redis | A store in memory | `redis-server.service` | Holds what several processes share |
+
+gunicorn and daphne are separate processes, so they pass messages to each other through redis. An example is Reset on a
+board's page. A gunicorn process switches the port and hands a line for that board to redis. Through daphne the line
+reaches every browser with the page open. There it appears in the status box: the text box below the camera and the
+terminal.
+
+## The Django apps
+
+| App | What it does | What it stores |
+|---|---|---|
+| `pibfpgas` | The board list and the board pages under `/fpgas/`. It also decides which switch ports can be switched. | nothing |
+| `pistat` | The status box of a board page. It sends a Pi's boot stages, the answers to a ping and the visitors' lines to the open pages. | nothing |
+| `pibup` | The upload form. It copies the file to the Pi over ssh, into `Uploads`. | nothing |
+| `ttsite` | The whole Tiny Tapeout site, and the calls it passes to the `fpgas-tt` daemon on a Pi. | the Tiny Tapeout catalogue |
+| `fleet` | The registry of Pis: what each one registered, and what its boot check reported. It also serves the label files. | the Pis, their boot events, and the gateway's port and lease records |
+| `management` | The management pages, `/management/`, and the pages of the Pis, `/fleet/`. | nothing |
+| `snmp_switch` | Power and link of a switch port, `/snmp/`, and the poller that reports link changes. | nothing |
+
+`snmp_switch` comes from [fpgas.online-poe](https://github.com/fpgas-online/fpgas.online-poe), which the web application
+installs as a dependency. The other six are in fpgas.online-site.
+
+The stored tables are in one SQLite file, `/srv/www/pib/db.sqlite3`. What several processes share is in redis: messages
+to the open pages, the holds on switch ports, and the lock on a library load.
+
+## Two sites in one process
+
+One Django process serves the site's own name, such as `welland.fpgas.online`, and `tinytapeout.fpgas.online`. For each
+request it compares the host name with the setting `TTSITE_HOST`. On a match the request uses the URLs of `ttsite`; on
+any other name it uses the site's own.
+
+Where the setting `UNDER_CONSTRUCTION` is on, whole HTML pages on both names carry an "under construction" banner. The
+pages under `/admin/` do not. A visitor who closes the banner does not see it for a week.
+
+## How a board gets onto the site
+
+No file lists the boards. Each Pi registers itself at boot and sends its messages to mosquitto on the gateway.
+
+```text
+Pi ──MQTT──> mosquitto ──> fleet-consumer ──> database ──> gunicorn ──> the list and the pages
+                                 │
+                                 └──> redis ──> daphne ──> the status box of an open page
+```
+
+A Pi's hostname says where it is. The site reads two forms: `pi-sw2-p46` is switch 2, port 46, and `pi9` is port 9 of a
+single switch. The Pi's address, its camera stream and its `ssh` port on the gateway all follow from that name.
+
+The list at `/fpgas/` shows a Pi when every row of this table holds. To find out why a board is missing, open `/fleet/`
+and find its Pi. The Offered column has a ✗, and the reason shows when the pointer is on it.
+
+| What must hold | When it does not |
+|---|---|
+| The Pi has registered | It has no row in `/fleet/`: see [When a Pi does not boot](https://docs.fpgas.online/en/latest/setup/netboot/not-booting.html) |
+| It is online, and its last status message is at most three minutes old | The reason is "stopped checking in", or "missing" after six hours |
+| Its FPGA check passed in the boot it is running | The reason says the check is running or has not started, or names what failed |
+| It is not on the gateway's [setup port](https://github.com/fpgas-online/fpgas.online-infra/blob/main/docs/pi/setup-port.md) | The reason is "setup port" |
+| Its hostname has one of the two forms, with no zero before a number | The reason is "no visitor page" |
+| No other Pi with the same hostname was heard from later | The list shows the later Pi |
+| At least one board it reported is shown on this site | The reason is "no visitor page", or the ✓ leads to the Tiny Tapeout site |
+
+The last row is about Tiny Tapeout boards. The list shows one only when its report gives the variant `tt-fpga`, the FPGA
+demo board, and does not contradict itself. Every other kind of board is shown. A Pi whose check passed and named no
+board is on the list too.
+
+The Tiny Tapeout site shows every Tiny Tapeout board that some Pi's check reported with a USB serial number, offered or
+not. The Commander appears when the Pi is offered and the check read what the board carries. The designs and the upload
+need an FPGA demo board as well. [The README](../../README.md#which-boards-the-tiny-tapeout-site-shows) has the rest,
+and what the catalogue adds.
+
+## The video
+
+Video never passes through Django. A Pi sends its camera's stream to nginx on port 1935, over RTMP, a protocol for
+sending live video. The gateway takes a stream only from its own network of Pis.
+
+The slower view is HLS: short files of video and a playlist that names them. Both are in `/srv/streams/hls/source`, a
+plain directory on disk. The web server writes them there and serves them at `/live/`. The playlist covers the last ten
+minutes, which is what lets a visitor rewind. The files on disk cover about twice that, up to about 300 MB a camera.
+
+The low-latency view is WebRTC, a browser's own way to play live video. mediamtx offers it where the gateway defines
+`webrtc_additional_hosts`. It takes the stream from nginx only while someone watches. The browser sets the connection up
+through `/cam/`, and the video then goes straight from mediamtx to the browser, on port 8189.
+
+Django only writes the two addresses into the page. The page starts with the slower view and swaps to the low-latency
+one when that gives a picture. [The camera on a Pi host](https://docs.fpgas.online/en/latest/setup/pi/camera.html)
+covers the Pi's side.
+
+## If something fails
+
+`HOST` is the Pi's hostname and `ADDRESS` its address. The commands run on the gateway, except where the row says
+otherwise. Errors of nginx are in `/var/log/nginx/pib-error.log` for the site's own name, and in
+`/var/log/nginx/tinytapeout.fpgas.online-error.log` for the Tiny Tapeout site.
+
+| What the visitor sees | What carries it | Where to look |
+|---|---|---|
+| No page opens at all | nginx | `journalctl -u nginx` |
+| Every page is "502 Bad Gateway" | gunicorn | `journalctl -u gunicorn.socket -u gunicorn` |
+| The list is empty | mosquitto, then `fleet-consumer` | `journalctl -u mosquitto -u fleet-consumer` |
+| One board is missing from the list | its Pi | `/fleet/`, as [above](#how-a-board-gets-onto-the-site) |
+| The status box repeats "socket closed, reconnecting" | daphne, and redis behind it | `journalctl -u daphne -u redis-server` |
+| The status box says "reset failed" and a number | gunicorn, then the switch | [what the number means](urls.md#requests-to-snmp) |
+| The terminal box shows "502 Bad Gateway" | webssh | `journalctl -u wssh` |
+| The terminal box opens and has no prompt | the Pi's ssh server | `timeout 3 bash -c 'echo > /dev/tcp/ADDRESS/22' && echo answers`; when it answers, press reset ssh on the page |
+| "No camera picture from this board right now" | the camera and its service on the Pi | on the Pi: `journalctl -u fpgas-cam` |
+| The video is black, with a rewind button | the low-latency view, which is connected and gets no picture | press rewind for the slower view: when that moves, `journalctl -u mediamtx`; when it does not, the next row |
+| The slower view stands still | the stream from the Pi to nginx, RTMP | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on |
+| The slower view stands still while that file's time moves on | nginx to the browser, HLS | open `/live/HOST.m3u8` on the site; the nginx error log |
+| Only the slower view, with no rewind button | mediamtx, or port 8189 between it and the browser | `journalctl -u mediamtx`; whether port 8189 is open, UDP and TCP. Then reload the page: it stops trying after ten errors. At ps1 this is normal. |
+
+While a Pi boots, its status box shows how far it got. A stage that does not come names the part to look at:
+
+| Line in the status box | What has happened |
+|---|---|
+| `switch: link up`, `dhcp:` and an address | The switch port has a link, and the gateway has given the Pi its address |
+| `piview: online` | The Pi has checked in. It does so again as long as it runs |
+| `piview: network-online` | Its network is up |
+| `piview: time-synced` | Its clock is set |
+| `piview: ssh-up` | Its ssh server has started. The terminal of every open page connects again |
+| `piview: cam-streaming` | The page loads the slower view again. The line says nothing about the camera: a Pi with no camera sends it too |
+| `piview: tt-daemon-up` | The `fpgas-tt` daemon for Tiny Tapeout boards has started |
+| `piview: network-state` | The state of its network link has changed. The Pi's page under `/fleet/` has the details |
+| `piview: fpga-verifying` | The check of its FPGA board has started |
+| `piview: pi-identified` | The check has read which Pi this is |
+| `piview: fpga-board-found`, or `piview: fpga-no-board` | The check has found a board, or none |
+| `piview: fpga-board-identified` | The check has read which board it is |
+| `piview: fpga-test-started` and `piview: fpga-test-finished` | One test of the board, so these come once for each test |
+| `piview: fpga-verified` | The check has ended. `/fleet/` shows whether it passed |
+| `piview: shutdown` | The Pi is shutting down |
+| `piview: offline` and a reason | The Pi has shut down, or the gateway has lost it |
+
+## Where ps1 differs
+
+The gateway at ps1 is its operator's own install, described on
+[The ps1 gateway and switch](https://docs.fpgas.online/en/latest/sites/ps1-gateway.html). The configuration that
+fpgas.online-infra holds for ps1 differs from welland's in these points:
+
+| | welland | ps1 |
+|---|---|---|
+| Hostname of a Pi | `pi-sw2-p46`: switch and port | `pi9`: the port of the one switch |
+| Its address | `10.21.2.46` | `10.21.0.109`: 100 and the port |
+| Its `ssh` port on the gateway | 24622 | 10922 |
+| Its slower video | `/live/pi-sw2-p46.m3u8` | `/live/pi9.m3u8` |
+| Low-latency video | yes | no |
+| Tiny Tapeout site | yes | no |
+| Switch ports that can be switched | every access port | only a port a Pi has registered on |

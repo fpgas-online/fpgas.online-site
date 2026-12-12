@@ -92,6 +92,25 @@ def test_the_status_logs_are_in_utc_as_the_camera_and_the_terminal_are(script):
 
 
 @pytest.mark.django_db
+def test_a_tiny_tapeout_boards_page_leads_to_the_same_board_on_the_tiny_tapeout_site(c, settings):
+    """Issue #98. The address works whether or not a catalogue row gives the board another one."""
+    serial = "4df39a7a6856f86f"
+    verified_pi("pi-sw2-p9", ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": serial}))
+    verified_pi(ACORN, ("acorn", "cle-215+"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert f'href="https://{settings.TTSITE_HOST}/board/tt-{serial}/"' in html
+    assert Client(HTTP_HOST=settings.TTSITE_HOST).get(f"/board/tt-{serial}/").status_code == 200
+    assert "/board/tt-" not in c.get(f"/fpgas/{ACORN}.html").content.decode()
+
+
+@pytest.mark.django_db
+def test_a_reported_serial_that_is_not_plainly_one_makes_no_link(c):
+    verified_pi("pi-sw2-p9", ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": "../../x?y"}))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert "<h1 " in html and "/board/tt-" not in html
+
+
+@pytest.mark.django_db
 def test_a_board_no_design_can_be_loaded_onto_says_so_on_the_list(c):
     verified_pi("pi-sw2-p9", ("fomu", "evt"))
     verified_pi("pi-sw2-p10", ("acorn", "cle-215+"))

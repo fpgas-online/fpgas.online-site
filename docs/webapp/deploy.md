@@ -1,0 +1,106 @@
+---
+type: explanation
+owner: fpgas.online-site maintainers
+reader: someone who deploys a site
+review: 2027-01-12
+---
+
+# What a deploy does to the web application
+
+This page explains what the `site` and `ttsite` roles of fpgas.online-infra install and write on the gateway, and what
+restarts. The commands and the checks are on
+[Deploying to a gateway](https://docs.fpgas.online/en/latest/setup/gateway/deploy.html). The programs named here are
+explained on [The parts of the web application](parts.md).
+
+## A merge is not a deploy
+
+Merging a pull request changes no gateway. The code arrives when someone runs the playbook: the `site` role then
+installs whatever `main` holds at that moment. No workflow in fpgas.online-site starts a deploy.
+
+Two repositories arrive together: fpgas.online-site and
+[fpgas.online-poe](https://github.com/fpgas-online/fpgas.online-poe). Each run installs the tip of `main` of both, so it
+brings everything merged since the last run. The variables `site_package` and `site_poe_package_override` install a
+branch instead, for a test.
+
+Two checks in the `site` role can stop the run:
+
+- `site_timezone` is missing, or names a time zone the gateway does not know.
+- The two repositories do not fit. If fpgas.online-poe lacks the limits on switch ports that the site needs,
+  `manage.py migrate` fails with `pibfpgas.E001`.
+
+## What the `site` role installs
+
+| What | Where | When |
+|---|---|---|
+| fpgas.online-site, fpgas.online-poe and what they depend on, daphne among it | `/srv/www/pib/venv` | installed again on every run, the dependencies at the newest version allowed |
+| gunicorn, uvicorn and channels-redis | `/srv/www/pib/venv` | once; a later run leaves the version alone |
+| The project files, such as `settings.py` and `urls.py`, copied out of the installed package | `/srv/www/pib/pib/` | when they changed |
+| `manage.py` | `/srv/www/pib/` | when it changed |
+| The database tables, by `manage.py migrate` | `/srv/www/pib/db.sqlite3` | when there is a migration |
+| The static files, by `manage.py collectstatic` | `/srv/www/static` | when they changed; old files stay |
+| redis and nginx | Debian packages | once |
+| One nginx file for each app, and the host's own | `/etc/nginx/includes/`, `/etc/nginx/sites-enabled/` | when they changed |
+| The systemd units | `/etc/systemd/system/` | when they changed |
+| The HTTPS certificate | `/etc/letsencrypt/` | once; certbot renews it ([Certificates and the web at welland](https://docs.fpgas.online/en/latest/setup/gateway/certificates.html)) |
+
+The role puts no boards into the database: each Pi [registers itself](parts.md#how-a-board-gets-onto-the-site). The role
+installs `fleet-consumer.service` where the gateway defines `fleet_broker`, and `switch-poller.service` where it also
+defines `switches`.
+
+## Where the settings live
+
+`settings.py` comes from the package and is replaced, so an edit to it on the gateway is lost. At its end it reads
+`local_settings.py`, which holds what belongs to this gateway.
+
+The role creates `local_settings.py` once and then manages single lines in it. A line the role manages goes back to the
+inventory's value on every run. Any other line stays, so a setting added by hand survives a deploy.
+
+| Where | Settings | When |
+|---|---|---|
+| `/srv/www/pib/pib/local_settings.py`, from `site` | `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DOMAIN_NAME`, `PI_PW`, `STATIC_ROOT`, `MANAGEMENT_TIME_ZONE`, `UNDER_CONSTRUCTION` | always |
+| the same file, from `site` | `FLEET_MQTT` | `fleet_broker` is true |
+| the same file, from `site` | `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` | `fleet_broker` is true and `switches` is defined |
+| the same file, from `ttsite` | `TTSITE_HOST`, `TTSITE_COMMANDER_VERSION`, `TTSITE_COMMANDER_LEGACY_VERSION`, `TTSITE_LIBRARY_BASE_URL` | `tt_boards` is defined |
+| `/srv/www/pib/.secret_key` | The source of `SECRET_KEY`: made once on the gateway, and never changed by the role | always |
+| `/etc/environment` | `FPGAS_NETCONSOLE_DIR` | always |
+| `/etc/environment` | `FPGAS_SETUP_PORT` | `setup_port` is defined; otherwise the line is taken out |
+| `/etc/environment` | The single switch's `SNMP_SWITCH_*` values | `switch.mpi_port` is defined |
+| `/etc/fpgas/poe.env` | The switches and their SNMP communities, readable by root only | `switches` is defined |
+
+## What the `ttsite` role adds
+
+The `ttsite` role runs after `site`, on a gateway that defines `tt_boards`. It installs into the same Django project:
+
+- It writes the catalogue to `/etc/fpgas-online/tt-boards.yaml` and loads it into the database. A board taken out of the
+  inventory goes out of the database too.
+- It writes the four `TTSITE_` settings above.
+- It downloads the Commander and its older version for old board firmware, each at the version and SHA-256 the inventory
+  names. They go under `/srv/www/static/tt-commander/`, with a directory for each version.
+- It writes the nginx files for `tinytapeout.fpgas.online` and gets its certificate.
+
+## What restarts
+
+This table is for a gateway that defines `tt_boards`, as welland's does.
+
+| Part | What a deploy does to it |
+|---|---|
+| gunicorn and daphne | Restarts them on every run, because the packages are installed again |
+| uvicorn | Restarts it with gunicorn. `uvicorn.service` runs the same project on port 8084, and nginx sends nothing there. |
+| `fleet-consumer` and `switch-poller` | Restarts them on every run, for the same reason, where they are installed |
+| nginx | Reloads it when one of its files changed: open connections and video go on. Restarts it when its Debian packages are installed. |
+| webssh | Restarts `wssh.socket`, and `wssh.service` with it, when the service's unit changed. Open terminals close. |
+| mediamtx | Restarts it when its version, its configuration or its unit changed |
+| mosquitto | Restarts it when its configuration changed |
+| redis | Does not restart it |
+
+On a gateway without `tt_boards`, a deploy restarts neither gunicorn nor daphne, and does not reload nginx. There they
+keep the old code and configuration until someone restarts them.
+
+The restarts come late in the run, after most of the other web roles. Until then the old code serves pages, over a
+database that `migrate` has already changed. If a later task fails first, the restarts do not happen. The old code then
+stays in memory until the next complete run, or until someone restarts the services.
+
+An edit by hand to `local_settings.py` takes effect only after a restart of gunicorn and daphne. Where they run,
+`fleet-consumer` and `switch-poller` read the same file when they start.
+
+A restart of daphne closes the status connection of every open page. The page connects again by itself.

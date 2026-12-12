@@ -123,6 +123,14 @@ a { color: var(--tt-primary); }
   margin-bottom: 1rem;
 }
 
+/* a row of their own, so that the page is laid out the same whatever the length of the title */
+.tt-board-controls {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
 .tt-kind {
   font-size: 0.65em;
   font-weight: 400;

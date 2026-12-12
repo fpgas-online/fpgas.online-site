@@ -9,7 +9,7 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 from fleet.models import BootEvent, Machine
-from fleet.services import CHECKED_IN_WITHIN, checked_in, fpga_states, verified_serials
+from fleet.services import CHECKED_IN_WITHIN, checked_in, fpga_states
 
 from tests.fleet_pis import T0, machine, registered, verified, verifying
 
@@ -19,6 +19,11 @@ def c(settings):
     settings.DOMAIN_NAME = "welland.fpgas.online"
     settings.PI_PW = "cGFzc3dvcmQ="
     return Client(HTTP_HOST="welland.fpgas.online")
+
+
+def passed():
+    """The serials whose check passed in the boot they are running now."""
+    return {serial for serial, state in fpga_states().items() if state == "pass"}
 
 
 @pytest.mark.django_db
@@ -35,7 +40,7 @@ def test_only_a_pass_in_the_current_boot_counts():
     verified(m, "pass", minutes=5)
     BootEvent.objects.create(machine=machine("other-stage"), boot_id="b2",
                              stage="ssh-up", detail={"result": "pass"}, ts=T0)
-    assert verified_serials() == {"pass-now", "failed-then-passed"}
+    assert passed() == {"pass-now", "failed-then-passed"}
 
 
 @pytest.mark.django_db
@@ -44,7 +49,7 @@ def test_a_detail_that_is_not_a_dict_is_no_pass_and_breaks_nothing(c, settings):
     BootEvent.objects.create(machine=machine("odd", "pi-sw2-p38"), boot_id="b2",
                              stage="fpga-verified", detail="pass", ts=T0)
     verified(machine("good", "pi-sw2-p42"), "pass")
-    assert verified_serials() == {"good"}
+    assert passed() == {"good"}
     html = c.get("/fpgas/").content.decode()
     assert "pi-sw2-p42" in html and "pi-sw2-p38" not in html
 
@@ -99,7 +104,7 @@ def test_the_check_is_verifying_until_its_result_follows():
     verifying(m, boot_id="b1")
     machine("not-started")
     assert fpga_states() == {"checking": "verifying", "checked": "fail", "rechecking": "verifying"}
-    assert verified_serials() == set()  # a Pi being checked is not offered
+    assert passed() == set()  # a Pi being checked is not offered
 
 
 @pytest.mark.django_db
@@ -109,7 +114,7 @@ def test_the_newest_event_by_arrival_wins_not_by_the_pis_clock():
     verifying(m, minutes=60)  # stamped by a clock that later stepped back
     verified(m, "pass", minutes=0)
     assert fpga_states() == {"clock-behind": "pass"}
-    assert verified_serials() == {"clock-behind"}
+    assert passed() == {"clock-behind"}
 
 
 @pytest.mark.django_db
@@ -180,9 +185,3 @@ def test_two_switches_with_the_same_port_are_two_pis(c):
     html = c.get("/fpgas/").content.decode()
     assert 'href="pi-sw1-p10.html"' in html and 'href="pi-sw2-p10.html"' in html
     assert "hostname=10.21.1.10" in c.get("/fpgas/pi-sw1-p10.html").content.decode()
-
-
-@pytest.mark.django_db
-def test_the_tt_page_needs_a_board_on_port_21(c):
-    registered("opi", "pi-sw2-p21", "missing")  # an Orange Pi with no board
-    assert c.get("/fpgas/tt.html").status_code == 404
