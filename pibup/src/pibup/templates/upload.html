@@ -1,7 +1,7 @@
 {% extends "visitor/page.html" %}
-{% block title %}{% if failed %}Upload failed{% else %}Upload a file{% endif %}: {{ host }}{% endblock %}
+{% block title %}{% if failed %}Upload failed{% else %}Upload a file{% endif %}: {{ name }}{% endblock %}
 {% block body %}
-<h1>{% if failed %}The file was not uploaded{% else %}Upload a file to {{ host }}{% endif %}</h1>
+<h1>{% if failed %}The file was not uploaded{% else %}Upload a file to {{ name }}{% endif %}</h1>
 {% if error %}
 <p class="upload-error" role="alert"><strong>Upload failed.</strong> {{ error }}</p>
 {% endif %}

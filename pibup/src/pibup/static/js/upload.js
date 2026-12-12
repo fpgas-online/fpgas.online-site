@@ -54,9 +54,7 @@
             const done = await send(new FormData(form));
             say('Uploaded: ' + done.file + ' (' + size(done.size) + ") is on the board's Raspberry Pi now, in Uploads. "
                 + 'It is not in the FPGA yet. ', false);
-            form.querySelectorAll('a.load-link').forEach(function (link) {
-                answer.append(link.cloneNode(true), ' ');
-            });
+            answer.append(document.getElementById('upload-next').content.cloneNode(true));
         } catch (error) {
             say('Upload failed. ' + error.message, true);
         } finally {

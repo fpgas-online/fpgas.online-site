@@ -76,7 +76,7 @@ def away(request, hostname, uploading=False):
                 "name": name or hostname,
                 "hostname": hostname,
                 "serial": serial,
-                "last_seen": ago_time(machine["last_seen"]),
+                "last_seen": ago_time(machine["last_seen"]) if state in (RESTARTING, GONE) else "",
                 "reload_seconds": RELOAD_SECONDS if state in WAITING else None,
                 "tt_url": tt_url or f"https://{settings.TTSITE_HOST}/",
                 "uploading": uploading,

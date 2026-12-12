@@ -4,7 +4,8 @@
   <p><strong>Upload a file to this board's Raspberry Pi</strong>, into its folder <code>Uploads</code>. At most {{ max_mb }} MB.</p>
   {{form}}
   <input type=submit value="upload">
-  <p>The upload does not load the file into the FPGA.{% for text, url in load_links %} <a class="load-link" href="{{ url }}">{{ text }}</a>.{% endfor %}</p>
+  <p>The upload does not load the file into the FPGA.</p>
   <p id="upload-answer" role="status"></p>
+  <template id="upload-next">{% for text, url in load_links %}<a href="{{ url }}">{{ text }}</a> {% endfor %}</template>
 </form>
 <script defer src="/js/upload.js"></script>

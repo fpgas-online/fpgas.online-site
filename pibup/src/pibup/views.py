@@ -12,6 +12,7 @@ from django.core.exceptions import BadRequest
 from django.http import Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
 from pibfpgas.away import away
+from pibfpgas.labels import Card
 from pibfpgas.pis import offered_pi
 from ttsite.middleware import serves_ttsite
 
@@ -127,9 +128,9 @@ def board_from_request(request):
     A link with no ``host``, or an empty one, is a broken link rather than a
     broken server: 400. Any other name the board pages do not offer (nothing
     registered with that name, or it has not checked in and passed its FPGA
-    check this boot) has no Pi here, and gets not_offered()'s 404: the offered list is the one rule for what a
-    board name is, so nothing here judges the name's shape. Either way the
-    visitor never meets Django's 500 page, which is what
+    check this boot) has no Pi here, and gets not_offered()'s 404: the offered
+    list is the one rule for what a board name is, so nothing here judges the
+    name's shape. Either way the visitor never meets Django's 500 page, which is what
     ``request.GET['host']`` gave them.
 
     A hostname names its switch as well as its port, and only the newest
@@ -179,6 +180,7 @@ def pibup(request):
     return render(request, "upload.html",
             {
                 "host": pi.hostname,
+                "name": Card.of(pi).title,
                 "form": form,
                 "failed": request.method == "POST",
                 "error": error,
@@ -284,5 +286,6 @@ def success(request):
     return render(request, "success.html",
             {
                 "host": pi.hostname,
+                "name": Card.of(pi).title,
                 "load_links": pi.load_links,
                 })

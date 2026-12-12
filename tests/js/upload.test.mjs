@@ -13,7 +13,7 @@ const JSON_TYPE = "application/json";
 
 // `respond`: what the site answers, {status, statusText, type, json}, or an Error for a connection that breaks
 function loadForm(respond, file = { name: "top.bit", size: 2192012 }) {
-    const link = { cloneNode: () => "[How to load it]" };
+    const next = { content: { cloneNode: () => "[How to load it]" } };
     const answer = {
         textContent: "", className: "", appended: [], setAttribute() {}, append(...nodes) { this.appended.push(...nodes); },
     };
@@ -21,12 +21,11 @@ function loadForm(respond, file = { name: "top.bit", size: 2192012 }) {
     const form = {
         action: "/pibup/upload?host=pi-sw2-p9", dataset: { maxMb: "64" },
         querySelector: (selector) => (selector === "input[type=submit]" ? button : { files: [file] }),
-        querySelectorAll: () => [link],
         addEventListener: (name, handler) => { form.submit = handler; },
     };
     const page = { answer, button, fetches: [], heldWhileSending: null, prevented: false };
     const context = vm.createContext({
-        document: { getElementById: (id) => ({ "upform": form, "upload-answer": answer })[id] },
+        document: { getElementById: (id) => ({ "upform": form, "upload-answer": answer, "upload-next": next })[id] },
         FormData: class { constructor(of) { this.of = of; } },
         console: { error() {} },
         Number, Error,

@@ -151,6 +151,7 @@ def test_the_success_page_says_the_file_is_not_in_the_fpga_yet_and_leads_back(c,
     verified_pi(HOST, ("acorn", "cle-215+"))
     html = c.get("/pibup/" + upload(c)["Location"]).content.decode()
     assert "not in the FPGA yet" in html and "user/boards/acorn/load.html" in html
+    assert "File uploaded to Acorn CLE-215+" in html
     assert f'href="/fpgas/{HOST}.html"' in html and "</html>" in html
 
 

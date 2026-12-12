@@ -44,6 +44,12 @@
     width: fit-content;
   }
 
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 1em;
+  }
   .controls {
     display: flex;
     flex-wrap: wrap;
@@ -52,6 +58,7 @@
     text-align: left;
   }
   .controls fieldset {
+    flex: 1 1 auto;
     margin: 0;
     min-width: 0;
     border: 1px solid black;
@@ -75,6 +82,9 @@
   iframe {
     width: 100%;
     height: 100%;
+  }
+  #upload-answer {
+    font-weight: bold;
   }
   .upload-error {
     color: #a00;
@@ -106,9 +116,10 @@
 
 <body>
 
-  <a href="/fpgas/">All boards</a> &middot; <a href="https://fpgas.online/">What fpgas.online is</a>
-
-<div style="float: right;"> <a href="https://github.com/fpgas-online/fpgas.online-site/blob/main/pibfpgas/src/pibfpgas/templates/fpga.html">Edit this page</a> on <a href="https://github.com/fpgas-online/fpgas.online-site">GitHub</a>.</div>
+<div class="top">
+  <div><a href="/fpgas/">All boards</a> &middot; <a href="https://fpgas.online/">What fpgas.online is</a></div>
+  <div><a href="https://github.com/fpgas-online/fpgas.online-site/blob/main/pibfpgas/src/pibfpgas/templates/fpga.html">Edit this page</a> on <a href="https://github.com/fpgas-online/fpgas.online-site">GitHub</a>.</div>
+</div>
 
 <table>
   <tr>

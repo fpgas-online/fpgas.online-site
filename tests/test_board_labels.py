@@ -214,7 +214,8 @@ def test_only_a_board_a_file_can_be_for_has_the_upload_form(c):
     assert f'is loaded onto TT FPGA {serial} on <a href="https://tinytapeout.fpgas.online/board/tt-{serial}/">' in html
     both = c.get("/fpgas/pi-sw2-p10.html").content.decode()
     assert 'id="upform"' in both and "At most 64 MB" in both and "does not load the file into the FPGA" in both
-    assert 'class="load-link" href="https://docs.fpgas.online/en/latest/user/boards/arty-a7/load.html"' in both
+    # what the script puts behind its answer: the steps for this kind of board
+    assert "user/boards/arty-a7/load.html" in both.split('<template id="upload-next">')[1].split("</template>")[0]
     assert 'id="upform"' in c.get("/fpgas/pi-sw2-p11.html").content.decode()
 
 

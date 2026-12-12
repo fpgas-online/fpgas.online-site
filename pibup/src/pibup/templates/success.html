@@ -1,7 +1,7 @@
 {% extends "visitor/page.html" %}
-{% block title %}File uploaded: {{ host }}{% endblock %}
+{% block title %}File uploaded: {{ name }}{% endblock %}
 {% block body %}
-<h1>File uploaded to {{ host }}</h1>
+<h1>File uploaded to {{ name }}</h1>
 <p>It is on the board's Raspberry Pi now, in the folder <code>Uploads</code>. It is not in the FPGA yet.</p>
 {% for text, url in load_links %}<p><a href="{{ url }}">{{ text }}</a></p>
 {% endfor %}
