@@ -13,7 +13,7 @@ from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import condition, require_GET, require_POST
 
 from . import boards, daemon, library
-from .docs_links import SECTIONS
+from .docs_links import OWN_BITSTREAM, SECTIONS
 
 log = logging.getLogger(__name__)
 
@@ -57,13 +57,16 @@ def _common(request):
 def index(request):
     """Every board, filed by what it is: a board some Pi's boot check reported by what that check read from it,
     a catalogue row nothing reported by the row's own kind. In each section the boards a visitor can use come first,
-    then the other reported ones, then those not connected."""
+    then the other reported ones, then those not connected; in each of the three the newest chip first (Page.place).
+    KianV has cards only for connected boards; the rows of the others are named in a line."""
     ctx = _common(request)
     every = [p for p in boards.pages() if not p.carriers]  # a chip some board carries is that board's tile
     every.sort(key=lambda p: 0 if p.has_commander else 1 if p.live else 2)  # stable: pages()'s order within each
     ctx.update(
-        asic_boards=[p for p in every if p.kind == boards.ASIC],
-        kianv_boards=[p for p in every if p.kind == "kianv"],
+        usable=boards.usable(every),
+        asic_boards=[p for p in every if p.kind == boards.ASIC and not p.for_kianv],
+        kianv_boards=[p for p in every if p.for_kianv and p.live],
+        kianv_rows=[p for p in every if p.for_kianv and not p.live],
         fpga_boards=[p for p in every if p.kind == boards.FPGA],
         unknown_boards=[p for p in every if p.kind == boards.UNKNOWN],
     )
@@ -105,6 +108,8 @@ def board(request, slug):
         # the Pi's status log group is its hostname: the fleet bridge sends there
         pistat_groups=[b.hostname] if b.live else [],
         can_power_cycle=b.can_power_cycle,
+        # a page with no board leads to those that can be used
+        usable=boards.usable(boards.pages()) if b.live is None and not b.carriers else None,
         # the Pis' login is public by design, as on the /fpgas/ pages (pibfpgas.views.render_pi)
         pw_plain=base64.b64decode(settings.PI_PW, validate=True).decode() if b.has_commander else "",
         shell_url=_shell_url(b) if b.has_commander else "",
@@ -113,6 +118,9 @@ def board(request, slug):
         # the VGA library panel: off while the setting is empty (the routes answer 404 then too)
         library_enabled=bool(settings.TTSITE_LIBRARY_BASE_URL),
         library_base_url=settings.TTSITE_LIBRARY_BASE_URL,
+        own_bitstream_url=OWN_BITSTREAM,
+        clock_hz_min=daemon.CLOCK_HZ_MIN,
+        clock_hz_max=daemon.CLOCK_HZ_MAX,
     )
     return render(request, "ttsite/board.html", ctx)
 

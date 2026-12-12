@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass, replace
 
 from fleet.services import Check, offered_checks
+from ttsite.middleware import ttsite_address
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ BOARD_TITLES = {
 
 
 DOCS = "https://docs.fpgas.online/en/latest"
+# stands for the address of the Tiny Tapeout site, which is a setting: Pi.link_sections puts it in
+TT_SITE = "TT_SITE"
 
 # What a board page shows for each kind of board the Pi's FPGA check reported
 # (fpga-verified "board<i>"): `links` is one section of "Useful links"
@@ -96,8 +99,7 @@ BOARD_PAGES = {
         "load": ("How to build your own design and load it, on the Tiny Tapeout site",
                  f"{DOCS}/user/boards/tt-fpga/own-bitstream.html"),
         "links": ("Tiny Tapeout FPGA demo board", (
-            ("The Tiny Tapeout site, where this board has the Commander and ready-made designs",
-             "https://tinytapeout.fpgas.online/"),
+            ("The Tiny Tapeout site, where this board has the Commander and ready-made designs", TT_SITE),
             ("What the board is", f"{DOCS}/user/boards/tt-fpga/about.html"),
             ("How to build your own bitstream and run it on the Tiny Tapeout site",
              f"{DOCS}/user/boards/tt-fpga/own-bitstream.html"),
@@ -229,8 +231,11 @@ class Pi:
     def link_sections(self):
         """The "Useful links" sections: (heading, ((text, url), ...)) for each
         kind of board this Pi reported, in the check's order, then the links
-        every board page has."""
-        own = [BOARD_PAGES[kind]["links"] for kind in self.kinds if kind in BOARD_PAGES]
+        every board page has. A site without the Tiny Tapeout pages links to none."""
+        own = []
+        for heading, links in (BOARD_PAGES[kind]["links"] for kind in self.kinds if kind in BOARD_PAGES):
+            own.append((heading, tuple((text, f"{ttsite_address()}/" if url == TT_SITE else url) for text, url in links
+                                       if url != TT_SITE or ttsite_address())))
         return (*own, PAGE_LINKS)
 
 

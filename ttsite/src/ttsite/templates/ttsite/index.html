@@ -6,10 +6,13 @@
   <p>This is a community-run instance of <a href="https://tinytapeout.com/" target="_blank" rel="noopener">Tiny Tapeout</a>
      hardware, hosted at Welland, South Australia. Anyone can drive these boards &mdash; no login required. Be nice:
      others may be driving the same board at the same time.</p>
+  {% include "ttsite/_usable.html" %}
 </section>
 
 <section id="asic">
-  <h2>Tiny Tapeout ASIC boards</h2>
+  <h2>Tiny Tapeout ASIC boards <small>ASIC: a chip with its designs built in when it was made</small></h2>
+  <p>Each chip holds many people's designs. Choose one of them, set its inputs and its clock, and watch its outputs on
+     the camera.</p>
   <div class="tt-grid">
     {% for b in asic_boards %}
       {% include "ttsite/_card.html" %}
@@ -18,7 +21,8 @@
 </section>
 
 <section id="fpga">
-  <h2>FPGA emulation boards</h2>
+  <h2>FPGA emulation boards <small>FPGA: a chip that becomes the design you load into it</small></h2>
+  <p>Run one of the ready-made designs or upload your own, drive its inputs, and watch its outputs on the camera.</p>
   <div class="tt-grid">
     {% for b in fpga_boards %}
       {% include "ttsite/_card.html" %}
@@ -26,14 +30,16 @@
   </div>
 </section>
 
-<section id="kianv">
+{% if kianv_boards or kianv_rows %}<section id="kianv">
   <h2>KianV RISC-V boards</h2>
-  <div class="tt-grid">
+  <p>KianV is a RISC-V processor, one of the designs on several Tiny Tapeout chips.{% if not kianv_boards %} No board set up for it is connected yet.{% endif %}{% if kianv_rows %} Read about {% if kianv_boards %}the others, not connected yet{% else %}them{% endif %}:
+     {% for b in kianv_rows %}<a href="/board/{{ b.slug }}/">{{ b.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
+  {% if kianv_boards %}<div class="tt-grid">
     {% for b in kianv_boards %}
       {% include "ttsite/_card.html" %}
     {% endfor %}
-  </div>
-</section>
+  </div>{% endif %}
+</section>{% endif %}
 
 {% if unknown_boards %}
 <section id="unknown">
@@ -54,7 +60,7 @@
 
 <section id="how">
   <h2>How this works</h2>
-  <p>Each board sits on a Raspberry Pi with a camera. The Commander you see is the
+  <p>Each board sits on a Raspberry Pi with a camera. The Commander on a board's page is the
      <a href="https://github.com/fpgas-online/tt-commander-app" target="_blank" rel="noopener">fpgas.online fork</a> of
      Tiny Tapeout's Commander app, talking to the board's microcontroller over a WebSocket bridge. <a href="/docs/">Docs &rarr;</a></p>
 </section>

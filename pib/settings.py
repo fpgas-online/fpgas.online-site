@@ -224,8 +224,10 @@ UNDER_CONSTRUCTION_REPORT_URL = "https://github.com/fpgas-online/fpgas.online-si
 # at admin/, so one prefix covers welland and tinytapeout.
 UNDER_CONSTRUCTION_EXCLUDE_PREFIXES = ("/admin/",)
 
-# tinytapeout.fpgas.online (ttsite app). Overridable in local_settings.py.
-TTSITE_HOST = "tinytapeout.fpgas.online"
+# The host name of the Tiny Tapeout pages (ttsite app), where the site has them: fpgas.online-infra's ttsite role writes
+# it into local_settings.py ("tinytapeout.fpgas.online" at welland). Empty => a site without them, whose pages name and
+# link none.
+TTSITE_HOST = ""
 TTSITE_COMMANDER_VERSION = ""  # e.g. "0.2.0"; empty => bundle not deployed
 # Legacy Commander (SDK-agnostic, for pre-2.x-firmware boards like tt03p5);
 # served from static tt-commander/legacy-<version>/. Empty => not deployed.

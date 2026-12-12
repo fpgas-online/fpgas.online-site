@@ -202,6 +202,24 @@ def test_a_tiny_tapeout_fpga_page_links_the_tiny_tapeout_site_and_has_no_arty_de
 
 
 @pytest.mark.django_db
+def test_only_a_board_a_file_can_be_for_has_the_upload_form(c):
+    """Issue #217: a Tiny Tapeout board's designs are loaded on the Tiny Tapeout site."""
+    serial = "4df39a7a6856f86f"
+    tt = ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": serial})
+    verified_pi("pi-sw2-p9", tt)
+    verified_pi("pi-sw2-p10", ("arty", "a7-35"), tt)
+    verified_pi("pi-sw2-p11")
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert 'id="upform"' not in html and "upload.js" not in html
+    assert f'To load a design onto TT FPGA {serial}, use <a href="https://tinytapeout.fpgas.online/board/tt-{serial}/">' in html
+    both = c.get("/fpgas/pi-sw2-p10.html").content.decode()
+    assert 'id="upform"' in both and "At most 64 MB" in both and "does not load the file into the FPGA" in both
+    # what the script puts behind its answer: the steps for this kind of board
+    assert "user/boards/arty-a7/load.html" in both.split('<template id="upload-next">')[1].split("</template>")[0]
+    assert 'id="upform"' in c.get("/fpgas/pi-sw2-p11.html").content.decode()
+
+
+@pytest.mark.django_db
 def test_a_kind_this_site_has_nothing_for_gets_the_links_of_every_page_and_no_demos(c):
     verified_pi("pi-sw2-p9", ("ulx3s", "85f"))
     html = c.get("/fpgas/pi-sw2-p9.html").content.decode()

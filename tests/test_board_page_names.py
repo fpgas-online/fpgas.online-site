@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -37,7 +38,8 @@ def test_the_list_says_the_boards_name_its_type_and_when_its_check_passed(c):
     acorn(datetime.timedelta(hours=5))
     html = c.get("/fpgas/").content.decode()
     assert "<h1>acorn-willow</h1>" in html and '<p class="type">Acorn CLE-215+</p>' in html
-    assert "Boot check passed <time datetime=" in html and ">5 h ago</time>" in html
+    # the check runs when the Pi starts, so an old one is of a board that has run since (issue #217)
+    assert "Passed its boot check <time datetime=" in html and ">5 h ago</time>, running since</p>" in html
     assert f"<h1>{ACORN}" not in html
 
 
@@ -48,7 +50,7 @@ def test_the_page_says_the_boards_id_its_host_and_the_checks_result(c):
     assert f'<h1 data-hostname="{ACORN}">acorn-willow &mdash; Acorn CLE-215+</h1>' in html
     assert f"Board 0x0054b48664b04854, on host {ACORN}" in html
     check = html.split('<p id="boot-check">')[1].split("</p>")[0]
-    assert ">2 d ago</time>" in check and "What it tested:" in check
+    assert ">2 d ago</time>, and has been running since" in check and "What was tested:" in check
     for test in ("pcie-link", "ddr"):  # each name leads to what the test is
         assert f'<a href="{check_docs.url(test)}">{test}</a>' in check and check_docs.url(test)
     assert 'href="/fleet/10000000abcdef01/"' in check and c.get("/fleet/10000000abcdef01/").status_code == 200
@@ -69,6 +71,32 @@ def test_a_pi_that_reported_no_board_is_headed_by_its_host_name(c):
     verified_pi("pi-sw2-p9")
     assert "<h1>pi-sw2-p9</h1>" in c.get("/fpgas/").content.decode()
     assert '<h1 data-hostname="pi-sw2-p9">pi-sw2-p9</h1>' in c.get("/fpgas/pi-sw2-p9.html").content.decode()
+
+
+@pytest.mark.django_db
+def test_each_button_says_what_it_acts_on(c):
+    """Issue #217: "Turn it off and on again:" stood before five buttons, and only the first did that. The ids are the
+    end-to-end tests' (fpgas.online-e2e-tests) and dcws.js's."""
+    verified_pi("pi-sw2-p9", ("acorn", "cle-215+"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    groups = {group.split("</legend>")[0]: group.split("</fieldset>")[0] for group in html.split("<legend>")[1:]}
+    ids = {name: re.findall(r'<input id="([^"]+)"', group) for name, group in groups.items()}
+    assert ids == {"The board": ["reset9"], "Its Raspberry Pi": ["pi-ping"],
+                   "Only this page": ["refresh-video-player9", "wssh-connect", "reconnect9"]}
+    assert "cuts its power and restores it: back in about two minutes" in groups["The board"]
+
+
+@pytest.mark.django_db
+def test_the_list_and_the_boards_pages_lead_on(c, settings):
+    """Issue #217. The Tiny Tapeout site is named only at a site that has its pages (tests/test_board_away.py: one that
+    has none)."""
+    verified_pi("pi-sw2-p9", ("acorn", "cle-215+"))
+    tt_site = f'<a href="https://{settings.TTSITE_HOST}/">'
+    html = c.get("/fpgas/").content.decode()
+    assert '<a href="https://fpgas.online/">' in html and tt_site in html
+    page = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert '<a href="/fpgas/">All boards</a>' in page and '<a href="https://fpgas.online/">' in page
+    assert ">Home<" not in page
 
 
 @pytest.mark.django_db

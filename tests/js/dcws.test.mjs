@@ -63,7 +63,10 @@ class FakeWebSocket {
 }
 
 function loadPage() {
-    const page = { sockets: [], timers: [], now: 0, nextTimer: 1, elements: new Map(), fetches: [], answers: {} };
+    const page = {
+        sockets: [], timers: [], now: 0, nextTimer: 1, elements: new Map(), fetches: [], answers: {}, logged: [],
+        asked: [], confirms: true,
+    };
 
     page.setTimeout = (fn, ms = 0) => {
         const id = page.nextTimer++;
@@ -122,7 +125,11 @@ function loadPage() {
                 json: () => Promise.resolve(answer.json),
             });
         },
-        console: { log() {}, error() {} },
+        console: { log: (value) => page.logged.push(value), error() {} },
+        confirm: (question) => {
+            page.asked.push(question);
+            return page.confirms;
+        },
         JSON,
         Math,
         Date,
@@ -240,6 +247,29 @@ test("reset reconnects at once and its log line goes out on the new socket", () 
     assert.equal(page.live().length, 1);
 });
 
+test("reset asks first, and a visitor who says no changes nothing for anybody", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.confirms = false;
+    page.click(`reset${PI}`);
+    assert.match(page.asked[0], /Everyone using it will be interrupted.*uploads included, will be lost/);
+    assert.equal(page.sockets.length, 1);
+    assert.deepEqual(page.sockets[0].sent, []);
+    assert.ok(!page.fetches.some((f) => f.url === "/snmp/toggle"));
+});
+
+test("a finished reset says in words what happens next, and the switch's answer goes to the console", async () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    const answer = { [PI]: ["off", "on"] };
+    page.answers["/snmp/toggle"] = { status: 200, json: answer };
+    page.click(`reset${PI}`);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.match(page.log(), /UTC: reset: the power was cut and restored\. The board is back in about two minutes/);
+    assert.doesNotMatch(page.log(), /off then on/);
+    assert.ok(page.logged.includes(answer));
+});
+
 test("a message typed while disconnected is sent once the socket is back", () => {
     const page = loadPage();
     page.sockets[0].open();
@@ -272,6 +302,14 @@ test("ping asks for the Pi by its hostname", () => {
     const page = loadPage();
     page.click("pi-ping");
     assert.deepEqual(page.fetches.map((f) => f.url), [`/pistat/ping/${PI_NAME}`]);
+});
+
+test("a ping that is refused says so in the status log", async () => {
+    const page = loadPage();
+    page.answers[`/pistat/ping/${PI_NAME}`] = { status: 404 };
+    page.click("pi-ping");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.match(page.log(), /ping: asking the Raspberry Pi\n.*ping failed \(404\): the board is not offered just now/);
 });
 
 // The PoE endpoints refuse with JSON {"error": ...}: 403 for a port that is

@@ -51,13 +51,19 @@ from django.utils.timesince import timesince
 from fleet.services import SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
 
-from .docs_links import HOW_TO, USEFUL, USEFUL_ALL, chip_url
+from .docs_links import HOW_TO, SHUTTLES, USEFUL, USEFUL_ALL, chip_url, launched
 from .models import Board
 
 log = logging.getLogger(__name__)
 
 FPGA, ASIC, UNKNOWN = "fpga", "asic", "unknown"
 KIND_TITLES = {FPGA: "FPGA emulation", ASIC: "TT ASIC", UNKNOWN: "not identified", "kianv": "KianV RISC-V"}
+# What a card says of a board no catalogue row describes: true for every board of its kind.
+KIND_WORDS = {
+    FPGA: "An FPGA on a Tiny Tapeout demo board: it runs the design you load into it",
+    ASIC: "A Tiny Tapeout chip on a demo board: many people's designs on one chip",
+    "kianv": "The KianV RISC-V processor, a design on a Tiny Tapeout chip",
+}
 # A board's USB serial as it may appear in a page address. The broker takes reports from anything on the site
 # LAN, so a serial that is not plainly one is not given a page. The catalogue's loader holds a row to the same.
 SERIAL = re.compile(r"[0-9a-f]{8,32}")
@@ -262,12 +268,30 @@ class Page:
     pcb = property(lambda self: (self.row.pcb if self.row else "") or self.facts.get("demoboard", ""))
     pmods = property(lambda self: self.row.pmods if self.row else [])
     links = property(lambda self: self._words("links", []))
-    sort_order = property(lambda self: self._words("sort_order", 1000))
+    sort_order = property(lambda self: self._words("sort_order", 0))
+
+    @property
+    def card_words(self):
+        """The index card's line: the catalogue's, or what is true for every board of its kind."""
+        return self.blurb or KIND_WORDS.get(self.kind, "")
+
+    @property
+    def place(self):
+        """The key that orders the pages: first those whose catalogue row sets a `sort_order` (0 is none), in that
+        order, then the newest chip first."""
+        order = self.sort_order
+        return (0, order, self.slug) if order else (1, -launched(self.shuttle), self.slug)
 
     # -- what the device is: the report's word, and a row's only where nothing was reported --
     @property
     def kind(self):
         return self.live.kind if self.live else self.row.kind
+
+    @property
+    def for_kianv(self):
+        """Whether the index files it under KianV: a catalogue row says the board is set up for that processor, and
+        what some Pi reported of it, if any did, is a board with a chip. Its page is that of what was reported."""
+        return self.row is not None and self.row.kind == "kianv" and self.kind in (ASIC, "kianv")
 
     @property
     def kind_title(self):
@@ -288,9 +312,19 @@ class Page:
         return chip_url(self.shuttle)
 
     @property
+    def chip_name(self):
+        """What people call the chip of a reported board, "Tiny Tapeout GF 0.2": the shuttle's name, and which die where
+        there are two."""
+        if not self.shuttle:
+            return f"a chip that did not give its name (board {self.live.usb_serial})"
+        name = f"Tiny Tapeout {SHUTTLES[self.shuttle]}" if self.shuttle in SHUTTLES else self.shuttle
+        return name if self.die == self.shuttle else f"{name} ({self.die})"
+
+    @property
     def how_to(self):
-        """((text, url), ...): our documentation's pages for a visitor of this kind of board."""
-        return HOW_TO.get(self.kind, ())
+        """((text, url), ...): our documentation's pages for what a visitor can do here: on this board, or on the
+        boards this chip's page leads to. None for a board that is not connected or has no controls."""
+        return HOW_TO.get(self.kind, ()) if self.has_commander or self.carriers else ()
 
     @property
     def useful_links(self):
@@ -349,13 +383,15 @@ class Page:
         """For the index card of a reported board with no controls: why, in two or three words."""
         if self.live is None or self.has_commander:
             return ""
+        if self.on_setup_port:  # before "not ready", as on its page: waiting does not help
+            return f"not offered: {SETUP_PORT_REASON}"
         if not self.live.current:
             return "not ready"
-        if self.on_setup_port:
-            return f"not offered: {SETUP_PORT_REASON}"
         if self.live.kind not in (FPGA, ASIC):
             return "not identified"
-        return f"not offered: boot check {self.live.state or 'not run'}"
+        if self.live.result == "pass":  # why_no_controls says the same at length
+            return "not offered: something else on its Raspberry Pi did not pass"
+        return "not offered: did not pass its boot check"
 
     @property
     def why_no_controls(self):
@@ -430,7 +466,7 @@ def _is_chip_row(row):
 
 
 def pages(usb_serials=None):
-    """Every page, in the catalogue's order with the boards no row names after them. `usb_serials`: of the boards some
+    """Every page, in the order of Page.place. `usb_serials`: of the boards some
     Pi reported, only those (reported); the catalogue's rows are all there, as their slugs decide the others'."""
     live = reported(usb_serials)
     rows = list(Board.objects.all())
@@ -447,10 +483,20 @@ def pages(usb_serials=None):
         if board.kind == ASIC and found.die in chips:
             found = replace(found, chip_row=chips[found.die])
         unlisted.append(found)
-    boards = sorted([*listed, *unlisted], key=lambda page: (page.sort_order, page.slug))
+    boards = sorted([*listed, *unlisted], key=lambda page: page.place)
     # a chip's carriers: every board that said it has that chip, also one with a row of its own
     return [replace(p, carriers=tuple(q for q in boards if q.live and q.kind == ASIC and q.die == p.row.shuttle))
             if p.row and _is_chip_row(p.row) else p for p in boards]
+
+
+def usable(every):
+    """Of these pages, the boards a visitor can use now: `chips`, [(the chip's name, its boards)], and `fpga` boards.
+    The chips are the newest first, whatever `sort_order` a catalogue row gives a board in its own section."""
+    chips = {}
+    for p in sorted(every, key=lambda p: -launched(p.shuttle)):
+        if p.has_commander and p.kind == ASIC:
+            chips.setdefault(p.chip_name, []).append(p)
+    return {"chips": list(chips.items()), "fpga": [p for p in every if p.has_commander and p.kind == FPGA]}
 
 
 def page(slug):
