@@ -73,7 +73,8 @@ BOARD_PAGES = {
     },
     "fomu": {
         "demos": False,
-        "load": ("You cannot load a design onto the Fomu yet: what you can do here", f"{DOCS}/user/boards/fomu-evt/about.html"),
+        "load": ("You cannot load a design onto the Fomu yet: what you can do here",
+                 f"{DOCS}/user/boards/fomu-evt/about.html"),
         "links": ("Fomu EVT", (
             ("The Fomu EVT here, what its page offers, and why no design can be loaded yet",
              f"{DOCS}/user/boards/fomu-evt/about.html"),
@@ -90,7 +91,8 @@ BOARD_PAGES = {
     },
     "tt": {  # only the FPGA demo board is shown here (TT_SHOWN_HERE)
         "demos": False,
-        "load": ("How to build your own design and load it, on the Tiny Tapeout site", f"{DOCS}/user/boards/tt-fpga/own-bitstream.html"),
+        "load": ("How to build your own design and load it, on the Tiny Tapeout site",
+                 f"{DOCS}/user/boards/tt-fpga/own-bitstream.html"),
         "links": ("Tiny Tapeout FPGA demo board", (
             ("The Tiny Tapeout site, where this board has the Commander and ready-made designs",
              "https://tinytapeout.fpgas.online/"),
