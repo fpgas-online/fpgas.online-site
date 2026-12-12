@@ -25,7 +25,7 @@ class PiStatConsumer(AsyncWebsocketConsumer):
         short, and never with a `status`, which is what the pages act on (dcws.js)."""
         try:
             message = json.loads(text_data)["message"]
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError, KeyError, RecursionError):
             return
         if isinstance(message, str) and message.strip():
             await self.channel_layer.group_send(

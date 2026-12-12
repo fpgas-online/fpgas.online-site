@@ -139,7 +139,8 @@ test("connects on load and asks for the PoE status", () => {
     assert.equal(page.sockets[0].url, `WSS://example.test/ws/pistat/${PI_NAME}/`);
     page.sockets[0].open();
     assert.match(page.log(), /^\d\d:\d\d:\d\d UTC: .*socket connected/m);
-    assert.deepEqual(page.sockets[0].sent, [`checking status: ${PI}`]);
+    assert.match(page.log(), new RegExp(`checking status: ${PI}`));
+    assert.deepEqual(page.sockets[0].sent, [], "loading a page writes nothing into other people's logs");
 });
 
 test("reconnects by itself after the server drops the socket", () => {
@@ -153,7 +154,7 @@ test("reconnects by itself after the server drops the socket", () => {
     assert.equal(page.sockets.length, 2);
     page.sockets[1].open();
     assert.equal(page.live().length, 1);
-    assert.deepEqual(page.sockets[1].sent, [`checking status: ${PI}`], "status refreshed after reconnect");
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/status").length, 2, "status refreshed after reconnect");
 });
 
 // Waits, in ms, between each close and the reconnect it triggers, for
@@ -234,7 +235,7 @@ test("reset reconnects at once and its log line goes out on the new socket", () 
     page.click(`reset${PI}`); // must not wait out the backoff, nor throw
     assert.equal(page.sockets.length, 2);
     page.sockets[1].open();
-    assert.ok(page.sockets[1].sent.includes(`reset: ${PI}`), JSON.stringify(page.sockets[1].sent));
+    assert.ok(page.sockets[1].sent.includes("pressed Reset"), JSON.stringify(page.sockets[1].sent));
     page.advance(60000);
     assert.equal(page.live().length, 1);
 });

@@ -151,7 +151,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     function check_status(){
 
-        send('checking status: '+PiID);
+        // for this page's own log: every page asks as it loads
+        addTextAndScrollToBottom('checking status: '+PiID);
 
         fetch('/snmp/status', {
           method: 'POST',
@@ -175,7 +176,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
         // retry, so none of the boot messages are missed.
         connect();
 
-        send('reset: '+PiID);
+        // to everyone with the page open: their terminal is about to go
+        send('pressed Reset');
 
         fetch('/snmp/toggle', {
           method: 'POST',
