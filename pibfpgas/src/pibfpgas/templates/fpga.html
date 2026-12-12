@@ -44,6 +44,26 @@
     width: fit-content;
   }
 
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 1em;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+    text-align: left;
+  }
+  .controls fieldset {
+    flex: 1 1 auto;
+    margin: 0;
+    min-width: 0;
+    border: 1px solid black;
+  }
+
   table td {
     padding: 5px;
     border: 1px solid black;
@@ -69,6 +89,12 @@
   .camera > .whep-active {  /* only while it shows: whep-live.js */
     height: 100%;
   }
+  #upload-answer {
+    font-weight: bold;
+  }
+  .upload-error {
+    color: #a00;
+  }
   pre.copy {
     display: inline-block;
     max-width: 100%;
@@ -91,36 +117,50 @@
 
 <body>
 
-  <a href="/">Home</a>
-
-<div style="float: right;"> <a href="https://github.com/fpgas-online/fpgas.online-site/blob/main/pibfpgas/src/pibfpgas/templates/fpga.html">Edit this page</a> on <a href="https://github.com/fpgas-online/fpgas.online-site">GitHub</a>.</div>
+<div class="top">
+  <div><a href="/fpgas/">All boards</a> &middot; <a href="https://fpgas.online/">What fpgas.online is</a></div>
+  <div><a href="https://github.com/fpgas-online/fpgas.online-site/blob/main/pibfpgas/src/pibfpgas/templates/fpga.html">Edit this page</a> on <a href="https://github.com/fpgas-online/fpgas.online-site">GitHub</a>.</div>
+</div>
 
 <table>
   <tr>
     <td colspan=2>
       <h1 data-hostname="{{ pi.hostname }}">{{ card.title }}{% if card.types %} &mdash; {{ card.types }}{% endif %}</h1>
       <p>{% if card.ids %}Board {{ card.ids }}, on{% else %}On{% endif %} host {{ pi.hostname }}</p>
-      <p id="boot-check"><a href="{{ card.boot_check_docs }}">Boot check</a> passed {{ card.checked }}, when its host last tested it.
-        {% if card.tests %}What it tested: {% for name, docs in card.tests %}{% if docs %}<a href="{{ docs }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
+      <p id="boot-check">Passed its <a href="{{ card.boot_check_docs }}">boot check</a> {{ card.checked }}, and has been running since. It is checked each time its Raspberry Pi starts.
+        {% if card.tests %}What was tested: {% for name, docs in card.tests %}{% if docs %}<a href="{{ docs }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
         <a href="/fleet/{{ pi.check.serial }}/">The full results</a></p>
     </td>
     <td>
-{% include "upload.html" with host=pi.hostname %}
+{% if card.takes_uploads %}
+{% include "upload_form.html" with host=pi.hostname load_links=pi.load_links %}
+{% else %}
+{% for board in card.boards %}
+      <p>To load a design onto {{ board.name }}, use {% if board.tt_url %}<a href="{{ board.tt_url }}">its page on the Tiny Tapeout site</a>{% else %}<a href="{{ tt_site }}/">the Tiny Tapeout site</a>{% endif %}.</p>
+{% endfor %}
+{% endif %}
     </td>
   </tr><tr>
   <td colspan=3>
 
-  <table class="buttons">
-	 <tr>
-     <td>
-       Turn it off and on again: <input id="reset{{pi.port}}" type="submit" value="Reset" >
-        <input id="reconnect{{pi.port}}" type="submit" value="reconnect" >
-        <input id="refresh-video-player{{pi.port}}" type="submit" value="reset video player" >
-        <input id="wssh-connect" type="submit" value="reset ssh" >
-        <input id="pi-ping" type="submit" value="ping" >
-     </td>
-	 </tr>
-	</table>
+  <div class="controls">
+    <fieldset>
+      <legend>The board</legend>
+      <input id="reset{{pi.port}}" type="submit" value="Reset" >
+      cuts its power and restores it: back in about two minutes, and then checked before it can be used
+    </fieldset>
+    <fieldset>
+      <legend>Its Raspberry Pi</legend>
+      <input id="pi-ping" type="submit" value="Ping" >
+      asks whether it answers: the status log shows the replies
+    </fieldset>
+    <fieldset>
+      <legend>Only this page</legend>
+      <input id="refresh-video-player{{pi.port}}" type="submit" value="Restart the video" >
+      <input id="wssh-connect" type="submit" value="Reconnect the terminal" >
+      <input id="reconnect{{pi.port}}" type="submit" value="Reconnect the status log" >
+    </fieldset>
+  </div>
 
 {% for board in card.boards %}{% if board.tt_url %}
   <p class="load"><a href="{{ board.tt_url }}">Use this board with the Tiny Tapeout Commander and ready-made designs</a></p>

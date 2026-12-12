@@ -5,7 +5,7 @@ the docs rename or drop fails here rather than in front of a visitor."""
 import urllib.request
 
 import pytest
-from pibfpgas.pis import BOARD_PAGES, BOARD_TITLES, DOCS, PAGE_LINKS
+from pibfpgas.pis import BOARD_PAGES, BOARD_TITLES, DOCS, PAGE_LINKS, Pi
 
 SECTIONS = [*(page["links"] for page in BOARD_PAGES.values()), PAGE_LINKS]
 LINKS = [link for _, links in SECTIONS for link in links] + [page["load"] for page in BOARD_PAGES.values()]
@@ -16,11 +16,19 @@ def test_every_kind_with_a_title_has_links():
     assert set(BOARD_TITLES) <= set(BOARD_PAGES)
 
 
-def test_every_link_has_a_text_and_an_https_address():
-    for heading, links in SECTIONS:
+@pytest.mark.parametrize("tt_host", ["tinytapeout.fpgas.online", ""])
+@pytest.mark.parametrize("kind", BOARD_PAGES)
+def test_every_link_a_page_shows_has_a_text_and_an_https_address(settings, kind, tt_host):
+    """At a site with the Tiny Tapeout pages, whose address is a setting, and at one without."""
+    settings.TTSITE_HOST = tt_host
+    pi = Pi(port=1, found=({"board": kind},))
+    assert len(pi.link_sections) == 2
+    for heading, links in pi.link_sections:
         assert heading and links
-    for text, url in LINKS:
-        assert text and url.startswith("https://"), (text, url)
+    shown = [link for _, links in pi.link_sections for link in links] + list(pi.load_links)
+    for text, url in shown:
+        assert text and url.startswith("https://") and not url.startswith("https:///"), (text, url)
+    assert any("tinytapeout.fpgas.online" in url for _, url in shown) == (kind == "tt" and tt_host != "")
 
 
 @pytest.mark.parametrize("url", DOCS_PAGES)

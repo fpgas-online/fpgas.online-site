@@ -21,7 +21,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     // The PoE endpoints answer JSON: {"state": ...} on success, {"error": ...}
     // with a 4xx/5xx otherwise. Put either in the status box, so a refused
-    // power cycle no longer looks like a successful one.
+    // power cycle no longer looks like a successful one. The box says what a
+    // power cycle means for a visitor; the answer itself is in the console.
     function show_poe_result(what){
         return function(response){
             return response.json().then(function(json){
@@ -31,7 +32,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     addTextAndScrollToBottom(what + ': PoE ' + json.state);
                 } else if (Array.isArray(json[PiID])) {
                     // /snmp/toggle answers {"<port>": ["off", "on"]}
-                    addTextAndScrollToBottom(what + ': PoE ' + json[PiID].join(' then '));
+                    addTextAndScrollToBottom(what + ': the power was cut and restored. The board is back in about two '
+                        + 'minutes, and is then checked before it can be used. The terminal and the camera connect '
+                        + 'again by themselves; if one does not, use its button under "Only this page".');
                 }
                 console.log(json);
             });
@@ -57,13 +60,22 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     function pi_ping(){
 
+        // the replies come by the log's socket, to everyone with the page open
+        addTextAndScrollToBottom('ping: asking the Raspberry Pi');
         fetch('/pistat/ping/'+PiName, {
           method: 'POST',
           }
         )
-          .then((response) => response.json())
-          .then((json) => console.log(json))
-          .then((error) => console.log(error));
+          .then(function(response){
+            if (!response.ok) {
+                addTextAndScrollToBottom('ping failed (' + response.status + ')' + (response.status === 404
+                    ? ': the board is not offered just now. After a Reset it is back in about two minutes and is then '
+                        + 'checked; a ping works after that.' : ''));
+                return;
+            }
+            return response.json().then((json) => console.log(json));
+          })
+          .catch((error) => addTextAndScrollToBottom('ping failed: ' + error));
     };
 
     // The log socket reconnects by itself: 1 s after it drops, doubling up
@@ -171,6 +183,11 @@ function PiStatus(PiID, PiSwitch, PiName) {
     document.getElementById('reset'+PiID).onclick = function(e) {
 
         e.preventDefault();
+
+        if (!confirm("Reset this board? Everyone using it will be interrupted, and the files on its Raspberry Pi, "
+                     + "uploads included, will be lost.")) {
+            return;
+        }
 
         // A fresh socket now, rather than whenever the backoff would next
         // retry, so none of the boot messages are missed.

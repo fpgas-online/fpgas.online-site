@@ -10,6 +10,8 @@ def _in_memory_channel_layer(settings):
     # a site's local_settings.py always has these two
     settings.DOMAIN_NAME = "welland.fpgas.online"
     settings.PI_PW = "cGFzc3dvcmQ="
+    # welland's has this one too; a site without the Tiny Tapeout pages keeps the default, ""
+    settings.TTSITE_HOST = "tinytapeout.fpgas.online"
 
 
 @pytest.fixture(autouse=True)
