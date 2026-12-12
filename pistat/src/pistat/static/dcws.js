@@ -33,7 +33,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
                 } else if (Array.isArray(json[PiID])) {
                     // /snmp/toggle answers {"<port>": ["off", "on"]}
                     addTextAndScrollToBottom(what + ': the power was cut and restored. The board is back in about two '
-                        + 'minutes, and the terminal and the camera then connect again by themselves.');
+                        + 'minutes, and is then checked before it can be used. The terminal and the camera connect '
+                        + 'again by themselves; if one does not, use its button under "Only this page".');
                 }
                 console.log(json);
             });
@@ -67,7 +68,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
         )
           .then(function(response){
             if (!response.ok) {
-                addTextAndScrollToBottom('ping failed (' + response.status + ')');
+                addTextAndScrollToBottom('ping failed (' + response.status + ')' + (response.status === 404
+                    ? ': the board is not offered just now. After a Reset it is back in about two minutes and is then '
+                        + 'checked; a ping works after that.' : ''));
                 return;
             }
             return response.json().then((json) => console.log(json));

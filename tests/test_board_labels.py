@@ -211,7 +211,7 @@ def test_only_a_board_a_file_can_be_for_has_the_upload_form(c):
     verified_pi("pi-sw2-p11")
     html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
     assert 'id="upform"' not in html and "upload.js" not in html
-    assert f'is loaded onto TT FPGA {serial} on <a href="https://tinytapeout.fpgas.online/board/tt-{serial}/">' in html
+    assert f'To load a design onto TT FPGA {serial}, use <a href="https://tinytapeout.fpgas.online/board/tt-{serial}/">' in html
     both = c.get("/fpgas/pi-sw2-p10.html").content.decode()
     assert 'id="upform"' in both and "At most 64 MB" in both and "does not load the file into the FPGA" in both
     # what the script puts behind its answer: the steps for this kind of board

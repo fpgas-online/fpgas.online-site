@@ -12,7 +12,11 @@
 {% elif state == "checking" %}
 <p>Its Raspberry Pi checks the board each time it starts. The board can be used when the check passes.</p>
 {% elif state == "failed" %}
-<p>The check of this board did not pass when it was last made, so the board is not offered until a later check passes.</p>
+<p>Its Raspberry Pi checks the board each time it starts, and the last check did not find it or did not pass. The board is offered again when a later check passes.</p>
+{% elif state == "stuck" %}
+<p>Its Raspberry Pi started {{ booted }}, and its check of the board has still not ended. That takes only a few minutes, so something is wrong. Please use another board.</p>
+{% elif state == "hidden" %}
+<p>Its Raspberry Pi runs and its check passed, but the check found no board that this site has a page for.</p>
 {% elif state == "gone" %}
 <p>Its Raspberry Pi was last heard from {{ last_seen }}. A restart takes only a few minutes, so it is switched off or has a fault. Please use another board.</p>
 {% elif state == "setup" %}
@@ -20,6 +24,7 @@
 {% elif state == "elsewhere" %}
 <p>It is a Tiny Tapeout board, and those have a site of their own: <a href="{{ tt_url }}">go to the Tiny Tapeout site</a>.</p>
 {% endif %}
-{% if reload_seconds %}<p>This page looks again every {{ reload_seconds }} seconds and opens the board as soon as it is ready.</p>{% endif %}
+{% if reload_seconds %}<p>This page looks again every {{ reload_seconds }} seconds and opens the board as soon as it is ready.</p>
+{% elif waiting %}<p><a href="/fpgas/{{ hostname }}.html">See whether the board is ready</a></p>{% endif %}
 {% endblock %}
 {% block ways %}<a href="/fleet/{{ serial }}/">Details of its Raspberry Pi</a> &middot; {% endblock %}

@@ -1,4 +1,4 @@
-{% comment %} The upload form, on a board's page and on its own page. /js/upload.js sends the file without leaving the page; without it the form posts as usual. `load_links`: pibfpgas.pis.Pi.load_links. `max_mb`: pibup.forms.MAX_MB. {% endcomment %}
+{% comment %} The upload form, on a board's page and on its own page. js/upload.js sends the file without leaving the page; without it the form posts as usual. `load_links`: pibfpgas.pis.Pi.load_links. `max_mb`: pibup.forms.MAX_MB. {% endcomment %}
 <form id="upform" method="post" enctype="multipart/form-data" action="/pibup/upload?host={{host|urlencode}}" data-max-mb="{{ max_mb }}">
   {% csrf_token %}
   <p><strong>Upload a file to this board's Raspberry Pi</strong>, into its folder <code>Uploads</code>. At most {{ max_mb }} MB.</p>
@@ -8,4 +8,4 @@
   <p id="upload-answer" role="status"></p>
   <template id="upload-next">{% for text, url in load_links %}<a href="{{ url }}">{{ text }}</a> {% endfor %}</template>
 </form>
-<script defer src="/js/upload.js"></script>
+<script defer src="/static/js/upload.js"></script>{# not /js/: the Tiny Tapeout name has no such address #}

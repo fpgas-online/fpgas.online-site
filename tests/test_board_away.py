@@ -9,6 +9,7 @@ from django.utils import timezone
 from fleet.models import Machine
 from pibfpgas.away import RESTART_WITHIN
 
+from pibfpgas import away
 from tests.fleet_pis import machine, registered, verified_pi, verifying
 
 HOST = "pi-sw2-p46"
@@ -93,6 +94,72 @@ def test_a_board_with_a_tiny_tapeout_chip_leads_to_its_page_there(c, changes, se
     html = page(c)
     assert "is on the Tiny Tapeout site</h1>" in html and "http-equiv" not in html
     assert f'href="https://{settings.TTSITE_HOST}/board/tt-{serial}/"' in html
+
+
+def test_at_a_site_without_the_tiny_tapeout_pages_nothing_leads_there(c, settings):
+    settings.TTSITE_HOST = ""
+    verified_pi(HOST, ("tt", "tt-asic", {"chip": "asic", "shuttle": "tt07", "usb_serial": "de641070db746f27"}))
+    verified_pi("pi-sw2-p9", ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": "4df39a7a6856f86f"}), serial="fpga")
+    html = page(c)
+    assert f"<h1>{HOST} cannot be used now</h1>" in html and "no board that this site has a page for" in html
+    board = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert 'id="upform"' in board  # its design cannot be loaded anywhere else
+    for shown in (html, board, c.get("/fpgas/").content.decode()):
+        assert "https:///" not in shown and "/board/tt-" not in shown and "The Tiny Tapeout boards" not in shown
+
+
+@pytest.mark.parametrize("detail", [
+    {"board0": "garbage"},  # not a board's entry
+    {"board0": "tt tt-unknown pass", "board0_identity_kind": "tt"},  # no USB serial: the Tiny Tapeout site has no page
+])
+def test_a_check_that_found_nothing_to_show_is_not_said_to_be_running(c, detail):
+    m = machine("odd", HOST, boot_id="b1")
+    m.events.create(boot_id="b1", stage="fpga-verified", ts=timezone.now(), detail={"result": "pass", **detail})
+    html = page(c)
+    assert f"<h1>{HOST} cannot be used now</h1>" in html and "http-equiv" not in html
+    assert "no board that this site has a page for" in html and "Tiny Tapeout site" not in html
+
+
+def test_a_chip_beside_an_entry_that_cannot_be_read_is_named_alone(c):
+    serial = "de641070db746f27"
+    m = machine("two", HOST, boot_id="b1")
+    m.events.create(boot_id="b1", stage="fpga-verified", ts=timezone.now(), detail={
+        "result": "pass", "board0": "garbage", "board1": "tt tt-asic pass", "board1_identity_kind": "tt",
+        "board1_identity_chip": "asic", "board1_identity_usb_serial": serial})
+    html = page(c)
+    assert f"/board/tt-{serial}/" in html and "not readable" not in html and "garbage" not in html
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_a_check_that_never_ends_stops_the_reload_and_says_so(c, running):
+    m = acorn(last_boot_id="b2", booted_at=ago(minutes=5))
+    if running:
+        verifying(m)
+    assert RELOAD in page(c)
+    Machine.objects.filter(pk=m.pk).update(booted_at=ago(minutes=20))
+    html = page(c)
+    assert "<h1>acorn-holly cannot be used now</h1>" in html and "http-equiv" not in html
+    assert ">20 min ago</time>" in html and "still not ended" in html
+
+
+def test_a_name_another_pi_takes_meanwhile_is_no_server_error(c, monkeypatch):
+    """The page reloads just while Pis register again: the machine found first may have lost the name a query later."""
+    acorn(online=False)
+    monkeypatch.setattr(away, "reporting_machines", lambda serials: [])
+    assert "There is no board at this address" in page(c)
+
+
+def test_a_gateway_clock_set_back_is_no_server_error(c):
+    acorn(online=False, last_seen=timezone.now() + datetime.timedelta(minutes=30))
+    assert "by a clock" in page(c)
+
+
+def test_a_failed_upload_stands_until_it_is_read(rf, db):
+    """Without JavaScript the answer to an upload is this page: it does not load the board's page over it."""
+    acorn(online=False)
+    html = away.away(rf.post("/pibup/upload"), HOST, uploading=True).content.decode()
+    assert "Nothing was uploaded" in html and "http-equiv" not in html
+    assert f'<a href="{PAGE}">See whether the board is ready</a>' in html
 
 
 def test_what_a_pi_sent_is_shown_as_text(c):

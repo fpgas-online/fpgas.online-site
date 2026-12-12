@@ -135,7 +135,7 @@
 {% include "upload_form.html" with host=pi.hostname load_links=pi.load_links %}
 {% else %}
 {% for board in card.boards %}
-      <p>A design is loaded onto {{ board.name }} on {% if board.tt_url %}<a href="{{ board.tt_url }}">its page on the Tiny Tapeout site</a>{% else %}<a href="{{ tt_site }}">the Tiny Tapeout site</a>{% endif %}, not from this page.</p>
+      <p>To load a design onto {{ board.name }}, use {% if board.tt_url %}<a href="{{ board.tt_url }}">its page on the Tiny Tapeout site</a>{% else %}<a href="{{ tt_site }}/">the Tiny Tapeout site</a>{% endif %}.</p>
 {% endfor %}
 {% endif %}
     </td>
@@ -146,7 +146,7 @@
     <fieldset>
       <legend>The board</legend>
       <input id="reset{{pi.port}}" type="submit" value="Reset" >
-      cuts its power and restores it: back in about two minutes
+      cuts its power and restores it: back in about two minutes, and then checked before it can be used
     </fieldset>
     <fieldset>
       <legend>Its Raspberry Pi</legend>

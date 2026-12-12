@@ -309,7 +309,7 @@ test("a ping that is refused says so in the status log", async () => {
     page.answers[`/pistat/ping/${PI_NAME}`] = { status: 404 };
     page.click("pi-ping");
     await new Promise((resolve) => setImmediate(resolve));
-    assert.match(page.log(), /ping: asking the Raspberry Pi\n.*ping failed \(404\)/);
+    assert.match(page.log(), /ping: asking the Raspberry Pi\n.*ping failed \(404\): the board is not offered just now/);
 });
 
 // The PoE endpoints refuse with JSON {"error": ...}: 403 for a port that is

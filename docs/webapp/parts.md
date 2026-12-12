@@ -71,6 +71,9 @@ One Django process serves the site's own name, such as `welland.fpgas.online`, a
 request it compares the host name with the setting `TTSITE_HOST`. On a match the request uses the URLs of `ttsite`; on
 any other name it uses the site's own.
 
+A site without the Tiny Tapeout pages keeps the setting empty, its default. Its pages then link to none, and a Tiny
+Tapeout FPGA board's page has the upload form like any other board's.
+
 Where the setting `UNDER_CONSTRUCTION` is on, whole HTML pages on both names carry an "under construction" banner. The
 pages under `/admin/` do not. A visitor who closes the banner does not see it for a week.
 

@@ -88,17 +88,15 @@ def test_each_button_says_what_it_acts_on(c):
 
 @pytest.mark.django_db
 def test_the_list_and_the_boards_pages_lead_on(c, settings):
-    """Issue #217. The Tiny Tapeout site is named only where a Pi has reported a Tiny Tapeout board, shown here or not."""
+    """Issue #217. The Tiny Tapeout site is named only at a site that has its pages (tests/test_board_away.py: one that
+    has none)."""
     verified_pi("pi-sw2-p9", ("acorn", "cle-215+"))
     tt_site = f'<a href="https://{settings.TTSITE_HOST}/">'
     html = c.get("/fpgas/").content.decode()
-    assert '<a href="https://fpgas.online/">' in html and tt_site not in html
+    assert '<a href="https://fpgas.online/">' in html and tt_site in html
     page = c.get("/fpgas/pi-sw2-p9.html").content.decode()
     assert '<a href="/fpgas/">All boards</a>' in page and '<a href="https://fpgas.online/">' in page
     assert ">Home<" not in page
-    verified_pi("pi-sw2-p10", ("tt", "tt-asic", {"chip": "asic", "usb_serial": "de641070db746f27"}))
-    html = c.get("/fpgas/").content.decode()
-    assert tt_site in html and "de641070db746f27" not in html
 
 
 @pytest.mark.django_db
