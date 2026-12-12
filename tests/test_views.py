@@ -213,6 +213,14 @@ def test_docs_page(c, db):
     assert "tt-micropython-firmware" in html
 
 
+def test_the_docs_notes_are_true_on_the_docs_page(c, db):
+    """Issue #216: they were written for a board's page, and its terminal tab is the Linux shell now."""
+    html = c.get("/docs/").content.decode()
+    for words in ("this page embeds", "terminal tab", "you are driving"):
+        assert words not in html
+    assert "the Commander&#x27;s REPL tab is its Python prompt" in html
+
+
 def test_chrome_nav_and_footer(c, boards):
     html = c.get("/").content.decode()
     for item in ["Boards", "ASIC", "KianV", "FPGA", "Docs", "tinytapeout.com"]:

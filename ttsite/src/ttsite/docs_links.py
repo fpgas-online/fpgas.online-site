@@ -81,19 +81,19 @@ SECTIONS = [
     ]},
     {"title": "Getting started", "links": [
         {"label": "Tiny Tapeout", "url": "https://tinytapeout.com/", "note": "the project"},
-        {"label": "Demo board guide", "url": "https://tinytapeout.com/guides/get-started-demoboard/", "note": "the board you are driving"},
-        {"label": "Commander app (upstream)", "url": "https://github.com/TinyTapeout/tt-commander-app", "note": "what this page embeds"},
-        {"label": "Commander app (fpgas.online fork)", "url": "https://github.com/fpgas-online/tt-commander-app", "note": "web-transport fork"},
+        {"label": "Demo board guide", "url": "https://tinytapeout.com/guides/get-started-demoboard/", "note": "the board that carries each chip and FPGA here"},
+        {"label": "Commander app (upstream)", "url": "https://github.com/TinyTapeout/tt-commander-app", "note": "Tiny Tapeout's own app for a demo board"},
+        {"label": "Commander app (fpgas.online fork)", "url": "https://github.com/fpgas-online/tt-commander-app", "note": "the version on the board pages here, which reaches a board through this site"},
     ]},
     {"title": "Specs", "links": [
         {"label": "Tech specs", "url": "https://tinytapeout.com/specs/", "note": ""},
         {"label": "Pinouts & PMODs", "url": "https://tinytapeout.com/specs/pinouts/", "note": ""},
-        {"label": "MicroPython SDK / firmware", "url": "https://github.com/TinyTapeout/tt-micropython-firmware", "note": "the REPL you see in the terminal tab"},
+        {"label": "MicroPython SDK / firmware", "url": "https://github.com/TinyTapeout/tt-micropython-firmware", "note": "the program on the demo board; the Commander's REPL tab is its Python prompt"},
         {"label": "Demo board PCB", "url": "https://github.com/TinyTapeout/tt-demo-pcb", "note": ""},
     ]},
     {"title": "FPGA emulation", "links": [
-        {"label": "FPGA breakout guide", "url": "https://tinytapeout.com/guides/fpga-breakout/", "note": "iCE40UP5K ASIC simulator"},
-        {"label": "tt-support-tools", "url": "https://github.com/TinyTapeout/tt-support-tools", "note": "tt_fpga.py harden / configure"},
+        {"label": "FPGA breakout guide", "url": "https://tinytapeout.com/guides/fpga-breakout/", "note": "the board with the iCE40UP5K FPGA that takes the chip's place"},
+        {"label": "tt-support-tools", "url": "https://github.com/TinyTapeout/tt-support-tools", "note": "its tt_fpga.py builds a Tiny Tapeout project for the FPGA board"},
         {"label": "Breakout PCB", "url": "https://github.com/TinyTapeout/breakout-pcb", "note": ""},
     ]},
     {"title": "Chips", "links": [
@@ -105,7 +105,7 @@ SECTIONS = [
         {"label": "QSPI Pmod", "url": "https://github.com/mole99/qspi-pmod", "note": "flash + PSRAM the SoC needs"},
     ]},
     {"title": "This instance", "links": [
-        {"label": "fpgas.online", "url": "https://fpgas.online/", "note": "the general FPGA boards"},
+        {"label": "fpgas.online", "url": "https://fpgas.online/", "note": "the boards with other FPGAs"},
         {"label": "How fpgas.online works", "url": f"{DOCS}/admin/how-it-works.html", "note": "the servers and Raspberry Pis behind these pages"},
         {"label": "Source: fpgas.online-site", "url": "https://github.com/fpgas-online/fpgas.online-site", "note": ""},
     ]},
