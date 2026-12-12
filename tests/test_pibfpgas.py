@@ -99,11 +99,12 @@ def test_board_page_uses_derived_ip_ssh_port_and_stream(c):
     assert "https://welland.fpgas.online/live/pi-sw2-p42.m3u8" in html
     assert "vlc https://welland.fpgas.online/live/pi-sw2-p42.m3u8" in html
     assert 'data-whep-url="/cam/pi-sw2-p42/whep"' in html
-    # this vhost's docroot IS the collected static dir (like /dcws.js): there
-    # is no /static/ alias here, so /static/js/... 404s and WHEP never starts
+    # this vhost's docroot is the collected static files, so the page's scripts are at /js/
     assert 'src="/js/mediamtx-reader.js"' in html
     assert 'src="/js/whep-live.js"' in html
-    assert "/static/" not in html
+    # the upload form is served under the Tiny Tapeout name too, where only /static/ is (fpgas.online-infra has it on
+    # both: roles/site and roles/ttsite, templates/vhost.conf.j2)
+    assert html.count("/static/") == 1 and 'src="/static/js/upload.js"' in html
     # /snmp/status and /snmp/toggle need the switch index as well as the port;
     # the status log and ping go by the hostname
     assert 'PiStatus("42", 2, "pi-sw2-p42")' in html
