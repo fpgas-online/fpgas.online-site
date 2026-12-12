@@ -83,6 +83,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'management.context.theme',
                 'management.context.nav',
+                'management.context.place',
             ],
         },
     },
@@ -223,6 +224,13 @@ UNDER_CONSTRUCTION_REPORT_URL = "https://github.com/fpgas-online/fpgas.online-si
 # Path prefixes that are not visitor-facing. Both urlconfs mount the admin
 # at admin/, so one prefix covers welland and tinytapeout.
 UNDER_CONSTRUCTION_EXCLUDE_PREFIXES = ("/admin/",)
+
+# Where the site is, in the words its pages use: in full ("Welland, South Australia") and short ("Welland"). Empty => the
+# pages leave the phrase out.
+SITE_PLACE = ""
+SITE_PLACE_SHORT = ""
+# The e-mail addresses "Help out!" on the list of boards writes to. Empty => the list has no such link.
+SITE_CONTACT_EMAILS = []
 
 # The host name of the Tiny Tapeout pages (ttsite app), where the site has them: fpgas.online-infra's ttsite role writes
 # it into local_settings.py ("tinytapeout.fpgas.online" at welland). Empty => a site without them, whose pages name and

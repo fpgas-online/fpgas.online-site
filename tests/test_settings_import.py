@@ -19,7 +19,9 @@ def test_ttsite_installed_and_defaults():
     assert "ttsite" in settings.INSTALLED_APPS
     assert settings.MIDDLEWARE[0] == "ttsite.middleware.TTSiteHostMiddleware"
     # the module's own value: tests/conftest.py gives every test welland's
-    assert importlib.import_module(os.environ["DJANGO_SETTINGS_MODULE"]).TTSITE_HOST == ""
+    module = importlib.import_module(os.environ["DJANGO_SETTINGS_MODULE"])
+    assert module.TTSITE_HOST == module.SITE_PLACE == module.SITE_PLACE_SHORT == ""
+    assert module.SITE_CONTACT_EMAILS == []
     assert settings.TTSITE_COMMANDER_VERSION == ""
 
 
