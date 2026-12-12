@@ -373,7 +373,7 @@ def _places(request, serial, places):
         "serial": serial, "fleet_url": _url(request, "fleet-list"), "head_titles": HEAD_TITLES,
         "conflict": len(live) if len(live) > 1 else 0,
         "places": [{"machine": m, "host": hosts[m.pk], "url": _machine_url(request, "fleet-detail", m),
-                    "live": m in live, "label": fpga.pi_label(m), "seen": _when(m.last_seen),
+                    "live": hosts[m.pk].checked_in, "label": fpga.pi_label(m), "seen": _when(m.last_seen),
                     "seen_sort": int(m.last_seen.timestamp()), "mark": states.MARKS[hosts[m.pk].condition]}
                    for m in places]})
 
