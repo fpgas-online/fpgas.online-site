@@ -136,9 +136,8 @@ def test_the_board_page_states_the_ssh_password_next_to_the_command(c):
     html = c.get("/fpgas/pi-sw2-p46.html").content.decode()
     assert "login banner" not in html
     assert 'password: <code id="ssh-password">password</code>' in html  # PI_PW decoded
-    assert "ssh -4 -p 24622 pi@welland.fpgas.online" in html
-    # every site forwards the per-board ports over IPv4; welland over IPv6 too, so the page does not say "only"
-    assert "makes your ssh client use IPv4" in html and "IPv4 only" not in html
+    # no -4 (issue #211): a site whose name has an IPv6 address forwards the per-board ports there too
+    assert "ssh -p 24622 pi@welland.fpgas.online" in html and "IPv4" not in html
     # the line the e2e suite parses for user, host and port is unchanged
     assert "user: pi, host: welland.fpgas.online, port 24622," in html
 

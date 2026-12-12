@@ -105,8 +105,9 @@ demo board, and does not contradict itself. Every other kind of board is shown. 
 board is on the list too.
 
 The Tiny Tapeout site shows every Tiny Tapeout board that some Pi's check reported with a USB serial number, offered or
-not. The Commander appears when the Pi is offered and the check read what the board carries. The designs and the upload
-need an FPGA demo board as well. [The README](../../README.md#which-boards-the-tiny-tapeout-site-shows) has the rest,
+not. The Commander appears when the Pi is offered and the check read what the board carries, and with it a second tab, a
+Linux shell on that Pi. The shell starts when its tab is first opened. The designs and the upload need an FPGA demo board
+as well. [The README](../../README.md#which-boards-the-tiny-tapeout-site-shows) has the rest,
 and what the catalogue adds.
 
 ## The video
@@ -156,7 +157,7 @@ While a Pi boots, its status box shows how far it got. A stage that does not com
 | `piview: online` | The Pi has checked in. It does so again as long as it runs |
 | `piview: network-online` | Its network is up |
 | `piview: time-synced` | Its clock is set |
-| `piview: ssh-up` | Its ssh server has started. The terminal of every open page connects again |
+| `piview: ssh-up` | Its ssh server has started. The terminal of every open page connects again; on a Tiny Tapeout page, only a shell that was opened |
 | `piview: cam-streaming` | The page loads the slower view again. The line says nothing about the camera: a Pi with no camera sends it too |
 | `piview: tt-daemon-up` | The `fpgas-tt` daemon for Tiny Tapeout boards has started |
 | `piview: network-state` | The state of its network link has changed. The Pi's page under `/fleet/` has the details |

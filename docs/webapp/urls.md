@@ -85,7 +85,8 @@ the catalogue names the board, its page redirects to the first form.
 | `/cam/HOST/whep` | mediamtx | As under the site's own name |
 | `/static/` | nginx | The static files, with the Commander under `/static/tt-commander/` |
 
-Under this name `/fpgas/`, `/fleet/` and `/wssh/` answer 404.
+Under this name `/fpgas/`, `/fleet/` and `/wssh/` answer 404. The Linux shell on a Tiny Tapeout board's page is a frame
+with the `/wssh/` of the site's own name.
 
 ## Requests to `/snmp/`
 

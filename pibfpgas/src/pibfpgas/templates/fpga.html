@@ -177,9 +177,8 @@
     </td><td colspan=2>
       Use your own ssh client. user: pi, host: {{ domain_name }}, port {{pi.ssh_port}},
       password: <code id="ssh-password">{{ pw_plain }}</code><br>
-      The <code>-4</code> below makes your ssh client use IPv4, which every site passes on to its boards.<br>
-      <pre class="copy">ssh -4 -p {{pi.ssh_port}} pi@{{ domain_name }}</pre>
-      <pre class="copy">scp -4 -P {{pi.ssh_port}} * pi@{{ domain_name }}:Uploads</pre>
+      <pre class="copy">ssh -p {{pi.ssh_port}} pi@{{ domain_name }}</pre>
+      <pre class="copy">scp -P {{pi.ssh_port}} * pi@{{ domain_name }}:Uploads</pre>
 
 
       <br>
