@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass
 
 from django.conf import settings
 from django.db.models import F, Max, OuterRef, Q, Subquery, TextField
@@ -291,6 +292,17 @@ def _reported_boards(detail):
     return boards
 
 
+@dataclass(frozen=True)
+class Check:
+    """One machine's FPGA boot check in the boot it is running: `state` and `boards` as fpga_reports() gives them,
+    `detail` the whole of its `fpga-verified` event ({} while it runs) and `at` that event's time, the Pi's clock."""
+    serial: str
+    state: str
+    boards: list
+    detail: dict
+    at: datetime.datetime
+
+
 def fpga_reports(serials=None):
     """{serial: (state, boards)} of each machine's FPGA boot check in the boot
     it is running now, from one read of its events: `state` as fpga_states()
@@ -314,19 +326,25 @@ def fpga_reports(serials=None):
     State and boards come from the same event, so a check that starts again
     between two reads cannot leave a Pi "passed" with no boards. `serials`:
     of those machines only."""
-    reports = {}
+    return {serial: (check.state, check.boards) for serial, check in fpga_checks(serials).items()}
+
+
+def fpga_checks(serials=None):
+    """{serial: Check}: fpga_reports() with the event each came from, from the same one read."""
+    checks = {}
     events = _of(BootEvent.objects.filter(
         stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")), serials) \
-        .exclude(boot_id="").values_list("machine__serial", "machine__hostname", "stage", "detail").order_by("id")
-    for serial, hostname, stage, detail in events:
+        .exclude(boot_id="") \
+        .values_list("machine__serial", "machine__hostname", "stage", "detail", "ts").order_by("id")
+    for serial, hostname, stage, detail, ts in events:
         if stage == "fpga-verifying":
-            state, boards = "verifying", []
+            state, boards, detail = "verifying", [], {}
         elif isinstance(detail, dict) and detail.get("result"):
             state, boards = str(detail["result"]), _reported_boards(detail)
         else:
-            state, boards = "unknown", []
-        reports[serial] = (setup_port_state(state, hostname), boards)
-    return reports
+            state, boards, detail = "unknown", [], {}
+        checks[serial] = Check(serial, setup_port_state(state, hostname), boards, detail, ts)
+    return checks
 
 
 def verified_boards():
@@ -335,17 +353,16 @@ def verified_boards():
     return {serial: boards for serial, (_, boards) in fpga_reports().items() if boards}
 
 
-def offered_boards(names=None):
-    """{hostname: boards} of the machines the /fpgas/ pages offer
-    (offered_hosts), each with the boards its check reported, from the same
-    read of the events that says it passed. `names`: of those hostnames only
-    (machine_hosts)."""
+def offered_checks(names=None):
+    """{hostname: Check} of the machines the /fpgas/ pages offer
+    (offered_hosts), each with the check that says it passed. `names`: of
+    those hostnames only (machine_hosts)."""
     newest = machine_hosts(names)
     serials = None if names is None else set(newest.values())
-    reports = fpga_reports(serials)
+    checks = fpga_checks(serials)
     live = checked_in(serials)
-    return {host: reports[serial][1] for host, serial in newest.items()
-            if is_offered(reports.get(serial, ("", []))[0], serial in live)}
+    return {host: checks[serial] for host, serial in newest.items()
+            if serial in checks and is_offered(checks[serial].state, serial in live)}
 
 
 def boot_event(serial, payload):

@@ -1,5 +1,8 @@
-<html>
+<!DOCTYPE html>
+<html lang="en">
 <head>
+  <meta charset="utf-8">
+  <title>{{ card.title }} &middot; {{ domain_name }}</title>
 
   <link rel="icon" href="/fpga.png">
 
@@ -73,7 +76,10 @@
 <table>
   <tr>
     <td colspan=2>
-      <h1>Accessing {{pi.hostname}}{% if pi.boards %} &mdash; {{pi.boards}}{% endif %}</h1>
+      <h1 data-hostname="{{ pi.hostname }}">{{ card.title }}{% if card.types %} &mdash; {{ card.types }}{% endif %}</h1>
+      <p>{% if card.ids %}Board {{ card.ids }}, on{% else %}On{% endif %} host {{ pi.hostname }}</p>
+      <p id="boot-check">Boot check passed {{ card.checked }}{% if card.tests %}: {{ card.tests|join:", " }}{% endif %}.
+        <a href="/fleet/{{ pi.check.serial }}/">Its results</a></p>
     </td>
     <td>
 {% include "upload.html" with host=pi.hostname %}
@@ -131,6 +137,7 @@
     <td colspan=3>
       <div>
         <textarea id="log{{pi.port}}" cols="85" rows="4" placeholder="pi status" readonly style="width:100%;"></textarea><br>
+        Every clock on this page is UTC: this log's, the camera's and the terminal's.<br>
         <input id="log-text{{pi.port}}" type="text" size="20" placeholder="web socket test message">
         <input id="log-submit{{pi.port}}" type="button" value="Send">
 	      <input id="status{{pi.port}}" type="submit" value="Check PoE" >

@@ -1,5 +1,9 @@
-<html>
+<!DOCTYPE html>
+<html lang="en">
 <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FPGA boards to use now &middot; {{ domain_name }}</title>
 
   <link rel="icon" href="/fpga.png">
 
@@ -8,17 +12,18 @@
   <script defer src="/js/no-picture.js"></script>
 
 <style>
+.intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1em 3em; text-align: center; }
+.intro p { max-width: 36em; }
+.intro img { max-width: 100%; height: 150px; object-fit: contain; }
 
-table.button td {
- border: 1px solid black;
- text-align: center;
- padding: 10px;
-}
+table.button { margin: 0 auto; }
+table.button td { border: 1px solid black; text-align: center; padding: 10px; }
 
-table.button {
- margin-left: auto;
- margin-right: auto;
-}
+.boards { display: flex; flex-wrap: wrap; gap: 16px; }
+.board { width: 320px; }
+.board h1 { margin: 0; font-size: 1.4em; overflow-wrap: anywhere; }
+.board p { margin: 4px 0; }
+.board a.use { display: inline-block; margin: 4px 0 8px; padding: 6px 12px; border: 1px solid black; }
 </style>
 
 </head>
@@ -27,52 +32,43 @@ table.button {
 
 <div style="float: right;"><a href="https://github.com/fpgas-online/fpgas.online-site/blob/main/pibfpgas/src/pibfpgas/templates/index.html">Edit this page</a> on GitHub.</div>
 
-<table width="100%" style="height: 100px; text-align: center;">
-  <tr>
-    <td colspan=2 style="text-align: center;"><h1>Access an FPGA right now!</h1></td>
-  </tr><tr>
-    <td>
-      <p>On this page anyone (including you!) can remotely access and control an FPGA development board! There is even a camera to see the LEDs.</p>
-      <table class="button">
-        <tr>
-	  <td><a href="https://github.com/CarlFK/pici/wiki/Getting-Started">Get Started</a>
-    </td>
-	  <td><a href="https://github.com/CarlFK/pici/wiki">Behind the scenes</a></td>
-	  <td><a href="mailto:me@mith.ro,carl@NextDayVideo.com?subject=Helping with Arty FPGA access system" target="_blank">Help out!</a></td>
-	</tr>
-      </table>
-      <p>There are ~10 FPGAs boards connected to this system, so there should always be one free and ready for you to use!</p>
-    </td><td>
-      <img src="/intro.png" style="height:150px;">
-    </td>
-  </tr>
-</table>
+<div class="intro">
+  <div>
+    <h1>Access an FPGA right now!</h1>
+    <p>On this page anyone (including you!) can remotely access and control an FPGA development board! There is even a camera to see the LEDs.</p>
+    <table class="button">
+      <tr>
+        <td><a href="https://docs.fpgas.online/en/latest/user/boards/index.html">How to use a board</a></td>
+        <td><a href="https://docs.fpgas.online/en/latest/admin/how-it-works.html">Behind the scenes</a></td>
+        <td><a href="mailto:me@mith.ro,carl@NextDayVideo.com?subject=Helping%20with%20fpgas.online" target="_blank">Help out!</a></td>
+      </tr>
+    </table>
+    <p>Every board below passed the check its host ran when it last started.</p>
+  </div>
+  <img src="/intro.png" alt="You, through the Internet and a Raspberry Pi, at an FPGA board">
+</div>
 
-<div style="width: 100%;">
-
-{% for pi in pis %}
-
-<table style="width: 220px; float: left;">
- <tr><td><h1>{{pi.hostname}}</h1>{{pi.boards}}</td></tr>
- <tr><td><a href="{{pi.hostname}}.html">Use this FPGA</a></td></tr>
- <tr>
-  <td>
-    <video
-      id="video-player{{pi.port}}"
-      class="video-js"
-      width=320 height=200
-      autoplay muted
-      controls
-      preload="auto"
-      data-setup='{"liveui": true, "sources": [{"src": "https://{{ domain_name }}{{pi.stream_url}}", "type": "application/x-mpegURL"}]}'
-    >
-    </video>
-  </td>
- </tr>
-</table>
-
+<div class="boards">
+{% for card in cards %}
+<div class="board" data-hostname="{{ card.pi.hostname }}">
+  <h1>{{ card.title }}</h1>
+  {% if card.types %}<p>{{ card.types }}</p>{% endif %}
+  <p>Boot check passed {{ card.checked }}</p>
+  <a class="use" href="{{ card.pi.hostname }}.html">Use this board</a>
+  <video
+    id="video-player{{card.pi.port}}"
+    class="video-js"
+    width=320 height=200
+    autoplay muted
+    controls
+    preload="auto"
+    data-setup='{"liveui": true, "sources": [{"src": "https://{{ domain_name }}{{card.pi.stream_url}}", "type": "application/x-mpegURL"}]}'
+  >
+  </video>
+</div>
+{% empty %}
+<p>No board has passed its check just now. Boards come back by themselves after a restart, which takes a few minutes: reload this page then.</p>
 {% endfor %}
-
 </div>
 
 </body>

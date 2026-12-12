@@ -1,0 +1,72 @@
+"""What a visitor reads about an offered Pi's boards: each by the name on its own label, never by the switch port its Pi
+is on (Tim, 4 October 2026), and its boot check's result with its time. The names are management.fpga's, so the visitor
+pages and the dashboards cannot call one board two names."""
+
+from dataclasses import dataclass
+
+from django.utils import timezone
+from fleet.timeago import ago_time, duration
+from management.fpga import report_boards
+
+
+@dataclass(frozen=True)
+class BoardLabel:
+    name: str  # "acorn-sycamore", "TT FPGA 4df39a7a6856f86f", "Fomu"
+    type: str  # "Acorn CLE-215+"; "" when the name says it
+    id: str  # the value printed under the name on its label; "" when the name has it or there is none
+    tests: tuple  # the names of the tests its boot check ran, in its order
+
+
+def label(board):
+    """The BoardLabel of one board of management.fpga.report_boards()."""
+    tests = tuple(name for name, _ in board["tests"])
+    if board["name"] != board["title"]:  # rpi-hwid has a name for it
+        return BoardLabel(board["name"], board["type"], board["label_id"], tests)
+    return BoardLabel(board["label"], "" if board["type"] == board["title"] else board["type"], "", tests)
+
+
+def labels(pi):
+    """The BoardLabel of each board of `pi` its page shows (pibfpgas.pis.listed), in its check's order."""
+    if pi.check is None:
+        return ()
+    return tuple(label(reported) for reported, found in zip(report_boards(pi.check.detail), pi.check.boards, strict=True)
+                 if any(found is shown for shown in pi.found))
+
+
+def checked(pi):
+    """When its boot check passed, as `<time>` html ("2 d ago", the exact time in UTC as its title). The time is the
+    Pi's own clock's: one that is ahead is said, as on the dashboard, and the page stands."""
+    if pi.check is None:
+        return ""
+    try:
+        return ago_time(pi.check.at)
+    except ValueError:
+        return f"by a clock {duration(pi.check.at - timezone.now())} ahead"
+
+
+@dataclass(frozen=True)
+class Card:
+    pi: object
+    boards: tuple
+    checked: str
+
+    @classmethod
+    def of(cls, pi):
+        return cls(pi, labels(pi), checked(pi))
+
+    @property
+    def title(self):
+        """The boards' names, or the Pi's host name when its check passed and named no board."""
+        return " + ".join(board.name for board in self.boards) or self.pi.hostname
+
+    @property
+    def types(self):
+        return " + ".join(board.type for board in self.boards if board.type)
+
+    @property
+    def ids(self):
+        return " + ".join(board.id for board in self.boards if board.id)
+
+    @property
+    def tests(self):
+        return tuple(dict.fromkeys(test for board in self.boards for test in board.tests))

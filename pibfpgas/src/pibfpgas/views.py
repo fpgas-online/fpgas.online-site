@@ -7,6 +7,7 @@ from django.http import Http404
 from django.shortcuts import render
 from pibup.forms import UploadFileForm
 
+from .labels import Card
 from .pis import listed, listed_pi
 
 
@@ -14,7 +15,7 @@ def home(request):
 
     return render(request, "index.html",
             {
-                'pis': listed(),
+                "cards": [Card.of(pi) for pi in listed()],
                 "domain_name": settings.DOMAIN_NAME,
                 })
 
@@ -23,6 +24,7 @@ def render_pi(request, pi, template):
     return render(request, template,
             {
                 "pi": pi,
+                "card": Card.of(pi),
                 "pw": settings.PI_PW,
                 # The Pis' login is public by design; the page states it next
                 # to the ssh command. PI_PW is base64 (it rides in the web
