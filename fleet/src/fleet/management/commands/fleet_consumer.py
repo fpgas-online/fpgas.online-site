@@ -1,5 +1,5 @@
 """Long-running MQTT consumer: subscribes fpgas/+/pi/+/+ (the Pis) and
-fpgas/+/gw/+ (the gateway's switch and DHCP records) and feeds every
+fpgas/+/gw/+ (the gateway's switch, DHCP and netboot records) and feeds every
 message through fleet.consumer.dispatch. Run under systemd (Restart=always);
 paho's loop_forever handles broker reconnects itself."""
 
@@ -30,7 +30,7 @@ def on_message(client, userdata, msg):
 
 
 class Command(BaseCommand):
-    help = "Consume fleet registration/status/event and gateway port/lease messages from MQTT"
+    help = "Consume fleet registration/status/event and gateway port/lease/netboot messages from MQTT"
 
     def handle(self, *args, **options):
         recovery.finish_interrupted()

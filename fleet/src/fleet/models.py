@@ -83,11 +83,13 @@ class SitePowerCycle(models.Model):
 
 class GatewayRecord(models.Model):
     """One record the site's gateway published about a board port: a link change (kind "port", from the switch
-    poller) or a DHCP lease event (kind "lease", from dnsmasq's script). `doc` is the record as published and
-    validated (services.parse_gateway_record); the columns are the parts a query needs. `machine` is the Pi it was
-    matched to (by MAC first, else by hostname), or None when none is registered yet."""
+    poller), a DHCP lease event or the netboot files sent to it (kinds "lease" and "netboot", from dnsmasq's script).
+    `doc` is the record as published and validated (services.parse_gateway_record); the columns are the parts a query
+    needs. `machine` is the Pi it was matched to (by MAC first, else by hostname), or None when none is registered yet.
+    A port has one netboot record, updated with each file (services.netboot_file), and it has no machine: dnsmasq does
+    not say which device asked."""
 
-    KINDS = ("port", "lease")
+    KINDS = ("port", "lease", "netboot")
 
     site = models.CharField(max_length=32)
     kind = models.CharField(max_length=8, choices=[(k, k) for k in KINDS])
