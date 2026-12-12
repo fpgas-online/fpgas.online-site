@@ -135,12 +135,12 @@ function loadPage() {
 test("connects on load and asks for the PoE status", () => {
     const page = loadPage();
     assert.equal(page.sockets.length, 1);
-    // the status log's group is the Pi's hostname: what the Pi's own pistat
-    // curls (/pistat/stat/%l/...) and the fleet bridge send to
+    // the status log's group is the Pi's hostname: what the fleet bridge sends to
     assert.equal(page.sockets[0].url, `WSS://example.test/ws/pistat/${PI_NAME}/`);
     page.sockets[0].open();
     assert.match(page.log(), /^\d\d:\d\d:\d\d UTC: .*socket connected/m);
-    assert.deepEqual(page.sockets[0].sent, [`checking status: ${PI}`]);
+    assert.match(page.log(), new RegExp(`checking status: ${PI}`));
+    assert.deepEqual(page.sockets[0].sent, [], "loading a page writes nothing into other people's logs");
 });
 
 test("reconnects by itself after the server drops the socket", () => {
@@ -154,7 +154,7 @@ test("reconnects by itself after the server drops the socket", () => {
     assert.equal(page.sockets.length, 2);
     page.sockets[1].open();
     assert.equal(page.live().length, 1);
-    assert.deepEqual(page.sockets[1].sent, [`checking status: ${PI}`], "status refreshed after reconnect");
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/status").length, 2, "status refreshed after reconnect");
 });
 
 // Waits, in ms, between each close and the reconnect it triggers, for
@@ -235,7 +235,7 @@ test("reset reconnects at once and its log line goes out on the new socket", () 
     page.click(`reset${PI}`); // must not wait out the backoff, nor throw
     assert.equal(page.sockets.length, 2);
     page.sockets[1].open();
-    assert.ok(page.sockets[1].sent.includes(`reset: ${PI}`), JSON.stringify(page.sockets[1].sent));
+    assert.ok(page.sockets[1].sent.includes("pressed Reset"), JSON.stringify(page.sockets[1].sent));
     page.advance(60000);
     assert.equal(page.live().length, 1);
 });
@@ -250,6 +250,22 @@ test("a message typed while disconnected is sent once the socket is back", () =>
     page.sockets[1].open();
     assert.ok(page.sockets[1].sent.includes("hello"), JSON.stringify(page.sockets[1].sent));
     assert.deepEqual(page.sockets[0].dropped, []);
+});
+
+test("the terminal and the camera come back when the Pi reports the boot stage, not when a visitor writes it", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    const calls = [];
+    page.el("wssh_if").contentWindow.wssh.connect = () => calls.push("terminal");
+    page.el(`video-player${PI}`).player.load = () => calls.push("camera");
+    const says = (data) => page.sockets[0].onmessage({ data: JSON.stringify(data) });
+    says({ message: "visitor: piview: ssh-up" });
+    says({ message: "piview: fpga-verifying", status: "fpga-verifying" });
+    assert.deepEqual(calls, []);
+    says({ message: "piview: ssh-up", status: "ssh-up" });
+    says({ message: "piview: cam-streaming", status: "cam-streaming" });
+    assert.deepEqual(calls, ["terminal", "camera"]);
+    assert.match(page.log(), /UTC: visitor: piview: ssh-up/);
 });
 
 test("ping asks for the Pi by its hostname", () => {

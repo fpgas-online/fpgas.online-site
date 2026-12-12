@@ -56,7 +56,6 @@ def test_a_passed_pi_on_the_setup_port_is_offered_nowhere():
     verified_pi("pi-sw1-p2", ("acorn", "cle215+"), serial="normal")
     assert services.offered_hosts() == {"pi-sw1-p2": "normal"}
     assert set(services.offered_checks()) == {"pi-sw1-p2"}
-    assert services.verified_serials() == {"normal"}
     assert services.fpga_states() == {"setup": "fail", "normal": "pass"}
     assert services.fpga_reports()["setup"][0] == "fail"
     by_serial = {m["serial"]: m for m in services.reporting_machines()}

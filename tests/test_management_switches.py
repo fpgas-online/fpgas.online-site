@@ -1561,7 +1561,7 @@ def test_on_and_off_buttons_differ_in_shape_not_only_colour():
     off = css.split(".mgmt-poe-button.mgmt-poe-to-off {", 1)[1].split("}", 1)[0]
     on = css.split(".mgmt-poe-button.mgmt-poe-to-on {", 1)[1].split("}", 1)[0]
     assert "background: #1b7a1b" in off and "color: #fff" in off
-    assert "background: #fff" in on and "color: #b00020" in on
+    assert "background: var(--m-page)" in on and "color: var(--m-bad)" in on
 
 
 @pytest.mark.django_db
