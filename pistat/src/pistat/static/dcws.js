@@ -57,9 +57,13 @@ function PiStatus(PiID, PiSwitch, PiName) {
         o.scrollTop = o.scrollHeight; // Scroll to bottom
     };
 
-    function refresh_video_player(){
-        const o = document.getElementById("video-player"+PiID);
-        o.player.load();
+    // The picture is the live view's (js/whep-live.js) or, without one, this player's: both start again.
+    function refresh_video_player(toLive){
+        const id = "video-player"+PiID;
+        const player = document.getElementById(id).player;
+        if (player) { player.load(); }
+        const live = window.whepLive ? window.whepLive.restart(id, toLive) : false;
+        return Boolean(player) || live;
     };
 
     function wssh_connect(){
@@ -176,7 +180,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                    wssh_connect();
             };
             if (data.status == "cam-streaming") {
-                   refresh_video_player();
+                   refresh_video_player(false);
             };
         };
 
@@ -199,6 +203,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     document.getElementById('reconnect'+PiID).onclick = function(e) {
         connect();
+        answer('page')('The status log is connecting again.');
     };
 
     document.getElementById('reset'+PiID).onclick = function(e) {
@@ -253,11 +258,19 @@ function PiStatus(PiID, PiSwitch, PiName) {
     };
 
     document.getElementById("refresh-video-player"+PiID).onclick = function(e) {
-    	refresh_video_player(e);
+        answer('page')(refresh_video_player(true)
+            ? 'The video starts again: the picture is back in a few seconds if the camera sends one.'
+            : 'The video has not started yet: load this page again.');
     };
 
     document.getElementById("wssh-connect").onclick = function(e) {
-    	wssh_connect();
+        try {
+            wssh_connect();
+            answer('page')('The terminal is connecting again.');
+        } catch (error) {  // its frame has not loaded, or could not
+            console.error(error);
+            answer('page')('The terminal has not loaded: load this page again.');
+        }
     };
 
     document.getElementById("pi-ping").onclick = function(e) {
