@@ -219,20 +219,41 @@ def _gateway_ack(record):
         raise error from exc
 
 
+def _gateway_expiry(record):
+    """When the lease of the gateway's record ends (a datetime; the record has seconds since the epoch, as dnsmasq
+    gives it), None where it says none or 0, dnsmasq's lease without an end; ValueError, logged, for anything else."""
+    value = record.doc.get("expires")
+    if value is None:
+        return None
+    try:
+        _check(_is_int(value) and value >= 0, value, "expires", "seconds since the epoch")
+        if value == 0:
+            return None
+        try:
+            return datetime.datetime.fromtimestamp(value, datetime.timezone.utc)
+        except (OverflowError, OSError, ValueError):  # past the last year a datetime has
+            raise ValueError(f"expires is {_r(value)}, not a time") from None
+    except ValueError as exc:
+        error = ValueError(f"gateway lease record {record.pk} of machine {record.machine_id}: {exc}")
+        log.warning("%s", error)
+        raise error from exc
+
+
 def _combined(event, boot_id, gateway):
     """The machine's Network (or the ValueError its Pi record or its gateway ack is) from its newest event, if any,
     and its newest gateway lease record with an acked_at, if any (at least one is given). last_ack is the newer of the
-    Pi's own and the gateway's, compared as UTC datetimes; on a tie the Pi's."""
+    Pi's own and the gateway's, compared as UTC datetimes; on a tie the Pi's. expires is of that same ack: the Pi
+    reports its lease only when its network state changes, so after the first renewal its own expiry is past."""
     try:
         gateway_ack = _gateway_ack(gateway)
         if event is None:
             net = Network(None, {}, None)
         else:
             net = parse(event, bool(boot_id) and event.boot_id == boot_id)
+        if gateway_ack is not None and (net.last_ack is None or gateway_ack > net.last_ack):
+            net.last_ack, net.last_ack_source, net.expires = gateway_ack, "gateway", _gateway_expiry(gateway)
     except ValueError as exc:
         return exc
-    if gateway_ack is not None and (net.last_ack is None or gateway_ack > net.last_ack):
-        net.last_ack, net.last_ack_source = gateway_ack, "gateway"
     return net
 
 

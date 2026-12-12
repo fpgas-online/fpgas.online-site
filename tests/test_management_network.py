@@ -640,6 +640,49 @@ def test_the_page_shows_the_source_next_to_the_last_ack():
     assert "1 min ago</time> (seen by the gateway)" in section
 
 
+def with_expiry(record, expires):
+    record.doc = {**record.doc, "expires": expires}
+    record.save()
+    return record
+
+
+@pytest.mark.django_db
+def test_the_expiry_is_of_the_same_ack_as_the_last_ack():
+    """A 300 s lease the Pi reported once at boot and the gateway has renewed since: welland's pages gave an Expires
+    days in the past beside a Last ACK a minute old (12 Dec 2026)."""
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    booted = NOW - datetime.timedelta(days=2)
+    stale = booted + datetime.timedelta(seconds=300)
+    net_event(m, doc(lease=dict(doc()["lease"], acked_at=booted.isoformat(), expires=stale.isoformat())))
+    assert network.of(m).expires == stale  # the Pi's own ack is the newest: its expiry
+    renewed = NOW + datetime.timedelta(seconds=240)
+    with_expiry(gateway_ack(m, NOW - datetime.timedelta(minutes=1)), int(renewed.timestamp()))
+    expected = renewed.replace(microsecond=0)
+    assert network.of(m).expires == expected and network.newest()[m.serial].expires == expected
+    section = page(m.serial).split('<h2 id="network">Network</h2>', 1)[1].split(">Registrations</h2>", 1)[0]
+    assert f'<th scope="row">Expires</th><td><time datetime="{expected.isoformat()}">' in section
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("expires", [None, 0], ids=["none", "without an end"])
+def test_a_gateway_ack_with_no_expiry_never_leaves_the_pis_old_one(expires):
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    net_event(m, doc())
+    with_expiry(gateway_ack(m, NOW - datetime.timedelta(minutes=1)), expires)
+    assert network.of(m).last_ack_source == "gateway" and network.of(m).expires is None
+    section = page(m.serial).split('<h2 id="network">Network</h2>', 1)[1].split(">Registrations</h2>", 1)[0]
+    assert '<th scope="row">Expires</th><td>–</td>' in section
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad", ["1791940024", -1, True, 10**30])
+def test_a_malformed_gateway_expiry_is_that_machines_error(bad):
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    net_event(m, doc())
+    record = with_expiry(gateway_ack(m, NOW - datetime.timedelta(minutes=1)), bad)
+    assert f"gateway lease record {record.pk}" in registry()[m.serial]["network"]["error"]
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize("extra", [
     [],
