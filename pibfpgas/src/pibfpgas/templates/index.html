@@ -52,7 +52,7 @@ table.button td { border: 1px solid black; text-align: center; padding: 10px; }
 {% for card in cards %}
 <div class="board" data-hostname="{{ card.pi.hostname }}">
   <h1>{{ card.title }}</h1>
-  {% if card.types %}<p>{{ card.types }}</p>{% endif %}
+  {% if card.types %}<p class="type">{{ card.types }}</p>{% endif %}
   <p>Boot check passed {{ card.checked }}</p>
   <a class="use" href="{{ card.pi.hostname }}.html">Use this board</a>
   <video
