@@ -53,6 +53,10 @@ REGISTRATION_TITLE = ("a registration: what the Pi says it is (model, serial, me
                       "by every boot and kept once for each different document; many boots send the same one")
 BOOT_TITLE = ("a boot: one power-on of the Pi, named by the id its kernel gives it; the boot check runs once in each, "
               "and each boot sends the registration again")
+START_TITLE = ("why the boot it is running began, as the Pi's chip remembers it: a power-on reset (its power came on, or its "
+               "reset line was pulled), or a restart that kept the power (a reboot or a watchdog); – when its Pi root "
+               "does not say")
+START_WORDS = {"power-on-reset": "power-on reset", "restart": "restarted, power kept", "unknown": "unknown"}
 # Each board kind's page on the docs site. A kind with no page links nothing. A check links its own section of the
 # checks page (check_docs, #140), one target a check, from its header and its marks alike.
 BOARD_DOCS = {
@@ -471,6 +475,7 @@ def _page(request, facts):
                            jsonview.render(snap.document)) for snap in facts.snapshots],
         "root": root, "root_note": root_note,
         "registration_title": REGISTRATION_TITLE, "boot_title": BOOT_TITLE,
+        "start_title": START_TITLE, "start": START_WORDS[entry.last_start["reason"]] if entry.last_start else "",
         "events": facts.events, "event_kind_titles": EVENT_KIND_TITLES,
         "zone": localtime.zone_name(),
         "fleet": _url(request, "fleet-list"),
@@ -589,7 +594,7 @@ def _document(request, facts, console_limit=None):
             "first_seen": network.utc(entry.first_seen), "last_seen": network.utc(entry.last_seen),
             "checked": network.utc(host.checked),
             "uptime_s": entry.last_uptime_s if host.uptime else None,  # null: 0 ("none reported") or not checking in
-            "boot_id": _null(entry.last_boot_id), "setup_port": host.setup_port, "cameras": _cameras(entry),
+            "boot_id": _null(entry.last_boot_id), "start": entry.last_start, "setup_port": host.setup_port, "cameras": _cameras(entry),
             "site_power_cycle": {"at": network.utc(facts.site_cycle.at), "result": facts.site_cycle.result,
                                  "reason": facts.site_cycle.reason} if facts.site_cycle else None,
             "root": rootbuild.entry(entry),
@@ -663,7 +668,9 @@ def machine_json(request, serial):
                  "condition_reason" | null, "check": the boot check of this boot ("pass" | "fail" | "verifying" | ...)
                  | null (not started), "offered": bool, "offered_reason": null | why not, "board_page": null | its
                  visitor page, "online": bool (its last status), "first_seen", "last_seen" | null, "checked" | null,
-                 "uptime_s" | null (null once it stops checking in), "boot_id" | null, "setup_port": bool,
+                 "uptime_s" | null (null once it stops checking in), "boot_id" | null, "start": null (its Pi root
+                 does not say) | {"reason": "power-on-reset" | "restart" | "unknown", "rsts": the chip's PM_RSTS}: why that
+                 boot began, "setup_port": bool,
                  "cameras": [as the registration lists them] | null,
                  "site_power_cycle": null | {"at", "result": "started" | "done" | "failed" | "abandoned" | "not-sent",
                  "reason"}: the newest power cycle of its port that the site did by itself (fleet.SitePowerCycle),

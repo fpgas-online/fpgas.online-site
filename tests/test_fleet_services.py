@@ -44,3 +44,28 @@ def test_boot_event_recorded_with_stage_and_boot_id():
                      "ts": "2026-08-31T07:00:00Z", "detail": {}})
     assert ev.stage == "ssh-up"
     assert boot_event("nope", {"stage": "x", "boot_id": "b"}) is None
+
+
+@pytest.mark.django_db
+def test_why_a_boot_began_is_kept_with_that_boot_alone():
+    register_document(DOC)
+    serial, start = "c36b093f773d46b8", {"reason": "power-on-reset", "rsts": "0x1000"}
+    beat = {"online": True, "boot_id": "b1", "uptime_s": 61, "start": start}
+    assert status(serial, beat).last_start == start
+    status(serial, {"online": False, "reason": "connection-lost"})  # the will says nothing about the boot
+    assert Machine.objects.get().last_start == start
+    assert status(serial, {**beat, "boot_id": "b2", "start": None}).last_start is None  # a board that cannot tell
+    status(serial, beat)
+    status(serial, {"online": True, "boot_id": "b3", "uptime_s": 5})  # an older Pi root
+    assert Machine.objects.get().last_start is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("sent", ["power-on-reset", 5, [], {}, {"reason": "power-on-reset"}, {"reason": "x", "rsts": "0x20"},
+                                  {"reason": ["restart"], "rsts": "0x20"}, {"reason": "restart", "rsts": 32},
+                                  {"reason": "restart", "rsts": "0x20<b>"}, {"reason": "restart", "rsts": "0x" + "1" * 99}])
+def test_a_start_that_cannot_be_read_is_logged_and_spoils_nothing(sent, caplog):
+    register_document(DOC)
+    m = status("c36b093f773d46b8", {"online": True, "boot_id": "b1", "uptime_s": 61, "start": sent})
+    assert m.online and m.last_boot_id == "b1" and m.last_start is None
+    assert "unreadable start" in caplog.text

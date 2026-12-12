@@ -63,6 +63,25 @@ def register_document(doc, retained=False):
     return machine, changed
 
 
+# why a Pi's boot began (fpgas.online-setup-pi, onpi/restart-reason): a power-on reset (its power came on, or its reset
+# line was pulled), a restart that kept the power (a reboot or a watchdog), or the chip's value says neither
+START_REASONS = ("power-on-reset", "restart", "unknown")
+_RSTS = re.compile(r"0x[0-9a-fA-F]{1,8}")
+
+
+def start_reason(serial, sent):
+    """A status's "start" as it is kept, None for none (an older Pi root sends no such key, a board that cannot tell
+    sends null) and for one that cannot be read, which is logged."""
+    if sent is None:
+        return None
+    if isinstance(sent, dict):
+        reason, rsts = sent.get("reason"), sent.get("rsts")
+        if reason in START_REASONS and isinstance(rsts, str) and _RSTS.fullmatch(rsts):
+            return {"reason": reason, "rsts": rsts}
+    log.warning("status of %s: unreadable start %.100r ignored", serial, sent)
+    return None
+
+
 def status(serial, payload, retained=False):
     """Apply a status-topic payload (60 s beat, LWT, or shutdown notice).
 
@@ -76,12 +95,13 @@ def status(serial, payload, retained=False):
         log.warning("status for unknown machine %s dropped", serial)
         return None
     machine.online = bool(payload.get("online"))
-    fields = ["online", "last_boot_id", "last_uptime_s"]
+    fields = ["online", "last_boot_id", "last_uptime_s", "last_start"]
     if not retained:
         machine.last_seen = timezone.now()
         fields.append("last_seen")
     if "boot_id" in payload:
         machine.last_boot_id = payload["boot_id"]
+        machine.last_start = start_reason(serial, payload.get("start"))  # of this boot, so never the one before's
     if "uptime_s" in payload:
         machine.last_uptime_s = payload["uptime_s"]
         # a live beat: it left the Pi uptime_s after its boot began, and arrived just now (an uptime that is not a
