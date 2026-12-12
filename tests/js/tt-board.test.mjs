@@ -23,8 +23,9 @@ function page(answer) {
     asked.push([url, options.method, elements["tt-ping"].disabled]);
     return answer();
   };
-  vm.runInNewContext(SOURCE, { document, fetch, window: {}, location: {}, console, setInterval() {}, setTimeout() {}, confirm: () => true });
-  return { asked, elements, reset: () => elements["refresh-tt-video"].onclick(), button: elements["tt-ping"], log: () => elements["tt-log"].value, last: () => elements["tt-last"].textContent };
+  const window = {};
+  vm.runInNewContext(SOURCE, { document, fetch, window, location: {}, console, setInterval() {}, setTimeout() {}, confirm: () => true });
+  return { asked, elements, window, reset: () => elements["refresh-tt-video"].onclick(), button: elements["tt-ping"], log: () => elements["tt-log"].value, last: () => elements["tt-last"].textContent };
 }
 
 test("Ping asks for the board's Pi once at a time and says so in the log", async () => {
@@ -128,8 +129,9 @@ function shellPage() {
     readyState: "complete", cookie: "", addEventListener() {}, createElement: (tag) => ({ tag }),
     getElementById: (id) => elements[id] || null,
   };
-  vm.runInNewContext(SOURCE, { document, WebSocket, window: {}, location: { protocol: "https:", host: "tt" }, console, setInterval() {}, setTimeout() {} });
-  return { elements, frames: elements["tt-shell"].frames, raw: (data) => sockets[0].onmessage({ data }), says: (data) => sockets[0].onmessage({ data: JSON.stringify(data) }) };
+  const window = {};
+  vm.runInNewContext(SOURCE, { document, WebSocket, window, location: { protocol: "https:", host: "tt" }, console, setInterval() {}, setTimeout() {} });
+  return { window, elements, frames: elements["tt-shell"].frames, raw: (data) => sockets[0].onmessage({ data }), says: (data) => sockets[0].onmessage({ data: JSON.stringify(data) }) };
 }
 
 test("the shell starts when its tab is first opened, and the other tab leaves it running", () => {
@@ -168,6 +170,17 @@ test("after a restart of the Pi an open shell connects again, and one never open
   p.raw("<html>502</html>");
   assert.match(p.elements["tt-log"].value, /UTC: <html>502<\/html>\n$/);
   assert.match(p.elements["tt-log"].value, /ssh is up\n.*visitor: ssh-up\n/);
+});
+
+test("after a restart of the Pi the picture starts again, without a word beside the buttons", () => {
+  const p = shellPage();
+  const restarted = [];
+  p.window.whepLive = { restart: (id) => restarted.push(id) > 0 };
+  p.says({ message: "visitor: cam-streaming" });
+  assert.deepEqual(restarted, []);
+  p.says({ message: "the camera streams", status: "cam-streaming" });
+  assert.deepEqual(restarted, ["tt-video"]);
+  assert.equal(p.elements["tt-last"].textContent, "");
 });
 
 // the page of a board whose Pi is on a switch port, with the power button; `answer` is the site's to /snmp/toggle
@@ -413,9 +426,13 @@ test("Reset video says what it did", () => {
   const p = page(() => null);
   let loads = 0;
   const reset = (video) => { p.elements["tt-video"] = video; p.reset(); return p.last(); };
-  assert.equal(reset({ player: { load() { loads++; } } }), "The video player was reset.");
+  assert.equal(reset({ player: { load() { loads++; } } }), "The video starts again: the picture is back in a few seconds if the camera sends one.");
   assert.equal(loads, 1);
   assert.match(reset(null), /has not started/);
+  const restarted = [];
+  p.window.whepLive = { restart: (id) => restarted.push(id) > 0 };
+  assert.match(reset(null), /^The video starts again/, "the live view is the picture a visitor sees");
+  assert.deepEqual(restarted, ["tt-video"]);
 });
 
 test("a load holds the Run buttons of both lists", async () => {
