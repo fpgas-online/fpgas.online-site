@@ -331,24 +331,24 @@ test("the buttons for only this page say what they did, and the video's starts t
     const page = loadPage();
     const said = () => page.el("page-answer").textContent;
     const restarted = [];
-    page.window.whepLive = { restart: (id) => restarted.push(id) > 0 };
+    page.window.whepLive = { restart: (...what) => restarted.push(what) > 0 };
     page.click(`refresh-video-player${PI}`);
-    assert.deepEqual(restarted, [`video-player${PI}`]);
+    assert.deepEqual(restarted, [[`video-player${PI}`, true]]);
     assert.match(said(), /^The video starts again: the picture is back in a few seconds/);
     page.sockets[0].open();
     page.sockets[0].onmessage({ data: JSON.stringify({ message: "x", status: "cam-streaming" }) });
-    assert.equal(restarted.length, 2, "the board is back: its live view may have given up");
+    assert.deepEqual(restarted[1], [`video-player${PI}`, false], "the board is back: its live view may have given up");
     delete page.window.whepLive;
     page.el(`video-player${PI}`).player = undefined;
     page.click(`refresh-video-player${PI}`);
     assert.match(said(), /has not started yet/);
     page.click("wssh-connect");
-    assert.equal(said(), "The terminal connects again.");
+    assert.equal(said(), "The terminal is connecting again.");
     page.el("wssh_if").contentWindow = {};
     page.click("wssh-connect");
     assert.match(said(), /^The terminal has not loaded/);
     page.click(`reconnect${PI}`);
-    assert.equal(said(), "The status log connects again.");
+    assert.equal(said(), "The status log is connecting again.");
 });
 
 test("ping asks for the Pi by its hostname", () => {

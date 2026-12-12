@@ -72,6 +72,18 @@ test("after a rewind the button leads back to the live picture", () => {
   assert.equal(p.live(), true);
 });
 
-test("a page without a live view is told so", () => {
-  assert.equal(page().window.whepLive.restart("video-player8"), false);
+test("a board that is back leaves a visitor in the rewind", () => {
+  const p = page();
+  p.track(p.readers[0], "a");
+  p.rewind.click();
+  p.window.whepLive.restart("video-player7", false);
+  p.track(p.readers[1], "b");
+  assert.equal(p.live(), false);
+});
+
+test("a page without a live view, or one that never had a picture, is told so", () => {
+  const p = page();
+  assert.equal(p.window.whepLive.restart("video-player8"), false);
+  assert.equal(p.window.whepLive.restart("video-player7"), false);
+  assert.equal(p.readers.length, 2, "and it tries again all the same");
 });

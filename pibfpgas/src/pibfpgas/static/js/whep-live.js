@@ -21,6 +21,7 @@
  * A page starts the live view again with whepLive.restart(id of the HLS
  * player): after a visitor's button, and when the Pi reports that its camera
  * streams again, by when the reader may have given up.
+ * The second then says toLive = false, which leaves a visitor in the rewind.
  *
  * video.js must NOT front the WHEP MediaStream: its srcObject handling is
  * broken, hence the bare <video> (see fpgas.online-cam
@@ -77,6 +78,7 @@
     if (hlsParent) hlsParent.appendChild(liveBtn);
 
     let haveTrack = false;
+    let everTrack = false;
     let wantLive = true; // user intent; rewind button flips it
 
     function show(live) {
@@ -124,28 +126,28 @@
             evt.receiver.jitterBufferTarget = 50;
           } catch (e) { /* not supported everywhere */ }
           video.srcObject = evt.streams[0];
-          haveTrack = true;
+          haveTrack = everTrack = true;
           show(wantLive);
         },
       });
     }
     connect();
-    views.set(wrap.dataset.hlsId, () => {
+    views.set(wrap.dataset.hlsId, (toLive) => {
       reader.close();
       haveTrack = false;
-      wantLive = true;
+      if (toLive) wantLive = true;
       show(false); // the HLS player, until the new reader has a track
       connect();
+      return everTrack;
     });
     window.addEventListener("beforeunload", () => reader.close());
   }
 
   window.whepLive = {
-    /** Start the live view beside that HLS player again; whether the page has one. */
-    restart(hlsId) {
+    /** Start the live view beside that HLS player again. Whether it ever had a picture: a site may not serve one. */
+    restart(hlsId, toLive = true) {
       const again = views.get(hlsId);
-      if (again) again();
-      return Boolean(again);
+      return again ? again(toLive) : false;
     },
   };
 

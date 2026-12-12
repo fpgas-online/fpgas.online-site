@@ -88,11 +88,11 @@ function mount() {
 
   // The picture is the live view's (js/whep-live.js) or, without one, the player's: both start again. Whether the page
   // has either.
-  function restartVideo() {
+  function restartVideo(toLive) {
     const v = document.getElementById('tt-video');
     const player = v && v.player;
     if (player) player.load();
-    const live = window.whepLive ? window.whepLive.restart('tt-video') : false;
+    const live = window.whepLive ? window.whepLive.restart('tt-video', toLive) : false;
     return Boolean(player) || live;
   }
 
@@ -115,7 +115,7 @@ function mount() {
         appendLog(data.message);
         // the boot stage the Pi's fleet agent reports after a restart; a visitor's line has no status
         if (data.status === 'ssh-up' && shellOpen) openShell();
-        if (data.status === 'cam-streaming') restartVideo();
+        if (data.status === 'cam-streaming') restartVideo(false);
       };
       ws.onclose = () => {
         if (opened && Date.now() - opened >= 30000) delay = 5000;
@@ -227,7 +227,7 @@ function mount() {
   const vreset = document.getElementById('refresh-tt-video');
   if (vreset) {
     vreset.onclick = () => {
-      answer(restartVideo() ? 'The video starts again: the picture is back in a few seconds if the camera sends one.'
+      answer(restartVideo(true) ? 'The video starts again: the picture is back in a few seconds if the camera sends one.'
         : 'The video has not started yet: load this page again.');
     };
   }

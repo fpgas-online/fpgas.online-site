@@ -175,11 +175,11 @@ test("after a restart of the Pi an open shell connects again, and one never open
 test("after a restart of the Pi the picture starts again, without a word beside the buttons", () => {
   const p = shellPage();
   const restarted = [];
-  p.window.whepLive = { restart: (id) => restarted.push(id) > 0 };
+  p.window.whepLive = { restart: (...what) => restarted.push(what) > 0 };
   p.says({ message: "visitor: cam-streaming" });
   assert.deepEqual(restarted, []);
   p.says({ message: "the camera streams", status: "cam-streaming" });
-  assert.deepEqual(restarted, ["tt-video"]);
+  assert.deepEqual(restarted, [["tt-video", false]]);
   assert.equal(p.elements["tt-last"].textContent, "");
 });
 
@@ -430,9 +430,9 @@ test("Reset video says what it did", () => {
   assert.equal(loads, 1);
   assert.match(reset(null), /has not started/);
   const restarted = [];
-  p.window.whepLive = { restart: (id) => restarted.push(id) > 0 };
+  p.window.whepLive = { restart: (...what) => restarted.push(what) > 0 };
   assert.match(reset(null), /^The video starts again/, "the live view is the picture a visitor sees");
-  assert.deepEqual(restarted, ["tt-video"]);
+  assert.deepEqual(restarted, [["tt-video", true]]);
 });
 
 test("a load holds the Run buttons of both lists", async () => {
