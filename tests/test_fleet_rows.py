@@ -3,12 +3,10 @@ name every machine by its own serial, whatever the rows' primary keys are. (Only
 cannot be read names a primary key, so that somebody can find the record. This fleet has one such record.)"""
 
 import re
-from types import SimpleNamespace
 
 import pytest
 from django.db import connection
 from fleet.models import BootEvent, GatewayRecord, HardwareSnapshot, Machine, SitePowerCycle
-from management.views import switches
 from ttsite.boards import reported
 
 from fleet import services
@@ -20,20 +18,7 @@ from tests.fleet_pis import by_serial
 @pytest.fixture
 def machines(db, settings, monkeypatch, tmp_path):
     """The awkward fleet, its two switches read: [(serial, hostname)]."""
-    settings.SETUP_PORT, settings.MANAGEMENT_SITE_NAME = fleet.SETUP_PORT, "welland"
-    settings.MANAGEMENT_TIME_ZONE = "Australia/Adelaide"
-    inventory = {i: SimpleNamespace(index=i, access_ports=40, gateway_trunk_port=47, downstream_trunk_ports=(50,),
-                                    house_uplink_port=48) for i in (1, 2)}
-    monkeypatch.setattr(switches, "_inventory", lambda: inventory)
-    monkeypatch.setattr(switches, "_reader", lambda: lambda cache, *a, **k: fleet.switch_views())
-    monkeypatch.setattr(switches, "SYS_CLASS_NET", tmp_path)
-    monkeypatch.setattr("pibfpgas.poe._spec", inventory.get)
-    monkeypatch.setattr("ttsite.daemon.health", lambda board: {"ip": board.ip})
-    monkeypatch.setattr("ttsite.daemon.designs", lambda board: (200, {"ip": board.ip}))
-    # the CSRF token of a page with a form, the same in two answers
-    monkeypatch.setattr("django.middleware.csrf.get_random_string", lambda length, allowed_chars: "x" * length)
-    fleet.build()
-    return list(Machine.objects.order_by("pk").values_list("serial", "hostname"))
+    return fleet.install(settings, monkeypatch, tmp_path)
 
 
 def renumber():
