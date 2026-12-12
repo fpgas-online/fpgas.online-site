@@ -1309,11 +1309,53 @@ def test_a_port_with_a_link_or_power_and_no_registered_machine_is_marked_not_reg
     # port 2: a link and power, a neighbour the fleet does not know; port 3: nothing (down, searching)
     assert ports[1]["machines"] == [] and ports[1]["unregistered"] == "?"
     assert ports[1]["unregistered_title"] == ("not registered: a link up and PoE power drawn, and the gateway has "
-                                              "leased no registered machine an address on this port")
+                                              "leased no registered machine an address on this port. The "
+                                              "gateway has no record of leasing it an address; no record of a "
+                                              "netboot file sent to it")
     assert ports[2]["unregistered"] == "" and ports[2]["state_sort"] == 9
     html = Client(HTTP_HOST=HOSTS[0]).get("/management/switches/").content.decode()
     assert '<div class="mgmt-state-unregistered" title="not registered: a link up' in row_of(html, 2)
     assert "mgmt-state-unregistered" not in row_of(html, 3)
+
+
+def netboot(port, *files, age=0):
+    from fleet import services
+
+    for file in files:
+        services.gateway_record("welland", "netboot", {
+            "schema": 1, "switch": 1, "port": port, "hostname": f"pi-sw1-p{port}", "file": file, "bytes": 1,
+            "at": (timezone.now() - timedelta(seconds=age)).isoformat(), "address": "10.21.1.2"})
+
+
+@pytest.mark.django_db
+def test_a_device_that_is_not_registered_says_how_far_its_boot_got(reader):
+    """Site #196: a Pi 3 that stops after bootcode.bin, told from one that got its kernel."""
+    from fleet.models import GatewayRecord
+
+    leased = timezone.now() - timedelta(minutes=5)
+    GatewayRecord.objects.create(site="welland", kind="lease", switch=1, port=2, hostname="pi-sw1-p2", at=leased, doc=ACK)
+    netboot(2, "bootcode.bin", age=240)
+    boot = ports_json()[1]["boot"]
+    at = boot["netboot_at"]
+    assert boot == {"leased_at": leased.isoformat(), "netboot_at": at, "netboot_started_at": at, "netboot_files": 1,
+                    "netboot_last_file": "bootcode.bin", "kernel_sent": False,
+                    "words": "the gateway last leased it an address 5 min ago; its last netboot got 1 file, the last "
+                             "of them bootcode.bin 4 min ago, and no kernel"}
+    html = Client(HTTP_HOST=HOSTS[0]).get("/management/switches/").content.decode()
+    assert "its last netboot got 1 file, the last of them bootcode.bin 4 min ago, and no kernel" in row_of(html, 2)
+    netboot(2, "bootcode.bin", "config.txt", "kernel8.img")
+    boot = ports_json()[1]["boot"]
+    assert boot["kernel_sent"] is True and boot["netboot_files"] == 3
+    assert boot["words"].endswith("got 3 files, the last of them kernel8.img 0 s ago, the kernel included")
+
+
+@pytest.mark.django_db
+def test_a_registered_machines_port_has_its_netboot_and_an_empty_port_nothing(reader):
+    seat("pi-sw1-p2", "10000000aaaa0081", lease=(1, 2))
+    assert ports_json()[1]["boot"] is None and ports_json()[2]["boot"] is None
+    netboot(2, "start4.elf")
+    boot = ports_json()[1]["boot"]
+    assert boot["netboot_last_file"] == "start4.elf" and "leased_at" not in boot
 
 
 @pytest.mark.django_db

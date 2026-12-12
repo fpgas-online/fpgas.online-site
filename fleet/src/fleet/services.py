@@ -440,12 +440,21 @@ def naming(texts):
     return set(events.order_by().values_list("machine__serial", flat=True).distinct())
 
 
-# --- the gateway's records (switch poller: fpgas/<site>/gw/port; dnsmasq script: fpgas/<site>/gw/lease) ---
+# --- the gateway's records (switch poller: fpgas/<site>/gw/port; dnsmasq script: fpgas/<site>/gw/lease and /netboot) ---
 
 PORT_LINKS = ("up", "down", "bounced")
 LEASE_EVENTS = ("add", "old", "del", "released")
 LEASE_CAUSES = ("link-down", "power-cycle", "power-off", "down-port")
 _GATEWAY_HOSTNAME = re.compile(r"pi-sw[0-9]+-p[0-9]+")
+
+
+_NETBOOT_FILE = re.compile(r"[A-Za-z0-9._+-]{1,255}")
+_KERNEL_FILE = re.compile(r"kernel.*\.img")
+# the first file a Pi 3 or older fetches: it begins an attempt, however soon after the last one
+_FIRST_FILE = "bootcode.bin"
+# the other Pis begin with files a boot asks for more than once, so for them an attempt ends when no file was sent for
+# this long (the longest wait inside a boot is for one file, the initramfs or the kernel)
+NETBOOT_GAP_SECONDS = 120
 
 
 def _is_int(value):
@@ -469,7 +478,7 @@ def _is_epoch(value):
 
 
 def parse_gateway_record(kind, doc):
-    """The validated `doc` of a gateway record of `kind` ("port" or "lease") and its time, as (doc, at). Raises
+    """The validated `doc` of a gateway record of `kind` ("port", "lease" or "netboot") and its time, as (doc, at). Raises
     ValueError saying what is wrong: the record is strict (schema 1, each field its type and values), so one that is
     not is dropped by the caller, never stored in part."""
     if not _is_int(doc.get("schema")) or doc["schema"] != 1:
@@ -493,6 +502,10 @@ def parse_gateway_record(kind, doc):
             raise ValueError(f"link {doc.get('link')!r} is not one of {PORT_LINKS}")
         if host is None:
             raise ValueError("a port record needs a hostname")
+        return doc, at
+    if kind == "netboot":
+        if not (isinstance(doc.get("file"), str) and _NETBOOT_FILE.fullmatch(doc["file"])):
+            raise ValueError(f"file {doc.get('file')!r} is not a file name")
         return doc, at
     if doc.get("event") not in LEASE_EVENTS:
         raise ValueError(f"event {doc.get('event')!r} is not one of {LEASE_EVENTS}")
@@ -556,17 +569,56 @@ def prune_gateway_records():
     return deleted
 
 
+def netboot_file(site, doc, at):
+    """Add one sent file (a validated netboot record) to its port's boot attempt, or begin a new attempt with it.
+    One row an attempt, so a device that tries again for days does not fill the table with files. Its `at` is the last
+    file's time, and its doc: the last `file` and its `address`, `started_at`, how many `files`, and `kernel_at`, when
+    a kernel had been sent, or None."""
+    last = (GatewayRecord.objects.filter(site=site, kind="netboot", switch=doc["switch"], port=doc["port"])
+            .order_by("-at", "-id").first())
+    same = (last is not None and doc["file"] != _FIRST_FILE
+            and abs((at - last.at).total_seconds()) <= NETBOOT_GAP_SECONDS)
+    before = last.doc if same else {"started_at": doc["at"], "files": 0, "kernel_at": None}
+    attempt = {"started_at": before["started_at"], "files": before["files"] + 1, "file": doc["file"],
+               "address": doc.get("address"),
+               "kernel_at": before["kernel_at"] or (doc["at"] if _KERNEL_FILE.fullmatch(doc["file"]) else None)}
+    if same:
+        last.at, last.doc = at, attempt
+        last.save(update_fields=["at", "doc"])
+        return last
+    return GatewayRecord.objects.create(site=site, kind="netboot", switch=doc["switch"], port=doc["port"],
+                                        hostname=doc.get("hostname") or "", at=at, doc=attempt)
+
+
+def latest_netboots(**port):
+    """{(switch, port): GatewayRecord} of the newest boot attempt on each port, or on the one given (switch=, port=)."""
+    newest = (GatewayRecord.objects.filter(kind="netboot", **port).values("switch", "port").annotate(newest=Max("id"))
+              .values("newest"))
+    return {(r.switch, r.port): r for r in GatewayRecord.objects.filter(id__in=newest)}
+
+
+def latest_unregistered_acks(**port):
+    """{(switch, port): time} of the gateway's newest DHCPACK to a device that was not registered, on each port or on
+    the one given (switch=, port=)."""
+    acks = (GatewayRecord.objects.filter(kind="lease", machine=None, doc__acked_at__isnull=False, **port)
+            .exclude(doc__acked_at=None).order_by().values_list("switch", "port").annotate(last=Max("at")))
+    return {(switch, port): last for switch, port, last in acks}
+
+
 def gateway_record(site, kind, doc):
     """Validate and store one gateway record, matched to its machine; then prune the old ones (at most once per
     PRUNE_EVERY_SECONDS per process). Returns the GatewayRecord; ValueError when the record is not valid (nothing is
     stored)."""
     global _last_prune
     doc, at = parse_gateway_record(kind, doc)
-    mac = doc.get("mac") or None
-    hostname = doc.get("hostname")
-    record = GatewayRecord.objects.create(
-        site=site, kind=kind, switch=doc.get("switch"), port=doc.get("port"), hostname=hostname or "", mac=mac,
-        at=at, doc=doc, machine=match_machine(mac, hostname))
+    if kind == "netboot":
+        record = netboot_file(site, doc, at)
+    else:
+        mac = doc.get("mac") or None
+        hostname = doc.get("hostname")
+        record = GatewayRecord.objects.create(
+            site=site, kind=kind, switch=doc.get("switch"), port=doc.get("port"), hostname=hostname or "", mac=mac,
+            at=at, doc=doc, machine=match_machine(mac, hostname))
     if _last_prune is None or time.monotonic() - _last_prune >= PRUNE_EVERY_SECONDS:
         _last_prune = time.monotonic()
         try:
