@@ -3,6 +3,8 @@ import json
 
 from channels.generic.websocket import AsyncWebsocketConsumer
 
+from fleet import sentjson
+
 MAX_MESSAGE = 200  # characters of a visitor's line
 
 
@@ -24,7 +26,7 @@ class PiStatConsumer(AsyncWebsocketConsumer):
         """What one visitor's page sends goes to every page open on the board, said to be a visitor's: one line, cut
         short, and never with a `status`, which is what the pages act on (dcws.js)."""
         try:
-            message = json.loads(text_data)["message"]
+            message = sentjson.loads(text_data)["message"]
         except (TypeError, ValueError, KeyError, RecursionError):
             return
         if isinstance(message, str) and message.strip():

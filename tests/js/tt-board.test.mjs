@@ -377,6 +377,15 @@ test("visitors' uploads stand apart from the ready-made designs", async () => {
   assert.deepEqual(titles(none.el("tt-upload-list")), ["No uploads on this board now."]);
 });
 
+test("a card says what the camera will show, when the Pi says it", async () => {
+  const camera = "A digit counts <b>0 to 9</b>.";
+  const p = await designsPage({ enabled: null, designs: [
+    { ...LISTED[0], camera }, { ...LISTED[0], name: "older" }, { ...LISTED[1], camera: "" }] });
+  const lines = (id) => p.el(id).children.map((li) => { const [, line] = li.all("p"); return [line.text, line.hidden]; });
+  assert.deepEqual(lines("tt-gallery-list"), [["On the camera: " + camera, false], ["", true]], "as text; none from an older Pi");
+  assert.deepEqual(lines("tt-upload-list"), [["", true]]);
+});
+
 test("what runs and is in no list is said", async () => {
   const shown = async (enabled) => {
     const { hidden, text } = (await designsPage({ enabled, designs: LISTED })).el("tt-running");

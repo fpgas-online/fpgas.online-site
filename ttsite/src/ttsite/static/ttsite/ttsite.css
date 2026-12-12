@@ -251,6 +251,7 @@ pre.copy {
 .tt-design--enabled { border-color: var(--tt-primary); box-shadow: 0 0 0 2px var(--tt-secondary); }
 .tt-design--loading { color: #595959; }
 .tt-design h4 { margin: 0 0 0.3rem; font-size: 1rem; }
+.tt-design-camera { color: #595959; font-size: 0.9rem; }
 .tt-badge { font-size: 0.7rem; margin-left: 0.4rem; padding: 0.1rem 0.4rem; border-radius: 3px; background: #eee; }
 .tt-badge--demo { background: var(--tt-secondary); }
 .tt-badge--library { background: #e4e1f7; }
