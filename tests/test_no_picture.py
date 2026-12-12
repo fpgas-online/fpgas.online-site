@@ -34,11 +34,11 @@ def test_no_picture_js_behaviour():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("path", ["/fpgas/", "/fpgas/pi-sw9-p21.html", "/fpgas/tt.html"])
+@pytest.mark.parametrize("path", ["/fpgas/", "/fpgas/pi-sw9-p21.html"])
 def test_every_page_with_a_player_loads_the_check(settings, path):
     settings.DOMAIN_NAME = "site.example"
     settings.PI_PW = "cGFzc3dvcmQ="  # the board page renders it into the wssh iframe
-    verified_pi("pi-sw9-p21", ("tt", "tt-fpga"))  # the TT page needs a TT board on port 21
+    verified_pi("pi-sw9-p21", ("tt", "tt-fpga"))
     html = Client(HTTP_HOST="site.example").get(path).content.decode()
     assert 'class="video-js"' in html
     assert '<script defer src="/js/no-picture.js"></script>' in html

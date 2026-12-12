@@ -52,11 +52,10 @@ def tinytapeout():
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("path", ["/fpgas/pi-sw2-p21.html", "/fpgas/tt.html", "/fpgas/"])
+@pytest.mark.parametrize("path", ["/fpgas/pi-sw2-p21.html", "/fpgas/"])
 def test_welland_players_take_their_source_from_data_setup(welland, settings, path):
     settings.DOMAIN_NAME = "welland.fpgas.online"
     settings.PI_PW = "cGFzc3dvcmQ="  # the board page renders it into the wssh iframe
-    # the TT page needs a TT board found on port 21 this boot
     verified_pi("pi-sw2-p21", ("tt", "tt-fpga"))
     (setup,) = players(welland, path)
     assert setup["liveui"] is True

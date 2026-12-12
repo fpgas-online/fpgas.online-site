@@ -121,19 +121,22 @@ def test_two_boards_on_one_pi_are_both_named(c):
 
 
 @pytest.mark.django_db
-def test_the_tt_page_needs_a_tt_board_found_on_port_21(c):
-    verified_pi("pi-sw2-p21", ("arty", "a7-35"))
-    assert c.get("/fpgas/tt.html").status_code == 404
-    verified_pi("pi-sw1-p21", ("tt", "tt-fpga"))
-    assert c.get("/fpgas/tt.html").status_code == 200
+@pytest.mark.parametrize("port", [9, 21])
+def test_a_tiny_tapeout_board_has_its_page_on_any_port_and_the_old_address_leads_to_the_list(c, port):
+    """Issue #188: /fpgas/tt.html showed the Tiny Tapeout board on port 21 and no other."""
+    verified_pi(f"pi-sw1-p{port}", ("tt", "tt-fpga"))
+    answer = c.get("/fpgas/tt.html")
+    assert (answer.status_code, answer["Location"]) == (302, "/fpgas/")
+    assert f'href="pi-sw1-p{port}.html"' in c.get("/fpgas/").content.decode()
+    assert c.get(f"/fpgas/pi-sw1-p{port}.html").status_code == 200
 
 
 @pytest.mark.django_db
-def test_the_tt_page_offers_no_button_that_opens_the_demo_boards_python_prompt(c):
-    """Nothing of ours may change a file on a Tiny Tapeout demo board, so the page has no
+def test_no_button_opens_the_demo_boards_python_prompt(c):
+    """Nothing of ours may change a file on a Tiny Tapeout demo board, so its page has no
     button that types `mpremote` (the board's Python prompt) into the terminal."""
     verified_pi("pi-sw1-p21", ("tt", "tt-fpga"))
-    html = c.get("/fpgas/tt.html").content.decode()
+    html = c.get("/fpgas/pi-sw1-p21.html").content.decode()
     assert "tt910" not in html
     assert "mpremote" not in html
     demos = (pathlib.Path(__file__).parent.parent / "pibfpgas/src/pibfpgas/static/demos.js").read_text()
