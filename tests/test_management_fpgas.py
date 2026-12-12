@@ -264,7 +264,7 @@ def test_a_pi_with_no_report_this_boot_is_typed_by_its_registration():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("kind,title", [("xilinx-pcie", "PCIe card"), ("acorn-cle-215+", "Acorn"),
-                                        ("arty-a7", "Arty A7"), ("tt-demo-board", fpga.SNAPSHOT_TT)])
+                                        ("arty-a7", "Arty A7"), ("tt-demo-board", "TT board")])
 def test_a_registered_board_kind_reads_as_its_type_on_the_pi_table(kind, title):
     """The Board column said "xilinx-pcie" where the switch ports page said "PCIe card" (welland, 12 Dec 2026). The
     four kinds are all that fpgas.online-setup-pi's collect.py sends: none may read "other"."""
@@ -308,11 +308,6 @@ def test_a_registered_board_kind_the_page_does_not_know_is_said_in_notes():
     own = Client(HTTP_HOST="welland.fpgas.online").get(f"/fleet/{m.serial}/").content.decode()
     assert 'its registration names <span title="icebreaker">icebreaker</span>.' in own  # "other" says nothing (#193)
     assert _switch_row(m) == ("other", "icebreaker")
-
-
-def test_a_registered_tiny_tapeout_board_claims_nothing_about_its_check():
-    """It read "TT, not checked this boot", also when a check had run and named no board (#193)."""
-    assert fpga.SNAPSHOT_TT == "TT board"
 
 
 @pytest.mark.django_db
