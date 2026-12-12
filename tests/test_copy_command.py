@@ -51,4 +51,5 @@ def test_the_camera_and_the_terminal_have_heights_of_their_own():
     assert re.search(r"\.camera, #wssh_if \{\s*width: 100%;\s*height: max\(55vh, 480px\);", desktop)
     assert ".camera { height: 56vw; }" in phone and "#wssh_if { height: 60vh; }" in phone
     assert re.search(r'<iframe id="wssh_if" src="', html)  # no style of its own, which would win
+    assert re.search(r"\.camera > \.whep-active \{[^}]*\}", desktop) and ".whep-live {" not in desktop  # else it pushes the player down
     assert re.search(r'<div class="camera">\s*<div class="whep-live"[^>]*></div>\s*<video', html)
