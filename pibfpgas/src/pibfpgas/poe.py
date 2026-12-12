@@ -45,7 +45,7 @@ takes it from anything on the site LAN; on a flat site a forged one can name
 any port, as no switches file bounds it.
 """
 
-from fleet.models import Machine
+from fleet.ports import rows
 from snmp_switch.switches import configured_specs, is_access_port
 from ttsite.boards import reported_port, reported_ports
 from ttsite.middleware import serves_ttsite
@@ -71,7 +71,7 @@ def registered_on(switch, port):
     one spelling, so nothing that only resembles the port's name counts."""
     name = Pi(port=port, switch=switch).hostname
     # the registered name may carry a domain after the short name
-    for hostname in Machine.objects.filter(hostname__startswith=name).values_list("hostname", flat=True):
+    for hostname in rows().filter(hostname__startswith=name).values_list("hostname", flat=True):
         pi = Pi.from_hostname(hostname.split(".")[0])
         if pi is not None and (pi.switch, pi.port) == (switch, port):
             return True
@@ -93,7 +93,7 @@ def registered_ports(switch):
     """The ports of `switch` that registered_on() accepts, from ONE query (registered_on asks one per port)."""
     prefix = "pi" if switch is None else Pi(port=0, switch=switch).hostname[:-1]
     ports = set()
-    for hostname in Machine.objects.filter(hostname__startswith=prefix).values_list("hostname", flat=True):
+    for hostname in rows().filter(hostname__startswith=prefix).values_list("hostname", flat=True):
         pi = Pi.from_hostname(hostname.split(".")[0])
         if pi is not None and pi.switch == switch:
             ports.add(pi.port)
