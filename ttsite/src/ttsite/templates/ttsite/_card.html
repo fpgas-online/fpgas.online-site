@@ -9,7 +9,7 @@
     <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>{% endif %}
   {% else %}
     <p class="tt-soon">not connected</p>
-    {% if b.shuttle and b.kind == "asic" %}<a href="https://tinytapeout.com/chips/{{ b.shuttle }}/" target="_blank" rel="noopener">{{ b.shuttle }} chip page &#8599;</a>{% endif %}
+    {% if b.shuttle and b.kind == "asic" %}<a href="https://tinytapeout.com/chips/{{ b.shuttle }}/" target="_blank" rel="noopener">{{ b.shuttle }} chip page &#8599;</a><br>{% endif %}
     <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>
   {% endif %}
 </article>

@@ -575,3 +575,13 @@ def test_the_pages_load_the_no_picture_script_and_every_player_has_the_id_it_nee
         html = c.get(path).content.decode()
         assert "js/no-picture.js" in html
         assert all(' id="' in tag.split(">")[0] for tag in html.split("<video")[1:])
+
+
+@pytest.mark.django_db
+def test_the_boards_a_visitor_can_use_come_first(c):
+    chip_row("tt03p5", title="Tiny Tapeout 3.5")
+    chip_row()
+    checked_pi("pi-sw2-p7", tt(CHIP6B, "asic"), "fail")
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert tiles.index(CHIP6) < tiles.index(CHIP6B) < tiles.index("Tiny Tapeout 3.5")
