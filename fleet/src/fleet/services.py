@@ -381,7 +381,7 @@ def reporting_machines(serials=None):
     """What each registered machine's FPGA boot check reported, for the pages
     that follow the device the check found: a list of
     {"serial", "hostname", "checked_in", "last_seen", "state", "offered", "boards",
-    "last_boards", "last_report"}.
+    "last_boards", "last_report", "last_report_at"}.
 
     `offered` is is_offered's word for the machine: the same rule the /fpgas/
     pages offer a Pi by.
@@ -396,7 +396,8 @@ def reporting_machines(serials=None):
     machine that named any board, from whichever boot, and `last_report` is
     that event's id (0 when there is none): arrival order across the fleet,
     so of two machines that named the same board the higher one named it
-    last. A machine keeps them while it restarts, while its check runs again
+    last; `last_report_at` is its time, by the Pi's clock (None when there is
+    none). A machine keeps them while it restarts, while its check runs again
     and after a check that found nothing, because a board that has hung or
     dropped off its USB port is still on that machine and is the one that
     needs its Reset. A machine that has stopped checking in is still here,
@@ -418,19 +419,20 @@ def reporting_machines(serials=None):
     live = checked_in(None if serials is None else newest)
     named = _naming_reports().filter(machine__serial__in=newest) \
         .values("machine__serial").annotate(newest=Max("id")).values_list("newest", flat=True)
-    last = {serial: (event_id, _reported_boards(detail) if isinstance(detail, dict) else [])
-            for serial, event_id, detail in BootEvent.objects.filter(id__in=list(named))
-            .values_list("machine__serial", "id", "detail")}
+    last = {serial: (event_id, _reported_boards(detail) if isinstance(detail, dict) else [], ts)
+            for serial, event_id, detail, ts in BootEvent.objects.filter(id__in=list(named))
+            .values_list("machine__serial", "id", "detail", "ts")}
     machines = []
     rows = Machine.objects.filter(serial__in=newest).values_list("serial", "hostname", "last_seen")
     for serial, hostname, last_seen in rows:
         state, boards = reports.get(serial, ("", []))
         state = setup_port_state(state, hostname)
-        last_report, last_boards = last.get(serial, (0, []))
+        last_report, last_boards, last_report_at = last.get(serial, (0, [], None))
         machines.append({"serial": serial, "hostname": hostname.split(".")[0], "checked_in": serial in live,
                          "last_seen": last_seen, "state": state, "offered": is_offered(state, serial in live),
                          "boards": boards,
-                         "last_boards": last_boards, "last_report": last_report})
+                         "last_boards": last_boards, "last_report": last_report,
+                         "last_report_at": last_report_at})
     return machines
 
 

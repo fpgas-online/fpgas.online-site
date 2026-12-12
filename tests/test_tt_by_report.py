@@ -97,8 +97,9 @@ def test_a_catalogue_row_names_the_page_and_does_not_decide_its_features(c, comm
     assert "TT FPGA emulation board 4" in html and "Fourth from the left." in html
     assert 'data-kind="fpga"' in html and 'id="tt-gallery"' in html
     assert 'data-shuttle=""' in html and "tinytapeout.com/chips/" not in html
-    # one page per board: the serial's own address is not a second one
-    assert c.get(f"/board/tt-{FPGA4}/").status_code == 404
+    # one page per board: the serial's own address leads to it
+    moved = c.get(f"/board/tt-{FPGA4}/")
+    assert (moved.status_code, moved["Location"]) == (302, "/board/fpga-4/")
     index = c.get("/").content.decode()
     card = index.index("TT FPGA emulation board 4")
     assert index.index('<section id="fpga">') < card < index.index('<section id="kianv">')
@@ -479,3 +480,98 @@ def test_a_board_whose_pi_has_not_reported_this_boot_is_not_ready(c, commander, 
 def test_one_rule_offers_a_pi_on_both_sites(state, checked_in, offered):
     from fleet.services import is_offered
     assert is_offered(state, checked_in) is offered
+
+
+# --- a chip's row is words about the chip; the boards that carry it are the tiles ------------------------------
+
+CHIP6B = "0606060600000066"
+
+
+def chip_row(shuttle="tt06", **fields):
+    return Board.objects.create(**{"slug": shuttle or "none", "kind": "asic", "shuttle": shuttle, "title": "Tiny Tapeout 6",
+                                   "blurb": "TT06 (sky130) on a demo board", "pcb": "a row's word", **fields})
+
+
+def section(html, name):
+    return html.split(f'<section id="{name}">')[1].split("</section>")[0]
+
+
+@pytest.mark.django_db
+def test_a_chip_a_board_carries_is_one_tile_with_the_rows_words_and_the_boards_serial(c, commander):
+    chip_row()
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06", sdk="2.0.4", demoboard="TTDBv2"))
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert tiles.count("<article") == 1 and "not connected" not in tiles
+    assert f"Tiny Tapeout 6, board {CHIP6}" in tiles and "TT06 (sky130) on a demo board" in tiles
+    assert f'href="/board/tt-{CHIP6}/">Use this board' in tiles and "Boot check passed <time" in tiles
+    html = c.get(f"/board/tt-{CHIP6}/").content.decode()
+    assert "TTDBv2" in html and "a row&#x27;s word" not in html  # the board's own word for what it is
+
+
+@pytest.mark.django_db
+def test_two_boards_with_one_chip_are_two_tiles_and_the_chips_page_names_both(c, commander):
+    chip_row()
+    for host, serial in (("pi-sw2-p6", CHIP6), ("pi-sw2-p7", CHIP6B)):
+        verified_pi(host, tt(serial, "asic", shuttle="tt06"))
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert tiles.count("<article") == 2
+    html = c.get("/board/tt06/").content.decode()  # its address is linked from elsewhere: it stays
+    assert "Boards here with this chip" in html and "not connected" not in html
+    assert f'href="/board/tt-{CHIP6}/"' in html and f'href="/board/tt-{CHIP6B}/"' in html
+
+
+@pytest.mark.django_db
+def test_a_chip_no_board_carries_is_a_tile_that_is_not_connected(c):
+    chip_row("tt05", title="Tiny Tapeout 5")
+    chip_row()
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert tiles.count("<article") == 2 and tiles.count("not connected") == 1 and "Tiny Tapeout 5" in tiles
+    assert "not connected" in c.get("/board/tt05/").content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("row", [{"shuttle": "", "slug": "ttgf"}, {"kind": "kianv", "slug": "kianv-tt06"}])
+def test_an_empty_shuttle_and_a_row_of_another_kind_match_no_board(c, row):
+    chip_row(**row)
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="-" if row.get("shuttle") == "" else "tt06"))
+    html = c.get("/").content.decode()
+    assert "Tiny Tapeout 6, board" not in html and f"Tiny Tapeout board {CHIP6}" in html
+    assert "not connected" in html  # the row is still there
+
+
+@pytest.mark.django_db
+def test_a_chip_boards_own_row_wins_over_the_chips(c):
+    chip_row()
+    Board.objects.create(slug="the-first-tt06", usb_serial=CHIP6, kind="asic", shuttle="tt06", title="The first TT06")
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert tiles.count("<article") == 1 and "The first TT06" in tiles
+
+
+@pytest.mark.django_db
+def test_a_boards_serial_address_works_for_the_api_and_the_serial_bridge_when_a_row_names_it(c, monkeypatch):
+    Board.objects.create(slug="fpga-4", usb_serial=FPGA4, kind="fpga", title="TT FPGA emulation board 4")
+    verified_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA))
+    asked = []
+    monkeypatch.setattr(daemon, "designs", lambda b: asked.append(b.slug) or (200, {"enabled": None, "designs": []}))
+    monkeypatch.setattr(daemon, "enable", lambda b, name, body: (200, {"ok": True}))
+    for address in ("fpga-4", f"tt-{FPGA4}"):
+        assert c.get(f"/api/board/{address}/designs").status_code == 200
+        assert c.get(f"/ws/board/{address}/serial")["X-Accel-Redirect"] == "/_tt-serial/10.21.2.13"
+    assert asked == ["fpga-4", "fpga-4"]
+    # a load through one address is seen at both
+    assert c.post("/api/board/fpga-4/designs/tt_um_x/enable", data=b"{}", content_type="application/json").status_code == 200
+    c.get(f"/api/board/tt-{FPGA4}/designs")
+    assert len(asked) == 3
+    assert c.get("/board/tt-ffffffffffffffff/").status_code == 404
+
+
+@pytest.mark.django_db
+def test_the_pages_load_the_no_picture_script_and_every_player_has_the_id_it_needs(c, commander):
+    """Issue #60: a board with no stream showed a player that never starts."""
+    verified_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA))
+    for path in ("/", f"/board/tt-{FPGA4}/"):
+        html = c.get(path).content.decode()
+        assert "js/no-picture.js" in html
+        assert all(' id="' in tag.split(">")[0] for tag in html.split("<video")[1:])

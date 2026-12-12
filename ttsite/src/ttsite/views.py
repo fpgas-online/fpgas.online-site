@@ -6,7 +6,7 @@ import redis
 from django.conf import settings
 from django.core.cache import cache, caches
 from django.http import Http404, HttpResponse, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import condition, require_GET, require_POST
 
@@ -55,7 +55,7 @@ def index(request):
     """Every board, filed by what it is: a board some Pi's boot check reported by what that check read from it,
     a catalogue row nothing reported by the row's own kind."""
     ctx = _common(request)
-    every = boards.pages()
+    every = [p for p in boards.pages() if not p.carriers]  # a chip some board carries is that board's tile
     ctx.update(
         asic_boards=[p for p in every if p.kind == boards.ASIC],
         kianv_boards=[p for p in every if p.kind == "kianv"],
@@ -74,6 +74,8 @@ def _page_or_404(slug):
 
 def board(request, slug):
     b = _page_or_404(slug)
+    if b.slug != slug:  # its own address, and a catalogue row gives its page another
+        return redirect("ttsite-board", slug=b.slug)
     ctx = _common(request)
     # Per-board Commander flavour: each pins its own bundle version and lives
     # in its own static directory, but ships the same filenames + mount API.
@@ -157,6 +159,11 @@ def _designs_cache_key(slug):
     return f"ttsite:designs:{slug}"
 
 
+def _forget_designs(b):
+    """Drop the board's cached design list, at each address it answers at (boards.page)."""
+    cache.delete_many([_designs_cache_key(b.slug), _designs_cache_key(boards.UNLISTED_PREFIX + b.live.usb_serial)])
+
+
 @require_GET
 def api_designs(request, slug):
     # the cache first: the gallery polls this, and finding the board costs the fleet's tables
@@ -209,7 +216,7 @@ def api_enable(request, slug, name):
         return refusal
     status, body = daemon.enable(b, name, body)
     if status < 400:
-        cache.delete(_designs_cache_key(slug))
+        _forget_designs(b)
     return JsonResponse(body, status=status)
 
 
@@ -248,7 +255,7 @@ def api_bitstream(request, slug):
         return JsonResponse({"error": f"{name} is a VGA library design; pick another", "detail": ""}, status=409)
     status, body = daemon.upload(b, name, f, f.name)
     if status < 400:
-        cache.delete(_designs_cache_key(slug))
+        _forget_designs(b)
     return JsonResponse(body, status=status)
 
 
@@ -349,6 +356,7 @@ def api_library_load(request, slug, name):
     if entry is None:
         return _library_error(404, "no such library design")
     # 2. the board's lock, shared by every worker
+    slug = b.slug  # one lock a board, whichever of its addresses was asked
     key = f"library-load:{slug}"
     locks = caches["ttsite"]
     try:
@@ -430,5 +438,5 @@ def _load_locked(b, slug, name, entry, deadline):
     if status >= 400:
         return status, body
     # 9. the gallery's next poll sees the new design
-    cache.delete(_designs_cache_key(slug))
+    _forget_designs(b)
     return status, {**body, "pushed": pushed, "hides_upload": hides_upload}

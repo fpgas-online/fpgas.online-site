@@ -4,8 +4,11 @@ The boot check (fpgas-verify, on every Pi) is the authority on what is
 connected: it says which board is on which Pi and what it is. Nothing here,
 and no catalogue, says where a board is plugged in, and no catalogue is
 needed for a board to appear with every feature of its kind. A catalogue row
-(models.Board) may give a board, named by its USB serial, a page address and
-words a person wrote; it decides no feature.
+(models.Board) is words a person wrote, and decides no feature. A row with a
+USB serial is about that board and gives its page an address. A chip row
+(kind asic) without one is about a shuttle: every reported board that carries
+the shuttle's chip gets its words, and the row itself is a tile on the index
+only while no reported board carries that chip.
 
 What a board's page offers is keyed on the device the check reported in the
 boot its Pi is running now:
@@ -36,10 +39,11 @@ here is bounded to that: an address is only ever built from a registered
 escaped; a serial that is not plainly one gets no page.
 """
 
+import datetime
 import ipaddress
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from fleet.services import SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
@@ -116,6 +120,7 @@ class Reported:
     checked_in: bool  # whether that Pi has checked in recently
     current: bool  # whether the check named the board in the boot the Pi is running now
     waiting: str  # when not current: what the Pi's check is doing instead
+    at: datetime.datetime  # when that Pi's last check that named any board reported, by the Pi's clock
 
 
 def _address(pi):
@@ -188,16 +193,19 @@ def reported(usb_serials=None):
             check_reason=check_reason[:MAX_REASON] if isinstance(check_reason, str) else "",
             state=str(machine["state"])[:20], offered=current and bool(machine.get("offered")),
             pi=pi, pi_serial=machine["serial"],
-            checked_in=machine["checked_in"], current=current, waiting=waiting)
+            checked_in=machine["checked_in"], current=current, waiting=waiting, at=machine["last_report_at"])
     return boards
 
 
 @dataclass(frozen=True)
 class Page:
     """One board's page: what a boot check reported (`live`), with the words of its catalogue row (`row`) when
-    it has one. Either may be missing, not both."""
+    it has one. Either may be missing, not both. A reported board with no row of its own has its chip's
+    (`chip_row`) when there is one; a chip row's own page names the boards that carry the chip (`carriers`)."""
     live: Reported | None
     row: Board | None
+    chip_row: Board | None = None
+    carriers: tuple = ()
 
     # -- the address, and what a person wrote --
     @property
@@ -208,17 +216,22 @@ class Page:
     def title(self):
         if self.row:
             return self.row.title
+        if self.chip_row:  # two boards may carry one chip: the serial says which this is
+            return f"{self.chip_row.title}, board {self.live.usb_serial}"
         if self.live.kind == FPGA:
             return f"TT FPGA demo board {self.live.usb_serial}"
         return f"Tiny Tapeout board {self.live.usb_serial}" + (f" ({self.shuttle})" if self.shuttle else "")
 
     def _words(self, name, default=""):
-        return getattr(self.row, name) if self.row else default
+        row = self.row or self.chip_row
+        return getattr(row, name) if row else default
 
     blurb = property(lambda self: self._words("blurb"))
     description = property(lambda self: self._words("description"))
-    pcb = property(lambda self: self._words("pcb") or self.facts.get("demoboard", ""))
-    pmods = property(lambda self: self._words("pmods", []))
+    # these two are one board's, so a chip row's words do not stand in for what this board said
+    pcb = property(lambda self: (self.row.pcb if self.row else "") or self.facts.get("demoboard", "")
+                   or self._words("pcb"))
+    pmods = property(lambda self: self.row.pmods if self.row else [])
     links = property(lambda self: self._words("links", []))
     sort_order = property(lambda self: self._words("sort_order", 1000))
 
@@ -336,19 +349,35 @@ def pages(usb_serials=None):
     """Every page, in the catalogue's order with the boards no row names after them. `usb_serials`: of the boards some
     Pi reported, only those (reported); the catalogue's rows are all there, as their slugs decide the others'."""
     live = reported(usb_serials)
-    listed = []
-    for row in Board.objects.all():
-        listed.append(Page(live=live.pop(row.usb_serial, None) if row.usb_serial else None, row=row))
-    taken = {page.slug for page in listed}
+    rows = list(Board.objects.all())
+    taken = {row.slug for row in rows}
+    chips = {}
+    for row in rows:
+        if row.kind == ASIC and row.shuttle and not row.usb_serial:
+            chips.setdefault(row.shuttle, row)
+    listed = {row.slug: Page(live=live.pop(row.usb_serial, None) if row.usb_serial else None, row=row) for row in rows}
     # ttsite_loadboards refuses a row whose slug is a board's own address; one made by hand does not hide a board
-    unlisted = [Page(live=board, row=None) for board in live.values()
-                if UNLISTED_PREFIX + board.usb_serial not in taken]
-    return sorted(listed + unlisted, key=lambda page: (page.sort_order, page.slug))
+    unlisted = []
+    for board in live.values():
+        if UNLISTED_PREFIX + board.usb_serial in taken:
+            continue
+        found = Page(live=board, row=None)
+        if board.kind == ASIC and found.shuttle in chips:
+            found = replace(found, chip_row=chips[found.shuttle])
+        unlisted.append(found)
+    boards = sorted([*listed.values(), *unlisted], key=lambda page: (page.sort_order, page.slug))
+    # a chip's carriers: every board that said it has that chip, also one with a row of its own
+    return [replace(p, carriers=tuple(q for q in boards if q.live and q.kind == ASIC and q.shuttle == p.row.shuttle))
+            if p.row and chips.get(p.row.shuttle) == p.row else p for p in boards]
 
 
 def page(slug):
-    """The page at this address, or None."""
-    return next((p for p in pages() if p.slug == slug), None)
+    """The page at this address, or None. A board's own address, `tt-<usb serial>`, is its page's also when a row gives
+    the page another (Page.slug): a label's serial always leads to its board."""
+    every = pages()
+    serial = slug.removeprefix(UNLISTED_PREFIX) if slug.startswith(UNLISTED_PREFIX) else ""
+    return next((p for p in every if p.slug == slug), None) or next(
+        (p for p in every if serial and serial == (p.live.usb_serial if p.live else p.row.usb_serial)), None)
 
 
 def reported_port(switch, port):
