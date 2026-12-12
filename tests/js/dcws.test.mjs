@@ -139,7 +139,7 @@ test("connects on load and asks for the PoE status", () => {
     // curls (/pistat/stat/%l/...) and the fleet bridge send to
     assert.equal(page.sockets[0].url, `WSS://example.test/ws/pistat/${PI_NAME}/`);
     page.sockets[0].open();
-    assert.match(page.log(), /socket connected/);
+    assert.match(page.log(), /^\d\d:\d\d:\d\d UTC: .*socket connected/m);
     assert.deepEqual(page.sockets[0].sent, [`checking status: ${PI}`]);
 });
 

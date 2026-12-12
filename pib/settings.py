@@ -218,8 +218,8 @@ CACHES = {
 # Off by default so a deployment only shows it when fpgas.online-infra turns
 # it on -- welland does, ps1 does not.
 UNDER_CONSTRUCTION = False
-# The site to send visitors to when this one misbehaves.
-UNDER_CONSTRUCTION_FALLBACK = "ps1.fpgas.online"
+# Where the banner sends a visitor who found something broken.
+UNDER_CONSTRUCTION_REPORT_URL = "https://github.com/fpgas-online/fpgas.online-site/issues/new"
 # Path prefixes that are not visitor-facing. Both urlconfs mount the admin
 # at admin/, so one prefix covers welland and tinytapeout.
 UNDER_CONSTRUCTION_EXCLUDE_PREFIXES = ("/admin/",)

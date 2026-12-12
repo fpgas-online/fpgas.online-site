@@ -1,5 +1,3 @@
-# Example Package
+# pibup
 
-This is a simple example package. You can use
-[Github-flavored Markdown](https://guides.github.com/features/mastering-markdown/)
-to write your content.
+The upload form on a board's page: it puts a visitor's file into `Uploads` on that board's Raspberry Pi.

@@ -1,0 +1,117 @@
+"""The /fpgas/ pages head a board with the name on its label and say when its boot check passed, in one clock."""
+
+import datetime
+import json
+from pathlib import Path
+
+import pytest
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
+from fleet.models import BootEvent
+
+from management import check_docs
+from tests.fleet_pis import verified_pi
+
+REAL = json.loads((Path(__file__).parent / "data" / "fpga-verified-welland-2026-10-04.json").read_text())
+ACORN = "pi-sw2-p46"
+
+
+@pytest.fixture
+def c(settings):
+    settings.DOMAIN_NAME = "welland.fpgas.online"
+    settings.PI_PW = "cGFzc3dvcmQ="
+    return Client(HTTP_HOST="welland.fpgas.online")
+
+
+def acorn(ago):
+    """The Acorn of `REAL` on its Pi, its check's event `ago` before now by the Pi's clock."""
+    machine = verified_pi(ACORN, serial="10000000abcdef01")
+    BootEvent.objects.filter(machine=machine, stage="fpga-verified").update(
+        detail=REAL[ACORN], ts=timezone.now() - ago)
+
+
+@pytest.mark.django_db
+def test_the_list_says_the_boards_name_its_type_and_when_its_check_passed(c):
+    acorn(datetime.timedelta(hours=5))
+    html = c.get("/fpgas/").content.decode()
+    assert "<h1>acorn-willow</h1>" in html and '<p class="type">Acorn CLE-215+</p>' in html
+    assert "Boot check passed <time datetime=" in html and ">5 h ago</time>" in html
+    assert f"<h1>{ACORN}" not in html
+
+
+@pytest.mark.django_db
+def test_the_page_says_the_boards_id_its_host_and_the_checks_result(c):
+    acorn(datetime.timedelta(days=2))
+    html = c.get(f"/fpgas/{ACORN}.html").content.decode()
+    assert f'<h1 data-hostname="{ACORN}">acorn-willow &mdash; Acorn CLE-215+</h1>' in html
+    assert f"Board 0x0054b48664b04854, on host {ACORN}" in html
+    check = html.split('<p id="boot-check">')[1].split("</p>")[0]
+    assert ">2 d ago</time>" in check and "What it tested:" in check
+    for test in ("pcie-link", "ddr"):  # each name leads to what the test is
+        assert f'<a href="{check_docs.url(test)}">{test}</a>' in check and check_docs.url(test)
+    assert 'href="/fleet/10000000abcdef01/"' in check and c.get("/fleet/10000000abcdef01/").status_code == 200
+    assert " UTC" in check  # the exact time, in the one clock the page has
+    assert "Every clock on this page is UTC" in html
+
+
+@pytest.mark.django_db
+def test_a_pi_whose_clock_is_ahead_is_said_and_the_pages_stand(c):
+    acorn(-datetime.timedelta(hours=3, minutes=1))
+    for path in ("/fpgas/", f"/fpgas/{ACORN}.html"):
+        response = c.get(path)
+        assert response.status_code == 200 and "by a clock 3 h ahead" in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_a_pi_that_reported_no_board_is_headed_by_its_host_name(c):
+    verified_pi("pi-sw2-p9")
+    assert "<h1>pi-sw2-p9</h1>" in c.get("/fpgas/").content.decode()
+    assert '<h1 data-hostname="pi-sw2-p9">pi-sw2-p9</h1>' in c.get("/fpgas/pi-sw2-p9.html").content.decode()
+
+
+@pytest.mark.django_db
+def test_an_empty_list_says_so(c):
+    assert "No board has passed its check just now" in c.get("/fpgas/").content.decode()
+
+
+@pytest.mark.django_db
+def test_the_pages_link_the_docs_and_not_the_old_wiki(c):
+    """Issues #105 and #186."""
+    acorn(datetime.timedelta(0))
+    for path in ("/fpgas/", f"/fpgas/{ACORN}.html"):
+        html = c.get(path).content.decode()
+        assert "docs.fpgas.online/en/latest/user/boards/" in html and "CarlFK/pici" not in html
+
+
+@pytest.mark.parametrize("script", ["pistat/src/pistat/static/dcws.js", "ttsite/src/ttsite/static/ttsite/board.js"])
+def test_the_status_logs_are_in_utc_as_the_camera_and_the_terminal_are(script):
+    source = (Path(__file__).parents[1] / script).read_text()
+    assert "toLocaleTimeString" not in source and "toISOString().slice(11, 19) + ' UTC: '" in source
+
+
+@pytest.mark.django_db
+def test_a_board_no_design_can_be_loaded_onto_says_so_on_the_list(c):
+    verified_pi("pi-sw2-p9", ("fomu", "evt"))
+    verified_pi("pi-sw2-p10", ("acorn", "cle-215+"))
+    assert c.get("/fpgas/").content.decode().count("no design can be loaded onto it yet") == 1
+
+
+@pytest.mark.django_db
+def test_what_a_pi_sends_is_shown_as_text(c):
+    verified_pi("pi-sw2-p9", ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": "<script>x</script>"}))
+    for path in ("/fpgas/", "/fpgas/pi-sw2-p9.html"):
+        html = c.get(path).content.decode()
+        assert "<script>x" not in html and "&lt;script&gt;x" in html
+
+
+@pytest.mark.django_db
+def test_the_list_costs_the_same_queries_for_one_board_and_for_ten(c, django_assert_num_queries):
+    verified_pi("pi-sw2-p1", ("acorn", "cle-215+"))
+    with CaptureQueriesContext(connection) as one:
+        c.get("/fpgas/")
+    for port in range(2, 11):
+        verified_pi(f"pi-sw2-p{port}", ("acorn", "cle-215+"))
+    with django_assert_num_queries(len(one)):
+        c.get("/fpgas/")

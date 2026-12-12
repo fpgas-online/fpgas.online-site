@@ -40,8 +40,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     function addTextAndScrollToBottom(newText){
         const o = document.getElementById("log"+PiID);
-        d=new Date();
-        o.value += (d.toLocaleTimeString() + ': ' + newText + '\n');
+        // UTC, as the camera's clock and the terminal's prompt beside it
+        o.value += (new Date().toISOString().slice(11, 19) + ' UTC: ' + newText + '\n');
         o.scrollTop = o.scrollHeight; // Scroll to bottom
     };
 
