@@ -147,7 +147,7 @@ While a Pi boots, its status box shows how far it got. A stage that does not com
 | `piview: network-online` | Its network is up |
 | `piview: time-synced` | Its clock is set |
 | `piview: ssh-up` | Its ssh server has started, so the terminal can connect |
-| `piview: cam-streaming` | Its camera service has started |
+| `piview: cam-streaming` | Nothing about the camera: every Pi sends this line, also one with no camera |
 | `piview: tt-daemon-up` | The `fpgas-tt` daemon for Tiny Tapeout boards has started |
 | `piview: network-state` | The state of its network link has changed. The Pi's page under `/fleet/` has the details |
 | `piview: fpga-verifying` | The check of its FPGA board has started |
