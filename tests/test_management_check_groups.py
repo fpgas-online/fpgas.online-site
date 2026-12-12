@@ -36,6 +36,12 @@ def test_every_check_fpgas_verify_runs_at_welland_has_a_group():
     assert all(check_groups.name(name) in check_groups.GROUP_OF for name in seen)
 
 
+def test_the_fomus_load_over_the_header_is_grouped_with_its_other_checks():
+    """fpgas.online-test-designs #367: `header-load` loads the Fomu EVT over the Pi's header, after foboot's check."""
+    assert check_groups.grouped(["header", "foboot", "header-load", "uart", "foboot-after"]) == [
+        ("peripherals", ["uart"]), ("board specific", ["foboot", "header-load", "foboot-after", "header"])]
+
+
 def _css():
     return (pathlib.Path(apps.get_app_config("management").path) / "static/management/management.css").read_text()
 
