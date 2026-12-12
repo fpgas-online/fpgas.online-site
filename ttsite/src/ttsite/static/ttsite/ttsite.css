@@ -200,6 +200,7 @@ pre.copy {
 .tt-links li { margin-bottom: 0.3rem; }
 
 .tt-notice { background: var(--tt-secondary); padding: 0.6rem 0.9rem; border-radius: 6px; }
+#tt-check-words p { font-size: 0.85rem; overflow-wrap: anywhere; }
 .tt-soon-banner { background: #f2f2f2; padding: 0.8rem 1rem; border-radius: 6px; }
 
 .tt-log textarea { width: 100%; font-family: monospace; font-size: 0.8rem; }

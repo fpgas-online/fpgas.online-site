@@ -286,7 +286,7 @@ MAX_BOARDS = 16
 # A `board<i>` entry that is not "<board> <variant> <result>". It is kept, so
 # that a Pi whose report cannot be read is not mistaken for one that
 # reported no board.
-UNREADABLE = {"board": "", "variant": "", "result": "", "reason": "", "identity": {}}
+UNREADABLE = {"board": "", "variant": "", "result": "", "reason": "", "tests": {}, "identity": {}}
 
 
 def _reported_boards(detail):
@@ -304,9 +304,11 @@ def _reported_boards(detail):
         identity = {key[len(prefix):]: str(value) for key, value in detail.items()
                     if isinstance(key, str) and key.startswith(prefix)}
         reason = detail.get(f"board{index}_reason", "")
+        tests = detail.get(f"board{index}_tests", "")
+        tests = [word.partition("=") for word in tests.split()] if isinstance(tests, str) else []
         boards.append({"board": name, "variant": "" if variant == "-" else variant,
                        "result": result, "reason": reason if isinstance(reason, str) else "",
-                       "identity": identity})
+                       "tests": {name: said for name, _, said in tests if said}, "identity": identity})
     return boards
 
 
@@ -327,8 +329,9 @@ def fpga_reports(serials=None):
     gives it, and `boards` the boards its `fpga-verified` event reported
     ([] while the check is running again, or when it named none).
 
-    Each board is {"board", "variant", "result", "reason", "identity"}:
-    `reason` is the check's `board<i>_reason` ("" when it sent none), and `board` is the
+    Each board is {"board", "variant", "result", "reason", "tests", "identity"}:
+    `reason` is the check's `board<i>_reason` ("" when it sent none), `tests` is {test: its
+    result} from `board<i>_tests` ("sdk=pass wiring=fail"), in its order, and `board` is the
     name in `board<i>` (fpgas-verify's board module: "acorn", "tt", ...),
     `variant` is "" when none was decided, and `identity` holds the
     `board<i>_identity_*` fields. The identity's own `kind` is not used for

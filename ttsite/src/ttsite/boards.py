@@ -72,13 +72,16 @@ _SHUTTLE = re.compile(r"[a-z0-9]{1,16}")
 # A die's name, as fpgas-verify gives it: the shuttle's, or that and which die it is (`ttgf0p2-powergate`).
 _DIE = re.compile(r"[a-z0-9]{1,16}(-[a-z0-9]{1,16})?")
 # How much of a reported field, and of a reason, a page shows.
-MAX_FIELD, MAX_REASON = 60, 300
+MAX_FIELD, MAX_REASON = 60, 2000
 
 
 def _said(identity, key, limit=MAX_FIELD):
-    """An identity field as text, or "" for one that was not read (absent, or sent as "-"); cut to `limit`."""
+    """An identity field as text, or "" for one that was not read (absent, or sent as "-"); cut to `limit`, and
+    then it ends in "…"."""
     value = str(identity.get(key, "")).strip()
-    return "" if value in ("-", "None") else value[:limit]
+    if value in ("-", "None"):
+        return ""
+    return value if len(value) <= limit else value[:limit - 1] + "…"
 
 
 def usb_serial_of(board):
@@ -108,6 +111,22 @@ _NOT_CURRENT = {
     "verifying": "its Raspberry Pi's boot check is running",
 }
 
+# What a visitor can do about a board that is not offered (issue #216).
+WAIT = "Load this page again in a few minutes."
+POWER_CYCLE = ("The power-cycle button may help: it restarts the board and its Raspberry Pi, and the check runs again. "
+               "That takes a few minutes.")
+AT_THE_BOARD = "A power cycle does not repair that: somebody at the site has to."
+BY_US = "A power cycle does not change that: the people who run this site have to."
+# (a test of the boot check, its result) -> what that means to a visitor, and what to do. The check's own words are
+# for who repairs it (Page.check_words).
+_DID_NOT_PASS = {
+    ("sdk", "fail"): ("its software is not known to work with the chip it carries", BY_US),
+    ("sdk", "error"): ("its software could not be checked", POWER_CYCLE),
+    ("dip-switches", "fail"): ("a switch on it is in the wrong position", AT_THE_BOARD),
+    ("wiring", "fail"): ("a cable or a wire between it and its Raspberry Pi is not right", AT_THE_BOARD),
+    ("wiring", "error"): ("its wires could not be tested", POWER_CYCLE),
+}
+
 
 @dataclass(frozen=True)
 class Reported:
@@ -118,6 +137,7 @@ class Reported:
     identity: dict = field(hash=False, compare=False)
     result: str  # the check's result for this board: "pass", "fail", "error", ...
     check_reason: str  # the check's own words for that result ("" when it gave none)
+    tests: dict = field(hash=False, compare=False)  # {test: its result}, in the check's order
     state: str  # the Pi's check this boot: "pass", "fail", "verifying", "" (not started), ...
     offered: bool  # the board is named this boot and its Pi is offered (fleet.services.is_offered), as at /fpgas/
     pi: Pi  # where it is now: the Pi's own registration
@@ -191,11 +211,10 @@ def reported(usb_serials=None):
                 f"its Raspberry Pi's boot check did not name it this boot (the check's result: {machine['state'][:20]})")
         board = now.get(serial, last)
         kind, reason = kind_of(board)
-        check_reason = board.get("reason", "")
         boards[serial] = Reported(
             usb_serial=serial, kind=kind, reason=reason, identity=board.get("identity", {}),
             result=str(board["result"])[:20],
-            check_reason=check_reason[:MAX_REASON] if isinstance(check_reason, str) else "",
+            check_reason=_said(board, "reason", MAX_REASON), tests=board["tests"],
             state=str(machine["state"])[:20], offered=current and bool(machine.get("offered")),
             pi=pi, pi_serial=machine["serial"],
             checked_in=machine["checked_in"], current=current, waiting=waiting, at=machine["last_report_at"])
@@ -334,22 +353,34 @@ class Page:
 
     @property
     def why_no_controls(self):
-        """For a board some Pi reported whose page offers no controls: why, for the visitor."""
+        """For a board some Pi reported whose page offers no controls: why, and what helps, for the visitor."""
         if self.live is None or self.has_commander:
             return ""
         if not self.live.current:
-            return f"This board is not ready: {self.live.waiting}."
+            starting = self.live.checked_in and self.live.state in _NOT_CURRENT
+            return f"This board is not ready: {self.live.waiting}. {WAIT if starting else POWER_CYCLE}"
         if self.on_setup_port:
             return "This board is not offered: its Raspberry Pi is on the setup / config port."
         if self.live.kind not in (FPGA, ASIC):
-            return ("The boot check on this board's Raspberry Pi found the board but could not read what it is: "
-                    f"{self.live.reason}")
+            return ("This board is not offered: its Raspberry Pi's boot check found it and could not read what it is. "
+                    f"{POWER_CYCLE}")
         if self.live.result == "pass":  # the Pi's check is one for all its boards: another one's failed
-            return ("This board is not offered: it passed, but its Raspberry Pi's boot check did not pass for "
-                    "everything on that Pi.")
-        what = "failed" if self.live.state == "fail" else f"did not pass (its result: {self.live.state or 'none'})"
-        said = f": {self.live.check_reason}" if self.live.check_reason else ""
-        return f"This board is not offered: its Raspberry Pi's boot check {what}{said}."
+            return ("This board is not offered: it passed, but something else on its Raspberry Pi did not. "
+                    f"{POWER_CYCLE}")
+        test = next(((name, said) for name, said in self.live.tests.items() if said in ("fail", "error")), None)
+        if test is None:
+            what, helps = "it did not pass its boot check", POWER_CYCLE
+        else:
+            what, helps = _DID_NOT_PASS.get(
+                test, (f"it did not pass one of its tests ({test[0][:MAX_FIELD]})", POWER_CYCLE))
+        return f"This board is not offered: {what}. {helps}"
+
+    @property
+    def check_words(self):
+        """The boot check's own words for why this board has no controls, for who repairs it; "" when it gave none."""
+        if self.live is None or self.has_commander or not self.live.current:
+            return ""
+        return self.live.reason if self.live.kind not in (FPGA, ASIC) else self.live.check_reason
 
     # -- where it is: the Pi's own registration --
     def _pi(self, name, default=None):

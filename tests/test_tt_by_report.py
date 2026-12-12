@@ -231,7 +231,8 @@ def test_a_board_the_check_could_not_read_has_a_page_that_says_why(c, commander,
     # the camera, the status and Reset are the Pi's: still there
     assert "/live/pi-sw2-p35.m3u8" in html and 'id="tt-power"' in html and 'id="tt-status"' in html
     index = c.get("/").content.decode()
-    assert '<section id="unknown">' in index and "main.py is not known to be the SDK" in index
+    assert '<section id="unknown">' in index and "could not read what it is" in index
+    assert "main.py is not known to be the SDK" not in index  # its page has the check's words
     r = c.get("/api/board/fpga-3/designs")
     assert r.status_code == 404 and r.json() == {"error": "not an fpga board", "detail": MAIN_PY}
 
@@ -351,7 +352,8 @@ def test_reported_text_is_cut_short_escaped_and_kept_out_of_links(c, commander):
     verified_pi("pi-sw2-p14", tt(UNREAD, tinytapeout_error=nasty))
     for path in ("/", f"/board/tt-{CHIP6}/", f"/board/tt-{UNREAD}/"):
         html = c.get(path).content.decode()
-        assert "<script>alert(1)" not in html and "x" * 400 not in html, path
+        page, _, words = html.partition('id="tt-check-words"')
+        assert "<script>alert(1)" not in html and "x" * 400 not in page and "x" * boards.MAX_REASON not in words, path
         assert "tinytapeout.com/chips/.." not in html
     assert boards.page(f"tt-{CHIP6}").shuttle == ""
 
@@ -440,9 +442,9 @@ def test_a_board_whose_check_passed_is_offered(c, commander, slug, monkeypatch):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("result, reason, said", [
-    ("fail", DIP, f"failed: {DIP}."),
-    ("fail", "<b>loose</b>", "failed: &lt;b&gt;loose&lt;/b&gt;."),  # the reason is a Pi's text
-    ("error", "", "did not pass (its result: error)."),
+    ("fail", DIP, DIP),
+    ("fail", "<b>loose</b>", "&lt;b&gt;loose&lt;/b&gt;"),  # the reason is a Pi's text
+    ("error", "", ""),
 ])
 def test_a_board_whose_check_did_not_pass_keeps_its_page_and_offers_no_controls(
         c, commander, slug, monkeypatch, result, reason, said):
@@ -454,11 +456,63 @@ def test_a_board_whose_check_did_not_pass_keeps_its_page_and_offers_no_controls(
     html = c.get(f"/board/{slug}/").content.decode()
     assert 'id="tt-commander"' not in html and 'id="tt-gallery"' not in html and 'id="tt-upload"' not in html
     assert 'data-ws-path=""' in html and 'data-commander-js=""' in html
-    assert "This board is not offered: its Raspberry Pi&#x27;s boot check " + said in html
+    assert "This board is not offered: it did not pass its boot check." in html
+    assert said in html and ('id="tt-check-words"' in html) == bool(reason)
     assert "/live/pi-sw2-p33.m3u8" in html and 'id="tt-power"' in html  # the camera and the power button stay
     assert controls(c, slug, monkeypatch) == [503, 503, 503, 503]
     from fleet.services import offered_hosts
     assert m.serial not in offered_hosts().values()  # welland does not offer it either: the same rule
+
+
+HELPS, SITE, US = "power-cycle button may help", "somebody at the site has to", "the people who run this site"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("tests, what, next_step", [
+    ("sdk=pass wiring=fail", "a cable or a wire between it and its Raspberry Pi is not right", SITE),
+    ("sdk=pass wiring=error", "its wires could not be tested", HELPS),
+    ("sdk=fail", "its software is not known to work with the chip it carries", US),
+    ("sdk=error", "its software could not be checked", HELPS),
+    ("sdk=pass dip-switches=fail wiring=pass", "a switch on it is in the wrong position", SITE),
+    ("sdk=pass uart=fail", "it did not pass one of its tests (uart)", HELPS),
+    ("sdk=pass uart=not-run", "it did not pass its boot check", HELPS),  # no test says why
+    (7, "it did not pass its boot check", HELPS),  # the broker is open: any type may come
+])
+def test_a_visitor_learns_what_is_wrong_and_what_helps(c, commander, tests, what, next_step):
+    """Issue #216: the page gave the check's raw words, such as a Python TimeoutExpired with the path of a script."""
+    raw = "wiring error: (TimeoutExpired(['/usr/bin/python3', '/usr/lib/x.py'], 75)"
+    m = checked_pi("pi-sw2-p3", ("tt", "tt-fpga", REAL_FPGA), "fail", raw)
+    event = BootEvent.objects.get(machine=m)
+    event.detail |= {"board0_tests": tests}
+    event.save()
+    why = boards.page(f"tt-{FPGA4}").why_no_controls
+    assert why.startswith(f"This board is not offered: {what}.") and next_step in why
+    assert not [other for other in {HELPS, SITE, US} - {next_step} if other in why]
+    assert "TimeoutExpired" not in why
+    html = c.get(f"/board/tt-{FPGA4}/").content.decode()
+    words = html.split('id="tt-check-words"')[1].split("</details>")[0]
+    assert "TimeoutExpired" in words and "TimeoutExpired" not in html.replace(words, "")
+    assert 'href="/#fpga"' in html  # what to use instead: the boards of this kind
+
+
+@pytest.mark.django_db
+def test_the_checks_own_words_are_whole(c, commander):
+    """tt08 said "or a chip output .": cut at 300 characters, in the middle of a sentence."""
+    long = "ui_in[1] is held low on the demo board; " * 20 + "the end"
+    assert 300 < len(long) < boards.MAX_REASON
+    checked_pi("pi-sw2-p3", ("tt", "tt-fpga", REAL_FPGA), "fail", long)
+    assert long in c.get(f"/board/tt-{FPGA4}/").content.decode()
+    endless = boards._said({"reason": "word " * 5000}, "reason", boards.MAX_REASON)
+    assert len(endless) <= boards.MAX_REASON and endless.endswith("…")
+
+
+@pytest.mark.django_db
+def test_a_board_whose_pi_is_silent_says_what_may_bring_it_back(c, commander):
+    m = checked_pi("pi-sw2-p3", ("tt", "tt-fpga", REAL_FPGA), "pass")
+    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=timezone.now() - datetime.timedelta(hours=2))
+    why = boards.page(f"tt-{FPGA4}").why_no_controls
+    assert why.startswith("This board is not ready: its Raspberry Pi has stopped reporting.") and HELPS in why
+    assert "pass" not in why
 
 
 @pytest.mark.django_db
@@ -469,7 +523,8 @@ def test_a_board_that_passed_beside_one_that_failed_says_so(c, commander):
     event.detail |= {"result": "fail", "board1": "fomu evt fail", "board1_reason": "no USB device"}
     event.save()
     html = c.get(f"/board/tt-{FPGA4}/").content.decode()
-    assert "This board is not offered: it passed, but its Raspberry Pi&#x27;s boot check did not pass for everything" in html
+    assert "This board is not offered: it passed, but something else on its Raspberry Pi did not." in html
+    assert 'id="tt-check-words"' not in html
     assert 'id="tt-commander"' not in html
 
 
@@ -484,6 +539,7 @@ def test_a_board_whose_pi_has_not_reported_this_boot_is_not_ready(c, commander, 
     assert f'href="/board/{slug}/">Use this board' not in index and "not ready" in index
     html = c.get(f"/board/{slug}/").content.decode()
     assert 'id="tt-commander"' not in html and "This board is not ready: its Raspberry Pi&#x27;s boot check is running" in html
+    assert "Load this page again in a few minutes" in html and HELPS not in html
     assert controls(c, slug, monkeypatch) == [503, 503, 503, 503]
 
 
