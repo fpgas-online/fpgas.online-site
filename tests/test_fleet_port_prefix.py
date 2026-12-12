@@ -295,7 +295,7 @@ DEEP = "[" * 40 + "]" * 40
 @pytest.mark.parametrize("kind, payload", [
     *((kind, p) for kind in consumer.KINDS for p in (
         b"", b"{nope", b"[]", b"1", b"null", b'"x"', b"\xff\xfe", b"[" * 100_000, b'{"a": NaN}', b'{"a": 1e999}',
-        b'{"a": ' + b"9" * 5000 + b"}", b'{"a": 9223372036854775808}', b'{"a": "\\ud800"}', b'{"a": %s}' % DEEP.encode(),
+        b'{"a": ' + b"9" * 5000 + b"}", b'{"a": 9223372036854775808}', b'{"a": %s}' % DEEP.encode(),
         b'{"a": "' + b"x" * ports.MAX_BYTES + b'"}')),
     *(("registration", json.dumps(DOC | over).encode()) for over in (
         {"machine": None}, {"machine": []}, {"machine": "serial-a"}, {"machine": {}}, {"machine": {"serial": "serial-b"}},
@@ -510,3 +510,12 @@ def test_a_pi_with_no_serial_is_refused_with_a_stamp_too(db, serial):
     assert send(serial, "registration", {"machine": {"serial": serial}, "connection": {"site": "s", "hostname": A}},
                 port=A) == "refused"
     assert not Machine.objects.exists()
+
+
+@pytest.mark.django_db
+def test_half_a_surrogate_pair_is_replaced_in_a_stamped_message_as_in_any_other():
+    usb = [{"product": "half \ud800", "\udc00": "\ud83d\ude00"}]
+    for port in (A, None):
+        assert send("serial-a", "registration", DOC | {"peripherals": {"usb": usb}}, port) == "registration"
+        stored_usb = row("serial-a", port or "").latest_snapshot.document["peripherals"]["usb"]
+        assert stored_usb == [{"product": "half \ufffd", "\ufffd": "\U0001f600"}]

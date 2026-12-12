@@ -23,6 +23,7 @@ from django.db.models.functions import Concat, Length, Substr
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from . import sentjson
 from .models import Machine
 
 PORT = re.compile(r"pi-sw(?P<switch>[1-9][0-9]{0,3})-p(?P<port>[1-9][0-9]{0,3})")
@@ -142,7 +143,8 @@ def _deep(value, left=MAX_DEPTH):
 
 def load(payload):
     """A stamped message's JSON object; ValueError for anything else, also for what JSON allows and the database or a
-    page that shows every Pi would fail on: NaN, numbers without bound, half a surrogate pair, endless nesting."""
+    page that shows every Pi would fail on: NaN, numbers without bound, endless nesting. Half a surrogate pair is
+    replaced (sentjson): a USB device of an honest Pi can have one in its name."""
     if len(payload) > MAX_BYTES:
         raise ValueError(f"it is {len(payload)} bytes long")
     try:
@@ -152,10 +154,9 @@ def load(payload):
         deep = True
     if deep:
         raise ValueError("it is nested too deep")
-    json.dumps(doc, ensure_ascii=False).encode()  # UnicodeEncodeError is a ValueError
     if not isinstance(doc, dict):
         raise ValueError("it is no JSON object")
-    return doc
+    return sentjson.whole(doc)
 
 
 def _words(value, name, longest):
