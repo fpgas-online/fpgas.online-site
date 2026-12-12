@@ -130,7 +130,7 @@ its FPGA check passed in the boot it is running now.
 
 | Site code | Reads | Uses it for |
 | --- | --- | --- |
-| `fleet/services.py` `machine_hosts()`, `checked_in()` | the registration's hostname; the status beat's `online` and arrival time | Which machine is on each port, and whether it is there now |
+| `fleet/services.py` `machine_hosts()`, `checked_in()` | the registration's hostname (and the [stamp](#messages-stamped-with-their-switch-port), when there is one); the status beat's `online` and arrival time | Which machine is on each port, and whether it is there now |
 | `fleet/services.py` `fpga_states()`, `offered_hosts()` | `fpga-verifying`, `fpga-verified` `result`, current boot only | Which Pis `/fpgas/` lists and serves pages and uploads for |
 | `fleet/services.py` `verified_boards()` | `fpga-verified` `board<i>` and `board<i>_identity_*`, current boot only | The board name on `/fpgas/` and each board page, and which boards are shown: a Tiny Tapeout board only when its variant is `tt-fpga` (`pibfpgas/pis.py` `listed()`) |
 | `management/fpga.py` `board_tests()` and the functions beside it | `fpga-verified` `board<i>_tests`, `board<i>_reason` and the other `board<i>_*` fields about its tests | Each board's checks on the management pages |
@@ -146,6 +146,63 @@ The broker takes anonymous messages from any Pi on the site LAN, so the
 listing is only as trustworthy as that (fpgas.online-infra#196). The
 addresses the site reaches (upload, ping, ssh) derive from the port's
 hostname, never from anything a message says.
+
+## Messages stamped with their switch port
+
+This is off, and changes nothing while it is off. It is for a gateway whose broker has a listener of its own for each
+switch port, which puts the port before every topic its Pi publishes:
+
+```
+port/pi-sw2-p47/fpgas/<site>/pi/<serial>/<kind>
+```
+
+The Pi cannot choose that part, the stamp. `FLEET_MQTT["port_prefix"] = True` makes the site believe it. Turn it on only
+together with those listeners: without them anybody on the site LAN can publish such a topic. While it is off, the
+site ignores every `port/...` topic.
+
+**It protects only once the Pis cannot reach the broker's plain listener.** What arrives there has no stamp, and the site
+goes on taking it. Until then a Pi can still forge the messages of a Pi that has no stamped record, and the gateway's own
+records (`fpgas/<site>/gw/port`, `gw/lease`, `gw/netboot`).
+
+With the setting on (the code is `fleet/ports.py`):
+
+- **One record for each port and serial number.** A stamped message reads and writes only the record of its own port. It
+  never takes over a record of another port, or one with no stamp.
+- **What is refused, and logged:** a stamp that is no access port in the switches file, a registration that names another
+  host than its stamp, a payload that is not what the fleet agent sends, and any stamped `gw` topic.
+- **Who speaks for a port:** a stamped record before one with no stamp, then the one heard from last.
+- **History:** when a Pi has registered with a stamp on the port that its record with no stamp names, the old record is
+  history. The lists leave it out.
+- **A lease** belongs to the stamped record on the port that the gateway's record names, if that has the MAC. Otherwise it
+  belongs to a record with no stamp that has the MAC and names that port. A MAC alone decides nothing: a Pi
+  says which MAC it has.
+- **A Tiny Tapeout board** stays with the Pi that has reported it longest. It leaves that Pi when the Pi's own check finds
+  no board, reports other boards instead, or when the Pi has been silent for 6 hours. So after a board moved, its page
+  can stay with the old Pi until the old Pi has run its check again.
+- **The newest Pi root**, which marks older ones on `/fleet/`, is the newest that Pis on two ports report.
+
+A serial number is then no name of one machine, and the addresses say which is meant:
+
+| Address | With one record | With more than one |
+| --- | --- | --- |
+| `/fleet/SERIAL/` | that Pi's page | a list of the records, with the word conflict when more than one port reports the serial number now |
+| `/fleet/SERIAL/?port=pi-sw2-p47` | that record's page, or 404 | the same |
+| `machine.json`, `rpi-hwid.json`, `label.png`, `label.pdf` under it, without `?port=` | the answer | 409, unless all the others are history |
+
+`?port=` with nothing after it means the record with no stamp. Every link on the site names the port.
+
+**Turning it off again** brings back the records with no stamp, as they were left. The stamped records stay in the
+database and are not shown. A Pi that has only a stamped record is missing until it registers again.
+
+A Pi that is moved to another port gets a new record there. The old one stays on `/fleet/` as missing.
+
+### The migration
+
+Migration `fleet.0010` adds the column for the stamp and drops the rule that a serial number is unique. MIGRATION_TIMES
+Until the deploy restarts the services, the old code goes on working with the new table.
+
+Backwards, it stops when a serial number has records of more than one port, changes nothing, and lists them: delete the
+ones that are not to be kept, then run it again. With one record each it goes back, stamped or not.
 
 ## Sources
 
