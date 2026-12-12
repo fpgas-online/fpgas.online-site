@@ -157,7 +157,7 @@ def test_normalise_drops_entry_with_non_bool_synthesis_differs(value):
     "key,value",
     [
         ("clock_hz", True),
-        ("clock_hz", 0),
+        ("clock_hz", 0), ("clock_hz", 125_000_001),
         ("bin", "ttsky25b/tt_um_lukasdragoste_vga_patterns/other-33f69e60c080.bin"),
         ("bin", "../../etc/passwd"),
         ("poster", "https://evil.example/x.png"),
