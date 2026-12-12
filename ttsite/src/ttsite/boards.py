@@ -412,7 +412,7 @@ class Page:
 
     @property
     def link_up(self):
-        """When its silent Pi's network connection came up, when that says that the Pi is starting (link_up_since)."""
+        """When its silent Pi's network connection came up, when that says that the Pi is probably starting (link_up_since)."""
         return link_up_since(self.live.machine, self.live.last_seen, timezone.now())
 
     @property
@@ -441,7 +441,7 @@ class Page:
                     "from there. Somebody at the site has to move it.")
         if not self.live.checked_in and self.waiting:
             up = self.link_up
-            why = PRESSED if up is None else f"Its network connection came up {_ago(up)}, so it is starting"
+            why = PRESSED if up is None else f"Its network connection came up {_ago(up)}, so it is probably starting"
             return (f"This board is not ready: its Raspberry Pi was last heard from {_ago(self.live.last_seen)}. "
                     f"{why}: {RESTARTING}")
         if not self.live.checked_in:

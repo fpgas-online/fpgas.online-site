@@ -567,7 +567,7 @@ def test_a_board_whose_pi_is_silent_says_what_may_bring_it_back(c, commander):
     assert page.waiting == "restarting"
     assert page.why_no_controls == (
         "This board is not ready: its Raspberry Pi was last heard from 1\xa0month ago. Its network connection came up "
-        f"1\xa0minute ago, so it is starting: {boards.RESTARTING}")
+        f"1\xa0minute ago, so it is probably starting: {boards.RESTARTING}")
 
 
 @pytest.mark.django_db

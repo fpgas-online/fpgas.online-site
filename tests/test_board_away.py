@@ -92,8 +92,24 @@ def test_a_pi_silent_for_a_day_is_waited_for_once_its_power_was_cut_and_restored
     assert "switched off or has a fault" in page(c)
     link(m, "up", minutes=1)
     html = page(c)
-    assert "Its network connection came up" in html and ">1 min ago</time>, so it is starting: that takes" in html
+    assert "Its network connection came up" in html and ">1 min ago</time>, so it is probably starting: that takes" in html
     assert "If somebody pressed" not in html and RELOAD in html
+
+
+def test_a_link_from_before_the_pi_was_last_heard_says_nothing_of_a_restart(c):
+    m = acorn(online=False, last_seen=ago(minutes=8))
+    link(m, "up", minutes=10)
+    html = page(c)
+    assert "If somebody pressed Reset" in html and "network connection" not in html
+
+
+def test_a_link_that_went_down_again_and_stays_down_is_not_waited_for(c):
+    m = acorn(online=False, last_seen=ago(days=1))
+    link(m, "up", minutes=5)
+    link(m, "down", seconds=20)  # a Pi that starts drops it for a moment
+    assert "probably starting" in page(c)
+    GatewayRecord.objects.filter(doc__link="down").update(at=ago(minutes=4))
+    assert "switched off or has a fault" in page(c)
 
 
 def test_a_pi_whose_link_keeps_coming_up_is_not_waited_for_for_ever(c):

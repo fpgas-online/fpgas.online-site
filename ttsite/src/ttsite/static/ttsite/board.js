@@ -125,6 +125,7 @@ function mount() {
       let now;
       try {
         const r = await fetch(location.pathname, { cache: 'no-store' });
+        if (r.status === 404) return location.reload();  // another Pi took its place: no such page any more
         if (!r.ok) return;  // the site itself restarts: the next look finds it
         now = new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('tt-no-controls');
       } catch {
