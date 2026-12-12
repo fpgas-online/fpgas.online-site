@@ -92,10 +92,10 @@
     <tr><td class="mgmt-mark" title="{{ note }}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> {{ note }}</span></td><td title="every label of this host">every</td><td title="{{ note }}"><code>{{ note.about }}</code></td><td title="the Pi itself: rpi-hwid on the Pi, through fpgas-verify">the Pi</td></tr>
   {% endfor %}
   {% for label_name, field, owner, owner_title, unread in labels %}
-    <tr><td class="mgmt-mark" title="rpi-hwid still needs {{ field }}{% if unread %}: {{ unread }}{% endif %}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> rpi-hwid still needs {{ field }}{% if unread %}: {{ unread }}{% endif %}</span></td><td>{{ label_name }}</td><td><code>{{ field }}</code></td><td title="{{ owner_title }}">{% if owner %}{{ owner }}{% else %}<span class="mgmt-reason">{{ owner_title }}</span>{% endif %}</td></tr>
+    <tr><td class="mgmt-mark" title="rpi-hwid still needs {{ field }}{% if unread %}: {{ unread }}{% endif %}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> rpi-hwid still needs {{ field }}{% if unread %}: {{ unread }}{% endif %}</span></td><td>{{ label_name }}</td><td><code>{{ field }}</code></td><td title="{{ owner_title }}">{% if owner %}{{ owner }}{% else %}<span class="mgmt-reason">unknown</span>{% endif %}</td></tr>
   {% endfor %}
   {% for kind, why in label_refusals %}
-    <tr><td class="mgmt-mark" title="{{ why }}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> {{ why }}</span></td><td>{{ kind }}</td><td title="{{ why }}">{{ why|truncatechars:60 }}</td><td title="rpi-hwid refuses to print a label with this gap">rpi-hwid</td></tr>
+    <tr><td class="mgmt-mark" title="{{ why }}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> {{ why }}</span></td><td>{{ kind }}</td><td title="{{ why }}">refused</td><td title="rpi-hwid refuses to print a label with this gap">rpi-hwid</td></tr>
   {% endfor %}
   </tbody>
 </table></div>

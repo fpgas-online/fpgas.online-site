@@ -78,7 +78,7 @@ TT_FIELDS = {
 # which get no label but are in the document, so the two sides compare equal.
 TT_KINDS = ("tt",)
 UNLABELLED_KINDS = ("fomu",)
-ABOUT_SHOWN = 40  # the longest value a note gives a table's cell (Note.about)
+ABOUT_SHOWN = 50  # the longest value a note gives a table's cell (Note.about)
 
 
 class Note(str):
@@ -236,12 +236,11 @@ def pi_facts(machine, notes):
     for event in latest(machine, PI_STAGE)[:PI_EVENTS_TRIED]:
         detail = event.detail
         if schema_major(detail, PI_SCHEMA) != SCHEMA_MAJOR:
-            note(f"{named(event)} has schema {shown(_schema(detail))}, "
-                         f"not {PI_SCHEMA}/{SCHEMA_MAJOR}: ignored")
+            note(f"{named(event)} has schema {shown(_schema(detail))}, not {PI_SCHEMA}/{SCHEMA_MAJOR}: ignored")
             continue
         if detail.get("reader") == "none":
             note(f"{named(event)}: rpi-hwid is not installed on this Pi, so nothing read "
-                         "its power class, fan, RTC battery or HAT EEPROM")
+                 "its power class, fan, RTC battery or HAT EEPROM")
             return event, {}
         if "reader_error" in detail:
             # rpi-hwid ran and failed (fpgas-verify reports the boot as an error too, td #76): said with its whole
@@ -277,13 +276,13 @@ def board_key(detail):
 def about_board(key, keys):
     """The note's value for an event about the board of `key`, one of a boot's `keys` (board_key): the event, the board
     when the Pi has several, and what tells two boards of one name apart. Anything on the site's network can send an
-    event, so it is cut to a cell's length."""
+    event, so it is cut to a cell's length: in the middle, as a serial number's end tells two of a kind apart."""
     if len(keys) < 2:
         return FPGA_STAGE
     name, which = key
     parts = [name, which] if sum(other == name for other, _ in keys) > 1 else [name]
     about = " ".join([FPGA_STAGE, *(part for part in parts if part)])
-    return about if len(about) <= ABOUT_SHOWN else about[:ABOUT_SHOWN - 1] + "…"
+    return about if len(about) <= ABOUT_SHOWN else f"{about[:ABOUT_SHOWN - 13]}…{about[-12:]}"
 
 
 def board(event, notes, about=FPGA_STAGE):
@@ -346,19 +345,21 @@ def fpga_boards(machine, notes):
         .values_list("boot_id", flat=True)[:FPGA_BOOTS_TRIED]
     for boot_id in boots:
         good = []
-        for event in events.filter(boot_id=boot_id)[:FPGA_EVENTS_PER_BOOT]:
+        sent = list(events.filter(boot_id=boot_id)[:FPGA_EVENTS_PER_BOOT])
+        keys = {board_key(event.detail) for event in sent if isinstance(event.detail, dict)}
+        for event in sent:
             if schema_major(event.detail, FPGA_SCHEMA) == SCHEMA_MAJOR:
                 good.append(event)
             else:
+                about = about_board(board_key(event.detail), keys) if isinstance(event.detail, dict) else FPGA_STAGE
                 notes.append(Note(f"{named(event)} has schema {shown(_schema(event.detail))}, "
-                                  f"not {FPGA_SCHEMA}/{SCHEMA_MAJOR}: ignored", FPGA_STAGE))
+                                  f"not {FPGA_SCHEMA}/{SCHEMA_MAJOR}: ignored", about))
         if not good:
             continue
         if machine.last_boot_id and boot_id != machine.last_boot_id:
             notes.append(Note(f"the FPGA boards were last identified in boot {boot_id}, "
                               f"not in the boot running now ({machine.last_boot_id})", f"{FPGA_STAGE} of this boot"))
         placed, found = set(), {"fpga": [], "tinytapeout": []}
-        keys = {board_key(event.detail) for event in good}
         for event in good:
             key = board_key(event.detail)
             if key in placed:
@@ -425,7 +426,7 @@ def build(machine):
         # combination of them rpi-hwid refuses. The registration alone was
         # checked field by field.
         notes.append(Note(f"rpi-hwid refuses the document built from the events "
-                          f"({'; '.join(problems)}): only the registration is used", "a document it takes"))
+                          f"({'; '.join(problems)}): only the registration is used", "events that fit together"))
         summary = dict(registered, header=None)
     document = {"schema": DOCUMENT_SCHEMA, "version": DOCUMENT_VERSION,
                 "host": host(machine), "summary": summary, "sources": sources}

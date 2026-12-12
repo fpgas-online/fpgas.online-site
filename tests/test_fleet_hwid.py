@@ -511,7 +511,9 @@ def test_the_notes_about_no_event_have_a_value_too(machine, monkeypatch):
     assert about(built, "registration macs:") == "registration macs"
     real = hwid.refused
     monkeypatch.setattr(hwid, "refused", lambda summary: ["no"] if "header" in summary else real(summary))
-    assert about(hwid.build(machine), "refuses the document") == "a document it takes"
+    assert about(hwid.build(machine), "refuses the document") == "events that fit together"
+    monkeypatch.setattr(hwid, "refused", lambda summary: ["no such board"] if "fpga" in summary else [])
+    assert about(hwid.build(machine), "for acorn: no such board: ignored") == "fpga-board-identified"
 
 
 @pytest.mark.django_db
@@ -522,6 +524,18 @@ def test_of_several_boards_the_note_names_the_one_it_is_about(machine):
     event(machine, "fpga-board-identified", {**ACORN, "bdf": "0001:01:00.0", "flash_uid_bits": "many"})
     assert [n.about for n in hwid.build(machine).notes if "flash_uid_bits" in n] == [
         "fpga-board-identified acorn 0001:01:00.0"]
+
+
+@pytest.mark.django_db
+def test_boards_whose_events_the_site_cannot_read_are_told_apart(machine):
+    for serial in ("e6614c311b6b8a2e", "e6614c311b6b8aff"):
+        event(machine, "fpga-board-identified", {**TT, "schema": "fpga-identity/2", "usb_serial": serial})
+    event(machine, "fpga-board-identified", {**ACORN, "schema": "fpga-identity/2"})
+    assert sorted(n.about for n in hwid.build(machine).notes if "fpga-identity/2" in n) == [
+        "fpga-board-identified acorn", "fpga-board-identified tt e6614c311b6b8a2e",
+        "fpga-board-identified tt e6614c311b6b8aff"]
+    long = [hwid.about_board(("tt", "x" * 90 + end), {("tt", ""), ("tt", "y")}) for end in ("2e", "ff")]
+    assert long[0] != long[1] and {len(about) for about in long} == {hwid.ABOUT_SHOWN}
 
 
 @pytest.mark.django_db
