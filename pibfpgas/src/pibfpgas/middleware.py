@@ -1,7 +1,7 @@
 """Inject the under-construction banner into the pages welland serves.
 
-Welland is where new work lands first, so its pages carry a banner
-pointing visitors at the stable PS1 site when something is broken. The banner
+Welland is where new work lands first, so its pages carry a banner that says
+so and where to report what is broken. The banner
 is gated on the UNDER_CONSTRUCTION setting rather than on a hostname: welland's gateway
 answers to both welland.fpgas.online and tinytapeout.fpgas.online and both
 should carry it, while ps1.fpgas.online runs this same code and must not.
@@ -69,7 +69,7 @@ class UnderConstructionMiddleware:
         banner = render_to_string(
             "under_construction.html",
             {
-                "fallback": settings.UNDER_CONSTRUCTION_FALLBACK,
+                "report_url": settings.UNDER_CONSTRUCTION_REPORT_URL,
                 "cookie": DISMISS_COOKIE,
                 "max_age": DISMISS_MAX_AGE,
             },
