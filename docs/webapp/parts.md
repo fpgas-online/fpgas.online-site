@@ -136,7 +136,7 @@ otherwise. Errors of nginx are in `/var/log/nginx/pib-error.log` for the site's 
 | The video is black, with a rewind button | the low-latency view, which is connected and gets no picture | press rewind for the slower view: when that moves, `journalctl -u mediamtx`; when it does not, the next row |
 | The slower view stands still | the stream from the Pi to nginx, RTMP | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on |
 | The slower view stands still while that file's time moves on | nginx to the browser, HLS | open `/live/HOST.m3u8` on the site; the nginx error log |
-| Only the slower view, with no rewind button | mediamtx, or port 8189 between it and the browser | `journalctl -u mediamtx`; whether port 8189 is open, UDP and TCP. At ps1 this is normal. |
+| Only the slower view, with no rewind button | mediamtx, or port 8189 between it and the browser | `journalctl -u mediamtx`; whether port 8189 is open, UDP and TCP. Then reload the page: it stops trying after ten errors. At ps1 this is normal. |
 
 While a Pi boots, its status box shows how far it got. A stage that does not come names the part to look at:
 
@@ -149,8 +149,14 @@ While a Pi boots, its status box shows how far it got. A stage that does not com
 | `piview: ssh-up` | Its ssh server has started, so the terminal can connect |
 | `piview: cam-streaming` | Its camera service has started |
 | `piview: tt-daemon-up` | The `fpgas-tt` daemon for Tiny Tapeout boards has started |
+| `piview: network-state` | The state of its network link has changed. The Pi's page under `/fleet/` has the details |
 | `piview: fpga-verifying` | The check of its FPGA board has started |
+| `piview: pi-identified` | The check has read which Pi this is |
+| `piview: fpga-board-found`, or `piview: fpga-no-board` | The check has found a board, or none |
+| `piview: fpga-board-identified` | The check has read which board it is |
+| `piview: fpga-test-started` and `piview: fpga-test-finished` | One test of the board, so these come once for each test |
 | `piview: fpga-verified` | The check has ended. `/fleet/` shows whether it passed |
+| `piview: shutdown` | The Pi is shutting down |
 | `piview: offline` and a reason | The Pi has shut down, or the gateway has lost it |
 
 ## Where ps1 differs
