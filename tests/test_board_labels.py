@@ -164,7 +164,9 @@ def test_an_acorn_page_has_no_arty_demos_and_has_the_acorn_links(c):
         assert f'id="{button}"' not in html
     assert "Demos:" not in html and "demos.js" not in html
     links = html.split("<h1>Useful links</h1>")[1]
-    assert "user/boards/acorn/load.html" in links and "/boards/acorn/index.html" in links
+    assert "user/boards/acorn/about.html" in links and "user/boards/acorn/load.html" in links
+    # what the visitor came for is beside the controls, above the camera and the terminal
+    assert html.index("How to load your own design onto this Acorn") < html.index('class="whep-live"')
     assert "Arty" not in links and "arty" not in links
 
 
@@ -203,5 +205,22 @@ def test_a_kind_this_site_has_nothing_for_gets_the_links_of_every_page_and_no_de
     assert "Demos:" not in html and "demos.js" not in html
     links = html.split("<h1>Useful links</h1>")[1]
     assert links.count("<h2>") == 1 and "user/boards/board-page.html" in links
+    assert 'class="load"' not in html
     # the controls every board has are still there
     assert 'id="reset9"' in html and 'id="wssh_if"' in html
+
+
+@pytest.mark.django_db
+def test_a_pass_that_named_no_board_gets_the_links_of_every_page_and_no_demos(c):
+    """Nothing says what is on such a Pi, so the page does not guess an Arty, as it did until December 2026."""
+    verified_pi("pi-sw2-p9")
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert "Demos:" not in html and "demos.js" not in html and 'class="load"' not in html
+    assert html.split("<h1>Useful links</h1>")[1].count("<h2>") == 1
+
+
+@pytest.mark.django_db
+def test_the_fomu_page_says_at_the_top_that_no_design_can_be_loaded(c):
+    verified_pi("pi-sw2-p9", ("fomu", "evt"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert html.index("You cannot load a design onto the Fomu yet") < html.index('class="whep-live"')

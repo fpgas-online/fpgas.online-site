@@ -93,6 +93,9 @@
 	 </tr>
 	</table>
 
+{% for text, url in pi.load_links %}
+  <p class="load"><a href="{{ url }}">{{ text }}</a></p>
+{% endfor %}
 {% if pi.has_demos %}
   <table class="buttons">
 	 <tr>

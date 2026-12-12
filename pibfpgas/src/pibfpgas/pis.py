@@ -43,13 +43,16 @@ DOCS = "https://docs.fpgas.online/en/latest"
 # What a board page shows for each kind of board the Pi's FPGA check reported
 # (fpga-verified "board<i>"): `links` is one section of "Useful links"
 # ((heading, ((text, url), ...))), and `demos` says whether the page's demo
-# buttons are for that kind. The page follows the report: a kind that is not
-# here gets no links of its own and no demo row, and nothing here says which
-# Pi or which port carries which board.
+# buttons are for that kind. `load` is the (text, url) beside the controls at the
+# top: how to get a design onto this board, the thing a visitor came for. The page
+# follows the report: a kind that is not here, and a report that names no board,
+# gets no links of its own and no demo row, and nothing here says which Pi or which
+# port carries which board.
 # tests/test_board_page_links.py fetches every docs.fpgas.online page named here.
 BOARD_PAGES = {
     "arty": {
         "demos": True,
+        "load": ("How to load your own design onto this Arty", f"{DOCS}/user/boards/arty-a7/load.html"),
         "links": ("Digilent Arty A7", (
             ("The Arty A7 here, and what its page offers", f"{DOCS}/user/boards/arty-a7/about.html"),
             ("How to load a design onto it from this page", f"{DOCS}/user/boards/arty-a7/load.html"),
@@ -61,36 +64,39 @@ BOARD_PAGES = {
     },
     "acorn": {
         "demos": False,
+        "load": ("How to load your own design onto this Acorn", f"{DOCS}/user/boards/acorn/load.html"),
         "links": ("SQRL Acorn", (
             ("The Acorn here, and what its page offers", f"{DOCS}/user/boards/acorn/about.html"),
             ("How to load a design onto it from this page", f"{DOCS}/user/boards/acorn/load.html"),
-            ("The card, its connectors and its wiring", f"{DOCS}/boards/acorn/index.html"),
             ("openXC7, an open source toolchain for its Artix-7 FPGA", "https://github.com/openXC7"),
         )),
     },
     "fomu": {
         "demos": False,
+        "load": ("You cannot load a design onto the Fomu yet: what you can do here", f"{DOCS}/user/boards/fomu-evt/about.html"),
         "links": ("Fomu EVT", (
-            ("The Fomu EVT here, and what its page offers", f"{DOCS}/user/boards/fomu-evt/about.html"),
-            ("The board and its wiring", f"{DOCS}/boards/fomu-evt/index.html"),
+            ("The Fomu EVT here, what its page offers, and why no design can be loaded yet",
+             f"{DOCS}/user/boards/fomu-evt/about.html"),
         )),
     },
     "netv2": {
         "demos": False,
+        "load": ("How to load your own design onto this NeTV2", f"{DOCS}/user/boards/netv2/load.html"),
         "links": ("Kosagi NeTV2", (
             ("The NeTV2 here, and what its page offers", f"{DOCS}/user/boards/netv2/about.html"),
             ("How to load a design onto it from this page", f"{DOCS}/user/boards/netv2/load.html"),
-            ("The board and its wiring", f"{DOCS}/boards/netv2/index.html"),
             ("openXC7, an open source toolchain for its Artix-7 FPGA", "https://github.com/openXC7"),
         )),
     },
     "tt": {  # only the FPGA demo board is shown here (TT_SHOWN_HERE)
         "demos": False,
+        "load": ("How to build your own design and load it, on the Tiny Tapeout site", f"{DOCS}/user/boards/tt-fpga/own-bitstream.html"),
         "links": ("Tiny Tapeout FPGA demo board", (
-            ("The same board on the Tiny Tapeout site, with the Commander and ready-made designs",
+            ("The Tiny Tapeout site, where this board has the Commander and ready-made designs",
              "https://tinytapeout.fpgas.online/"),
             ("What the board is", f"{DOCS}/user/boards/tt-fpga/about.html"),
-            ("How to build and run your own bitstream", f"{DOCS}/user/boards/tt-fpga/own-bitstream.html"),
+            ("How to build your own bitstream and run it on the Tiny Tapeout site",
+             f"{DOCS}/user/boards/tt-fpga/own-bitstream.html"),
         )),
     },
 }
@@ -208,6 +214,11 @@ class Pi:
     def has_demos(self):
         """Whether the page's demo buttons are for a board this Pi reported."""
         return any(BOARD_PAGES.get(kind, {}).get("demos") for kind in self.kinds)
+
+    @property
+    def load_links(self):
+        """((text, url), ...): how to get a design onto each kind of board this Pi reported, in the check's order."""
+        return tuple(BOARD_PAGES[kind]["load"] for kind in self.kinds if kind in BOARD_PAGES)
 
     @property
     def link_sections(self):
