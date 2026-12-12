@@ -258,7 +258,8 @@
    * The panel's controller. opts: container, doc, fetch, apiBase, csrf (a function), showMsg(text, isError),
    * setHidden(bool) (the library is switched off: hide the section), setBusy(bool) (disable or restore the
    * gallery's buttons), onIndex() (the index arrived: the gallery can title library entries), onLoaded(result)
-   * (reload the gallery and the Commander's list).
+   * (reload the gallery and the Commander's list), onFailed() (reload the gallery: the board may run the design
+   * although the load ended in an error).
    */
   function createPanel(opts) {
     const st = {
@@ -355,6 +356,7 @@
             body: '{}',
           });
         } catch (e) {
+          if (opts.onFailed) await opts.onFailed();
           opts.showMsg('Could not reach the site: ' + e, true);
           return;
         }
@@ -376,6 +378,7 @@
           opts.showMsg(errMsg(b, r), true);
           return;
         }
+        if (opts.onFailed) await opts.onFailed();  // before the 501 below, which says more than an old list does
         let text = errMsg(b, r);
         const retryAfter = r.status === 503 && r.headers && r.headers.get ? r.headers.get('Retry-After') : null;
         if (retryAfter) text += ' (try again in ' + retryAfter + ' s)'; // the archive is still syncing its bins

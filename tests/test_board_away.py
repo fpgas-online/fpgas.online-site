@@ -7,7 +7,7 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 from fleet.models import Machine
-from pibfpgas.away import RESTART_WITHIN
+from fleet.services import RESTART_WITHIN
 
 from pibfpgas import away
 from tests.fleet_pis import machine, registered, verified_pi, verifying

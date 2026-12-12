@@ -315,6 +315,15 @@ def test_the_new_fpgas_verify_report_reads_the_same_on_the_pis_own_page():
     assert 'data-label="jtag"' not in boards and 'data-label="wiring"' in boards
 
 
+@pytest.mark.django_db
+def test_who_came_from_a_boards_page_finds_the_way_back_to_it():
+    offered = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    back = re.search(r'<p><a href="([^"]+)">The board\'s page</a></p>', page(offered.serial))
+    assert back and back[1].endswith("/fpgas/pi-sw2-p46.html")
+    away = pi("pi-sw2-p47", {"result": "fail"}, serial="10000000eeee0047")
+    assert "The board's page" not in page(away.serial)
+
+
 # --- the labels, made on the server (#141) ------------------------------------------------------------------------
 
 DATA = __import__("pathlib").Path(__file__).parent / "data"
