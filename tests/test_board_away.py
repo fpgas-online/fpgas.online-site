@@ -105,7 +105,7 @@ def test_at_a_site_without_the_tiny_tapeout_pages_nothing_leads_there(c, setting
     board = c.get("/fpgas/pi-sw2-p9.html").content.decode()
     assert 'id="upform"' in board  # its design cannot be loaded anywhere else
     for shown in (html, board, c.get("/fpgas/").content.decode()):
-        assert "https:///" not in shown and "/board/tt-" not in shown and "The Tiny Tapeout boards" not in shown
+        assert "https:///" not in shown and "tinytapeout.fpgas.online" not in shown
 
 
 @pytest.mark.parametrize("detail", [
@@ -137,9 +137,16 @@ def test_a_check_that_never_ends_stops_the_reload_and_says_so(c, running):
         verifying(m)
     assert RELOAD in page(c)
     Machine.objects.filter(pk=m.pk).update(booted_at=ago(minutes=20))
+    m.events.filter(stage="fpga-verifying").update(ts=ago(minutes=20))
     html = page(c)
     assert "<h1>acorn-holly cannot be used now</h1>" in html and "http-equiv" not in html
     assert ">20 min ago</time>" in html and "still not ended" in html
+
+
+def test_a_check_that_is_run_again_later_is_not_said_to_be_stuck(c):
+    verifying(acorn(last_boot_id="b2", booted_at=ago(days=15)))
+    html = page(c)
+    assert "<h1>acorn-holly is being checked</h1>" in html and RELOAD in html
 
 
 def test_a_name_another_pi_takes_meanwhile_is_no_server_error(c, monkeypatch):

@@ -37,9 +37,17 @@ RELOAD_SECONDS = 30
 RESTART_WITHIN = datetime.timedelta(minutes=15)
 
 
-def away_state(machine, booted_at, tt_url, now=None):
-    """The state of one of fleet.services.reporting_machines() that no board page is made for. `booted_at`: when it
-    started, None when it has not said; `tt_url`: its board's page on the Tiny Tapeout site, or ""."""
+def busy_since(serial):
+    """When the Pi began what it is doing while its board is not offered yet: its start, or its boot check when that was
+    run again later. None when it has said neither."""
+    check = BootEvent.objects.filter(machine__serial=serial, stage="fpga-verifying").order_by("-id").first()
+    times = [Machine.objects.get(serial=serial).booted_at, check and check.ts]
+    return max((time for time in times if time is not None), default=None)
+
+
+def away_state(machine, since, tt_url, now=None):
+    """The state of one of fleet.services.reporting_machines() that no board page is made for. `since`: busy_since() of
+    it; `tt_url`: its board's page on the Tiny Tapeout site, or ""."""
     now = now or timezone.now()
     if on_setup_port(machine["hostname"]):
         return SETUP
@@ -53,7 +61,7 @@ def away_state(machine, booted_at, tt_url, now=None):
         return HIDDEN if machine["boards"] and not any(shown_here(board) for board in machine["boards"]) else CHECKING
     if machine["state"] not in ("", "verifying"):
         return FAILED
-    if booted_at is not None and now - booted_at > RESTART_WITHIN:
+    if since is not None and now - since > RESTART_WITHIN:
         return STUCK
     return CHECKING if machine["state"] else STARTING
 
@@ -83,8 +91,8 @@ def away(request, hostname, uploading=False):
         return render(request, "visitor/no_board.html", {"uploading": uploading}, status=404)
     machine = machines[0]
     name, tt_url = board_names(machine)
-    booted_at = Machine.objects.get(serial=serial).booted_at
-    state = away_state(machine, booted_at, tt_url)
+    since = busy_since(serial)
+    state = away_state(machine, since, tt_url)
     return render(request, "visitor/away.html",
             {
                 "state": state,
@@ -93,7 +101,7 @@ def away(request, hostname, uploading=False):
                 "hostname": hostname,
                 "serial": serial,
                 "last_seen": said_ago_time(machine["last_seen"]) if state in (RESTARTING, GONE) else "",
-                "booted": said_ago_time(booted_at) if state == STUCK else "",
+                "since": said_ago_time(since) if state == STUCK else "",
                 "reload_seconds": RELOAD_SECONDS if state in WAITING and not uploading else None,
                 "tt_url": tt_url,
                 "uploading": uploading,

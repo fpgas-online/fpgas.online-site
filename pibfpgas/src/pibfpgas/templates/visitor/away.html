@@ -14,7 +14,7 @@
 {% elif state == "failed" %}
 <p>Its Raspberry Pi checks the board each time it starts, and the last check did not find it or did not pass. The board is offered again when a later check passes.</p>
 {% elif state == "stuck" %}
-<p>Its Raspberry Pi started {{ booted }}, and its check of the board has still not ended. That takes only a few minutes, so something is wrong. Please use another board.</p>
+<p>Its Raspberry Pi started on this {{ since }}, and its check of the board has still not ended. That takes only a few minutes, so something is wrong. Please use another board.</p>
 {% elif state == "hidden" %}
 <p>Its Raspberry Pi runs and its check passed, but the check found no board that this site has a page for.</p>
 {% elif state == "gone" %}
