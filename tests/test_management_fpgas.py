@@ -559,7 +559,7 @@ def test_every_check_is_a_column_grouped_in_dependency_order_with_four_states(fl
     # every cell is one of four marks: ✓ ran and passed, ✗ ran and failed, ⊘ did not run, – not applicable
     for row in rows.values():
         assert {row[name] for name in checks} <= {"✓", "✗", "⊘", "–"}
-    assert rows["pi-sw2-p46"]["jtag"] == "✓" and rows["pi-sw2-p46"]["wiring"] == "–"
+    assert rows["pi-sw2-p46"]["jtag"] == "✓" and rows["pi-sw2-p46"]["wiring"] == "⊘"  # an older report
     assert (rows["pi-sw2-p33"]["wiring"], rows["pi-sw2-p33"]["jtag"]) == ("✗", "–")
     # a check its type gets that its report does not have is ⊘ (#129), never –: the TT board's sdk
     assert rows["pi-sw2-p33"]["sdk"] == "⊘"
@@ -569,7 +569,7 @@ def test_every_check_is_a_column_grouped_in_dependency_order_with_four_states(fl
     assert ('data-label="jtag" title="jtag passed"><div class="mgmt-test-pass">✓<span class="mgmt-sr"> jtag passed'
             '</span></div>') in html
     # – carries why the check does not apply to the type (verify's words)
-    assert 'title="wiring not applicable to Acorn CLE-215+: its two cables are each tested by name' in html
+    assert 'title="uart not applicable to Acorn CLE-215+: its UART is on the P2 cable' in html
     assert 'title="jtag not applicable: no board checked this boot"' in html
     # a cell sorts failures first, then checks that did not run, then passes, then the Pis it does not apply to
     assert re.search(r'<td class="mgmt-mark" data-sort="0" data-label="wiring" title="[^"]*"><div class="mgmt-test-fail"', html)
@@ -605,7 +605,7 @@ def test_a_board_whose_check_stopped_before_its_tests_did_not_run_what_its_type_
                       "board0_reason": "no bitstreams: fpgas-online-acorn-bitstreams is not installed"})
     html = Client(HTTP_HOST="welland.fpgas.online").get("/fleet/").content.decode()
     row = _by_serial(html)["pi-sw2-p30"]
-    assert row["jtag"] == "⊘" and row["wiring"] == "–"  # an Acorn gets jtag; wiring does not apply to it
+    assert row["jtag"] == row["wiring"] == "⊘" and row["uart"] == "–"  # an Acorn's UART is p2-uart's
     assert 'title="jtag did not run: no bitstreams: fpgas-online-acorn-bitstreams is not installed"' in html
 
 
@@ -1092,6 +1092,18 @@ def test_the_boards_own_planned_list_and_reasons_win_over_the_sites_copy(fleet):
     assert (row["jtag"], row["uart"], row["ddr"], row["wiring"], row["flash"]) == ("✓", "✗", "⊘", "–", "–")
     assert 'title="ddr did not run: it needs uart to pass first"' in html
     assert 'title="wiring not applicable to Arty A7 A7-35: a test cable, not a Pmod, on this bench"' in html
+
+
+@pytest.mark.django_db
+def test_a_check_the_site_does_not_know_is_in_its_reports_group_and_names_the_type_that_gets_it(fleet):
+    """The Fomu's report of 12 December 2026, with a check this site has never heard of (site #165)."""
+    pi("pi-sw1-p2", {"result": "pass", "board0": "fomu evt pass", "board0_tests": "header=pass warp=pass uart=pass "
+                     "wiring=pass", "board0_planned": "header warp uart wiring", "board0_wiring_from": "header uart",
+                     "board0_groups": "header=board-specific warp=memory uart=peripherals wiring=basic"})
+    html = Client(HTTP_HOST="welland.fpgas.online").get("/fleet/").content.decode()
+    assert "not grouped" not in html and 'title="warp (memory): Fomu get it.' in html
+    assert re.search(r'title="wiring \(basic\): [^"]*\bAcorn\b[^"]*\bFomu\b[^"]* get it\.', html)
+    assert _by_serial(html)["pi-sw1-p2"]["wiring"] == _by_serial(html)["pi-sw1-p2"]["warp"] == "✓"
 
 
 @pytest.mark.django_db

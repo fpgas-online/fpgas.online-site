@@ -5,19 +5,36 @@ import pathlib
 
 from django.apps import apps
 
-from management import check_groups
+from management import check_groups, fpga
 
 
 def test_jtag_comes_first_and_groups_keep_their_order():
     names = ["pcie-link", "ddr", "uart", "jtag", "flash", "wiring"]
-    assert check_groups.grouped(names) == [("basic", ["jtag", "wiring"]), ("memory", ["flash", "ddr"]),
+    assert check_groups.grouped(names, {}) == [("basic", ["jtag", "wiring"]), ("memory", ["flash", "ddr"]),
                                            ("peripherals", ["uart"]),
                                            ("board specific", ["pcie-link"])]
 
 
 def test_a_check_no_group_names_is_shown_last_under_not_grouped_never_hidden():
-    assert check_groups.grouped(["jtag", "new-thing", "ddr", "other-thing"]) == [
+    assert check_groups.grouped(["jtag", "new-thing", "ddr", "other-thing"], {}) == [
         ("basic", ["jtag"]), ("memory", ["ddr"]), (check_groups.NOT_GROUPED, ["new-thing", "other-thing"])]
+
+
+def test_a_check_only_the_reports_know_goes_after_the_known_ones_of_the_group_they_name():
+    detail = {"result": "pass", "board0": "fomu evt pass", "board0_tests": "header-load=pass foboot=pass odd=pass",
+              "board0_groups": "header-load=board-specific foboot=memory odd=no-such-group broken ="}
+    [board] = fpga.report_boards(detail)
+    assert board["groups"] == {"header-load": "board specific", "foboot": "memory"}
+    # the site's own group of a check it knows stands: one verify older than another must not move a column
+    assert check_groups.grouped([n for n, _ in board["tests"]], check_groups.said_groups([board])) == [
+        ("board specific", ["foboot", "header-load"]), (check_groups.NOT_GROUPED, ["odd"])]
+
+
+def test_wiring_is_a_check_of_every_type_with_wires_to_its_pi():
+    """Site #165: verify gives an Acorn, a NeTV2 and a Fomu a wiring result from the tests of their wires, and the
+    page said that it does not apply to them."""
+    assert check_groups.types_running("wiring") == [
+        "Acorn", "PCIe card", "Arty A7", "NeTV2", "Fomu", "TT FPGA", "TT chip"]
 
 
 def test_basic_holds_only_checks_more_than_one_board_type_gets_and_header_is_board_specific():

@@ -270,6 +270,15 @@ def planned_tests(detail, index):
     return [check_groups.name(_text(n, 40)) for n in planned.split()]
 
 
+def test_groups(detail, index):
+    """{check: its group} as the board's own report says (fpgas-verify's `board<i>_groups`: "jtag=basic ddr=memory"),
+    each group by the name the page shows; a group the site does not know is left out."""
+    said = detail.get(f"board{index}_groups", "")
+    words = said.split() if isinstance(said, str) else []
+    return {check_groups.name(_text(name, 40)): check_groups.GROUP_IDS[group]
+            for name, _, group in (w.partition("=") for w in words) if name and group in check_groups.GROUP_IDS}
+
+
 def keyed_reasons(detail, index, key):
     """{check: reason} of the report's `board<i>_<key>_<check>` entries (`not_run`: why a planned check did not run;
     `not_applicable`: why a common check does not apply to this type), cut as every text a Pi sends."""
@@ -389,7 +398,7 @@ def report_boards(detail):
                        # as the Pi sent them, old names and all: /fleet/registry.json's contract
                        "reported_tests": board_tests(detail, i, alias=False),
                        "not_run": not_run_tests(detail, i), "not_run_parts": not_run_parts(detail, i),
-                       "planned": planned_tests(detail, i),
+                       "planned": planned_tests(detail, i), "groups": test_groups(detail, i),
                        "not_run_reasons": keyed_reasons(detail, i, "not_run"),
                        "not_applicable": keyed_reasons(detail, i, "not_applicable"),
                        # the type as a visitor reads it, its variant with it (#127): "Acorn CLE-215+", "TT FPGA"

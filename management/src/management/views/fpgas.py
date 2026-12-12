@@ -462,12 +462,18 @@ def _page(request):
     fleet = _url(request, "fleet-list")  # each Pi's fleet page, where this host has them (not tinytapeout's urlconf)
     hosts = [r for r in rows if (not want_condition or r.condition == want_condition)
              and (not want_type or r.board_type == want_type)]
-    groups = check_groups.grouped(check_names(hosts))
+    shown_boards = [b for host in hosts for b in host.boards]
+    groups = check_groups.grouped(check_names(hosts), check_groups.said_groups(shown_boards))
     columns = [name for _, names in groups for name in names]
     # each check's header says its group and the board types that get it (the review of #134: a legend repeated
-    # on every header said nothing about the check)
-    check_titles = {name: f"{name} ({group}): " + (", ".join(check_groups.types_running(name)) or "no board type the "
-                                                   "site knows") + " get it. " + HEAD_TITLES["check"]
+    # on every header said nothing about the check): those the site's list has, and those whose own reports plan it
+    reported = {}
+    for b in shown_boards:
+        for name in b["planned"] or ():
+            reported.setdefault(name, []).append(b["title"])
+    check_titles = {name: f"{name} ({group}): "
+                          + (", ".join(dict.fromkeys([*check_groups.types_running(name), *reported.get(name, ())]))
+                             or "no board type the site knows") + " get it. " + HEAD_TITLES["check"]
                     for group, names in groups for name in names}
     planned = None
     # what needs a person first, then by switch and port (the table's own sort returns to this order)
