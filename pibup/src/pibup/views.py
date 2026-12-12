@@ -28,9 +28,11 @@ CONNECT_TIMEOUT = 10
 # chunk at all takes it in milliseconds.
 STALL_TIMEOUT = 10
 
-# The most one transfer may take, however steadily it trickles. A 10 MB file
-# over the site's own network takes seconds.
-TRANSFER_TIMEOUT = 300
+# The most one transfer may take, however steadily it trickles. nginx gives
+# up on our answer after 60 s (proxy_read_timeout's default) and shows its own
+# error page, so this has to be less for the visitor to read ours. The largest
+# upload the site takes (64 MB) needs 1.5 MB/s, on the site's own network.
+TRANSFER_TIMEOUT = 45
 
 # Pressing Reset on the board page cuts PoE and restores it, so the board
 # reboots; it is gone for about two minutes. That is the usual reason an
