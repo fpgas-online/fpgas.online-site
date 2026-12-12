@@ -26,5 +26,6 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: uv sync --group dev
+      # --locked: stop when uv.lock is not up to date, rather than test versions that no file names
+      - run: uv sync --locked --group dev
       - run: uv run pytest -v
