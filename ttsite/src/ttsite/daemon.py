@@ -47,7 +47,7 @@ def health(board, timeout=HEALTH_TIMEOUT):
     try:
         data = resp.json()
     except ValueError as exc:
-        log.warning("%s did not answer in JSON: %s", url, exc)
+        log.debug("%s did not answer in JSON: %s", url, exc)
         return {"reachable": False, "error": "the board's service gave an answer that is not JSON"}
     if not isinstance(data, dict):
         return {"reachable": False, "error": "unexpected JSON shape"}
