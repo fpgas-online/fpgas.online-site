@@ -12,8 +12,7 @@
   <script src="/dcws.js"></script>
   <link rel="stylesheet" href="/pib.css"/>
 
-  <script src="https://f4pga-examples.readthedocs.io/en/latest/_static/jquery.js"></script>
-  <link rel="stylesheet" href="https://f4pga-examples.readthedocs.io/en/latest/_static/stylesheets/f4pga.css"/>
+  <script defer src="/js/copy-command.js"></script>
 
 </head>
 
@@ -77,13 +76,9 @@
     <td colspan=2>
       Use your own ssh client<br>user: pi<br> host: {{ domain_name }}<br> port {{pi.ssh_port}}<br>
       Board ssh is offered over IPv4 only; the <code>-4</code> below makes your ssh client use it.<br>
-      like this (click to copy):
+      like this:
 
-      <div class="highlight-bash notranslate">
-          <div class=highlight style="position:relative">
-             <pre click-to-copy="click to copy...">ssh -4 -p {{pi.ssh_port}} pi@{{ domain_name }}</pre>
-          </div>
-      </div>
+      <pre class="copy">ssh -4 -p {{pi.ssh_port}} pi@{{ domain_name }}</pre>
 
       <br>
     </td>
@@ -115,7 +110,6 @@
       <input id="boot_linux" type="hidden" value="Boot Linux" >
       <input id="check_wire" type="hidden" value="Check Wire" >
 
-<script src="https://f4pga-examples.readthedocs.io/en/latest/_static/javascripts/f4pga.js"></script>
 <script>PiStatus("{{pi.port}}", {{ pi.switch|default_if_none:"null" }}, "{{pi.hostname}}")</script>
 <script src="/demos.js"></script>
 
