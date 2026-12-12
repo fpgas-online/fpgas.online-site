@@ -1,0 +1,126 @@
+"""What a board's address answers while the board is not offered, and every other unknown address (issue #217): always
+a 404, and always a page that says what is going on and leads on."""
+
+import datetime
+
+import pytest
+from django.test import Client
+from django.utils import timezone
+from fleet.models import Machine
+from pibfpgas.away import RESTART_WITHIN
+
+from tests.fleet_pis import machine, registered, verified_pi, verifying
+
+HOST = "pi-sw2-p46"
+PAGE = f"/fpgas/{HOST}.html"
+ACORN = ("acorn", "cle-215+", {"dna": "0x00200c8664b04854"})
+RELOAD = f'<meta http-equiv="refresh" content="30; url={PAGE}">'
+
+
+@pytest.fixture
+def c(db):
+    return Client(HTTP_HOST="welland.fpgas.online")
+
+
+def acorn(**changes):
+    """An Acorn whose check passed in the boot "b1", its Pi's row then changed as `changes` say."""
+    m = verified_pi(HOST, ACORN, serial="10000000abcdef01")
+    Machine.objects.filter(pk=m.pk).update(**changes)
+    return m
+
+
+def ago(**span):
+    return timezone.now() - datetime.timedelta(**span)
+
+
+def page(c, path=PAGE):
+    response = c.get(path)
+    html = response.content.decode()
+    assert response.status_code == 404
+    # the controls exist only while the check has passed, and every such page leads on
+    assert "wssh" not in html and 'type="submit"' not in html
+    assert 'href="/fpgas/"' in html and 'href="https://fpgas.online/"' in html
+    return html
+
+
+def test_after_a_reset_the_page_says_the_board_restarts_and_loads_itself_again(c):
+    acorn(online=False, last_seen=ago(minutes=1))
+    html = page(c)
+    assert "<h1>acorn-holly is not answering just now</h1>" in html
+    assert "about two minutes" in html and ">1 min ago</time>" in html
+    assert RELOAD in html and 'href="/fleet/10000000abcdef01/"' in html
+
+
+def test_a_pi_back_from_a_restart_is_starting_and_then_being_checked(c):
+    m = acorn(last_boot_id="b2")
+    html = page(c)
+    assert "<h1>acorn-holly is starting</h1>" in html and RELOAD in html
+    verifying(m)
+    html = page(c)
+    assert "<h1>acorn-holly is being checked</h1>" in html and RELOAD in html
+
+
+def test_the_reload_finds_the_board_once_its_check_has_passed(c):
+    acorn()
+    assert c.get(PAGE).status_code == 200
+
+
+def test_a_board_whose_check_did_not_pass_says_so_and_does_not_reload(c):
+    registered("10000000abcdef02", HOST, "fail")
+    html = page(c)
+    assert f"<h1>{HOST} cannot be used now</h1>" in html  # no check ever named its board
+    assert "did not pass" in html and "http-equiv" not in html
+
+
+def test_a_pi_silent_for_longer_than_a_restart_is_not_said_to_be_restarting(c):
+    acorn(last_seen=timezone.now() - RESTART_WITHIN - datetime.timedelta(minutes=1))
+    html = page(c)
+    assert "switched off or has a fault" in html and "two minutes" not in html and "http-equiv" not in html
+
+
+def test_a_pi_on_the_setup_port_is_not_said_to_have_failed(c, settings):
+    settings.SETUP_PORT = 46
+    acorn()
+    html = page(c)
+    assert "sets up its Raspberry Pis" in html and "did not pass" not in html and "http-equiv" not in html
+
+
+@pytest.mark.parametrize("changes", [{}, {"online": False}])
+def test_a_board_with_a_tiny_tapeout_chip_leads_to_its_page_there(c, changes, settings):
+    serial = "de641070db746f27"
+    m = verified_pi(HOST, ("tt", "tt-asic", {"chip": "asic", "shuttle": "tt07", "usb_serial": serial}))
+    Machine.objects.filter(pk=m.pk).update(**changes)
+    html = page(c)
+    assert "is on the Tiny Tapeout site</h1>" in html and "http-equiv" not in html
+    assert f'href="https://{settings.TTSITE_HOST}/board/tt-{serial}/"' in html
+
+
+def test_what_a_pi_sent_is_shown_as_text(c):
+    acorn(online=False)
+    m = machine("odd", "pi-sw2-p9", boot_id="b9")
+    m.events.create(boot_id="b1", stage="fpga-verified", ts=timezone.now(), detail={
+        "result": "pass", "board0": "tt tt-fpga pass", "board0_identity_kind": "tt", "board0_identity_chip": "fpga",
+        "board0_identity_usb_serial": "<script>x</script>"})
+    html = page(c, "/fpgas/pi-sw2-p9.html")
+    assert "<script>x" not in html and "&lt;script&gt;x" in html
+
+
+@pytest.mark.parametrize("name", ["pi-sw2-p99", "pi42", "gateway", "pi-sw2-p046", "nope"])
+def test_an_address_no_board_has_says_so(c, name):
+    acorn()
+    machine("gw", "gateway")  # registered, and its name is no board's address
+    html = page(c, f"/fpgas/{name}.html")
+    assert "There is no board at this address" in html and "http-equiv" not in html and name not in html
+
+
+def test_any_other_unknown_address_is_a_page_of_the_site(c):
+    html = page(c, "/fpgas/no/such/page")
+    assert "There is no page at this address" in html
+
+
+@pytest.mark.django_db
+def test_an_unknown_address_under_the_tiny_tapeout_name_is_a_page_of_that_site(settings):
+    response = Client(HTTP_HOST=settings.TTSITE_HOST).get("/board/nope/")
+    html = response.content.decode()
+    assert response.status_code == 404 and "There is no page at this address" in html
+    assert 'class="tt-header"' in html and 'href="/fpgas/"' not in html and 'href="https://fpgas.online/"' in html

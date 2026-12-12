@@ -3,12 +3,12 @@
 import base64
 
 from django.conf import settings
-from django.http import Http404
 from django.shortcuts import render
 from pibup.forms import UploadFileForm
 
 from management import check_docs
 
+from .away import away
 from .labels import Card
 from .pis import listed, listed_pi
 
@@ -43,5 +43,5 @@ def one(request, hostname):
     # hostname: the Pi's registered hostname (pi-sw2-p46, or pi9 at a flat site)
     pi = listed_pi(hostname)
     if pi is None:
-        raise Http404("no Pi of that name has checked in and passed its FPGA check this boot")
+        return away(request, hostname)
     return render_pi(request, pi, 'fpga.html')

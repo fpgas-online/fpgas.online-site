@@ -1,0 +1,25 @@
+{% extends "visitor/page.html" %}
+{% comment %} A board's address while the board is not offered: pibfpgas/away.py has the states. {% endcomment %}
+{% block head %}{% if reload_seconds %}<meta http-equiv="refresh" content="{{ reload_seconds }}; url=/fpgas/{{ hostname }}.html">{% endif %}{% endblock %}
+{% block title %}{{ name }}: {% if state == "elsewhere" %}on the Tiny Tapeout site{% else %}not ready{% endif %}{% endblock %}
+{% block body %}
+<h1>{{ name }} {% if state == "restarting" %}is not answering just now{% elif state == "starting" %}is starting{% elif state == "checking" %}is being checked{% elif state == "elsewhere" %}is on the Tiny Tapeout site{% else %}cannot be used now{% endif %}</h1>
+{% if uploading %}<p class="upload-error" role="alert"><strong>Upload failed.</strong> Nothing was uploaded.</p>{% endif %}
+{% if state == "restarting" %}
+<p>Its Raspberry Pi was last heard from {{ last_seen }}. If somebody pressed Reset, it is restarting: that takes about two minutes, and then the board is checked before it can be used again.</p>
+{% elif state == "starting" %}
+<p>Its Raspberry Pi has started. Next it checks the board, and the board can be used when that check passes.</p>
+{% elif state == "checking" %}
+<p>Its Raspberry Pi checks the board each time it starts. The board can be used when the check passes.</p>
+{% elif state == "failed" %}
+<p>The check of this board did not pass when it was last made, so the board is not offered until a later check passes.</p>
+{% elif state == "gone" %}
+<p>Its Raspberry Pi was last heard from {{ last_seen }}. A restart takes only a few minutes, so it is switched off or has a fault. Please use another board.</p>
+{% elif state == "setup" %}
+<p>It is connected at the place where this site sets up its Raspberry Pis, and nothing there is offered to visitors.</p>
+{% elif state == "elsewhere" %}
+<p>It is a Tiny Tapeout board, and those have a site of their own: <a href="{{ tt_url }}">go to the Tiny Tapeout site</a>.</p>
+{% endif %}
+{% if reload_seconds %}<p>This page looks again every {{ reload_seconds }} seconds and opens the board as soon as it is ready.</p>{% endif %}
+{% endblock %}
+{% block ways %}<a href="/fleet/{{ serial }}/">Details of its Raspberry Pi</a> &middot; {% endblock %}

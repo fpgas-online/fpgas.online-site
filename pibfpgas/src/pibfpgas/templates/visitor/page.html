@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+{% comment %} A page that only says something, with the way on: a board that is away, no such page, an upload's end. {% endcomment %}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% block head %}{% endblock %}
+  <title>{% block title %}{% endblock %} &middot; fpgas.online</title>
+  <link rel="icon" href="/fpga.png">
+  <style>
+    body { font-family: system-ui, sans-serif; line-height: 1.5; }
+    main { max-width: 40em; margin: 2em auto; padding: 0 1em; }
+    h1 { font-size: 1.5em; line-height: 1.25; overflow-wrap: anywhere; }
+    .upload-error { color: #a00; }
+    .ways { margin-top: 2em; }
+  </style>
+</head>
+<body>
+<main>
+{% block body %}{% endblock %}
+<p class="ways">{% block ways %}{% endblock %}<a href="/fpgas/">All boards</a> &middot; <a href="https://fpgas.online/">What fpgas.online is</a></p>
+</main>
+</body>
+</html>

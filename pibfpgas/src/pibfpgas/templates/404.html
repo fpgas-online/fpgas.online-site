@@ -1,0 +1,1 @@
+{% comment %} Every unknown address Django answers, under both host names (ttsite.middleware sets request.urlconf). {% endcomment %}{% if request.urlconf == "ttsite.urls" %}{% include "visitor/404_tinytapeout.html" %}{% else %}{% include "visitor/404_boards.html" %}{% endif %}

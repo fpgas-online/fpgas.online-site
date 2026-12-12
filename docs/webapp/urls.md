@@ -15,6 +15,8 @@ In the tables, `HOST` is a Pi's registered hostname, such as `pi-sw2-p46`, and `
 "Served by" names the Django app, or the program when Django does not answer. Over plain HTTP, nginx redirects every
 path to HTTPS, except the certificate challenges under `/.well-known/acme-challenge/`.
 
+A path that nginx passes to Django and that Django does not have answers 404, with a page that leads to the boards.
+
 No URL needs a login except `/admin/`, and nothing reserves a board. Several visitors can use one board at once, so any
 work on a board or its switch port can interrupt someone.
 
@@ -26,7 +28,7 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 |---|---|---|
 | `/` | nginx | Redirects to `/fpgas`, which redirects to `/fpgas/` |
 | `/fpgas/` | `pibfpgas` | The list of the offered boards |
-| `/fpgas/HOST.html` | `pibfpgas` | The board's page; 404 when the list does not show that Pi |
+| `/fpgas/HOST.html` | `pibfpgas` | The board's page. When the list does not show that Pi: a page with status 404 that says whether the board is restarting, is being checked or did not pass its check, or that no board has this address. While the board may come back by itself, the page reloads every 30 seconds |
 | `/fpgas/tt.html` | `pibfpgas` | Redirects to `/fpgas/` |
 | `/pibup/upload?host=HOST` | `pibup` | The upload form; a POST copies the file, at most 64 MB, into `Uploads` on the Pi |
 | `/pibup/success?host=HOST` | `pibup` | The page shown after an upload |
