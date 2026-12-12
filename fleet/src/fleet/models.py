@@ -20,6 +20,9 @@ class Machine(models.Model):
     # (services.status); None until such a beat. Not last_seen - last_uptime_s: a will or a shutdown notice moves
     # last_seen with no uptime, and a retained replay moves the uptime without last_seen
     booted_at = models.DateTimeField(null=True, blank=True)
+    # why its present boot began, from its status: {"reason": one of services.START_REASONS, "rsts": the chip's own
+    # value}; None when its Pi root does not tell (services.start_reason)
+    last_start = models.JSONField(null=True, blank=True)
     latest_snapshot = models.ForeignKey(
         "HardwareSnapshot", null=True, blank=True,
         on_delete=models.SET_NULL, related_name="+")
