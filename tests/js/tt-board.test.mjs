@@ -261,6 +261,12 @@ test("the page of a restarting board looks again, and loads itself only when som
   assert.equal(p.reloads(), 2, "the board's controls are there");
 });
 
+test("the page of a board that is gone is loaded again, which says so", async () => {
+  const p = await waitingPage([() => ({ ok: false, status: 404 })]);
+  await p.look();
+  assert.equal(p.reloads(), 1);
+});
+
 test("the page does not load itself while a power cycle is being asked for", async () => {
   const p = await waitingPage([null]);
   const pressed = p.press();

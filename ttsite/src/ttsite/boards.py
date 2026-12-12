@@ -49,7 +49,15 @@ from dataclasses import dataclass, field, replace
 
 from django.utils import timezone
 from django.utils.timesince import timesince
-from fleet.services import RESTART_WITHIN, SETUP_PORT_REASON, busy_since, naming, on_setup_port, reporting_machines
+from fleet.services import (
+    RESTART_WITHIN,
+    SETUP_PORT_REASON,
+    busy_since,
+    link_up_since,
+    naming,
+    on_setup_port,
+    reporting_machines,
+)
 from pibfpgas.pis import Pi
 
 from .docs_links import HOW_TO, SHUTTLES, USEFUL, USEFUL_ALL, chip_url, launched
@@ -130,8 +138,8 @@ CHECK_AGAIN = ("The Power-cycle board button restarts it and its Raspberry Pi, a
 WAIT = "That takes a few minutes."
 STUCK = ("That should have ended by now. The Power-cycle board button restarts the board and its Raspberry Pi. If this "
          "page then says the same, the people who run this site have to look at it.")
-RESTARTING = ("If somebody pressed Power-cycle board, it is restarting: that takes about two minutes, and then the "
-              "board is checked, which takes about three more.")
+PRESSED = "If somebody pressed Power-cycle board, it is restarting"
+RESTARTING = "that takes about two minutes, and then the board is checked, which takes about three more."
 SILENT = ("The Power-cycle board button restarts it. If the board is not back ten minutes after that, somebody at the "
           "site has to look at it.")
 AT_THE_BOARD = "A power cycle is unlikely to repair that: somebody at the site has to look at it."
@@ -403,13 +411,19 @@ class Page:
         return "not offered: did not pass its boot check"
 
     @property
+    def link_up(self):
+        """When its silent Pi's network connection came up, when that says that the Pi is probably starting (link_up_since)."""
+        return link_up_since(self.live.machine, self.live.last_seen, timezone.now())
+
+    @property
     def waiting(self):
         """What its Pi is doing while that ends by itself, "restarting", "starting" or "checking": its page looks again
         until then. "" when there is nothing to wait for, as after a check that has run for longer than one takes."""
         if self.live is None or self.has_commander or self.on_setup_port or self.live.current:
             return ""
         if not self.live.checked_in:
-            return "restarting" if timezone.now() - self.live.last_seen <= RESTART_WITHIN else ""
+            heard = timezone.now() - self.live.last_seen <= RESTART_WITHIN
+            return "restarting" if heard or self.link_up is not None else ""
         if self.live.state not in _NOT_CURRENT:
             return ""
         since = busy_since(self.live.machine)
@@ -426,7 +440,10 @@ class Page:
             return ("This board is not offered: its Raspberry Pi is on the setup / config port, and no board is offered "
                     "from there. Somebody at the site has to move it.")
         if not self.live.checked_in and self.waiting:
-            return f"This board is not ready: its Raspberry Pi was last heard from {_ago(self.live.last_seen)}. {RESTARTING}"
+            up = self.link_up
+            why = PRESSED if up is None else f"Its network connection came up {_ago(up)}, so it is probably starting"
+            return (f"This board is not ready: its Raspberry Pi was last heard from {_ago(self.live.last_seen)}. "
+                    f"{why}: {RESTARTING}")
         if not self.live.checked_in:
             return f"This board is not ready: {self.live.waiting}, {_ago(self.live.last_seen)}. {SILENT}"
         if not self.live.current:
