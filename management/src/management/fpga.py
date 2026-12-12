@@ -36,9 +36,10 @@ TYPE_TITLES = {"acorn": "Acorn", "arty": "Arty A7", "netv2": "NeTV2", "fomu": "F
                "xilinx-pcie": "PCIe card"}
 OTHER = "other"  # a board name this page does not know: one bucket, so a Pi cannot make a row per name it sends
 SNAPSHOT_TT = "TT, not checked this boot"
-# What a registration's hardware document calls a board kind, for a machine whose check reported none this boot.
+# What a registration's hardware document calls a board kind, for a machine whose check reported none this boot. The
+# first four are all that fpgas.online-setup-pi's fleet-scripts/collect.py sends.
 SNAPSHOT_KINDS = {"tt-demo-board": SNAPSHOT_TT, "arty-a7": "Arty A7", "xilinx-pcie": "PCIe card",
-                  "netv2": "NeTV2", "fomu": "Fomu", "acorn": "Acorn"}
+                  "acorn-cle-215+": "Acorn", "netv2": "NeTV2", "fomu": "Fomu", "acorn": "Acorn"}
 NO_BOARD = "no board"
 TT_UNIDENTIFIED = "TT board, not identified"  # the check could not tell which: the Boot check cell says why
 # rpi-hwid's names for a board by its Device DNA (rpi_hwid.names): the name on its label. An Arty's name depends on

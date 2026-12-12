@@ -263,16 +263,20 @@ def test_a_pi_with_no_report_this_boot_is_typed_by_its_registration():
 
 
 @pytest.mark.django_db
-def test_a_registered_board_kind_reads_as_its_type_on_the_pi_table():
-    """The Board column said "xilinx-pcie" where the switch ports page said "PCIe card" (welland, 12 Dec 2026)."""
+@pytest.mark.parametrize("kind,title", [("xilinx-pcie", "PCIe card"), ("acorn-cle-215+", "Acorn"),
+                                        ("arty-a7", "Arty A7"), ("tt-demo-board", fpga.SNAPSHOT_TT)])
+def test_a_registered_board_kind_reads_as_its_type_on_the_pi_table(kind, title):
+    """The Board column said "xilinx-pcie" where the switch ports page said "PCIe card" (welland, 12 Dec 2026). The
+    four kinds are all that fpgas.online-setup-pi's collect.py sends: none may read "other"."""
     from fleet.models import HardwareSnapshot
 
     m = pi("pi-sw2-p42", {"result": "error"})
     m.latest_snapshot = HardwareSnapshot.objects.create(
-        machine=m, fingerprint="f", document={"fpga": {"boards": [{"kind": "xilinx-pcie"}]}})
+        machine=m, fingerprint="f", document={"fpga": {"boards": [{"kind": kind}]}})
     m.save()
     html = Client(HTTP_HOST="welland.fpgas.online").get("/management/fpgas/", follow=True).content.decode()
-    assert '<div title="xilinx-pcie">PCIe card</div>' in html and ">xilinx-pcie<" not in html
+    assert f'<div title="{kind}">{title}</div>' in html and f">{kind}<" not in html
+    assert next(r for r in fpga.hosts() if r.machine.pk == m.pk).board_type == title  # the summary's word for it
 
 
 @pytest.mark.django_db
