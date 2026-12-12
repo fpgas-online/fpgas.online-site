@@ -63,6 +63,10 @@
     min-width: 0;
     border: 1px solid black;
   }
+  .controls .answer {
+    display: block;
+    font-weight: bold;
+  }
 
   table td {
     padding: 5px;
@@ -148,11 +152,13 @@
       <legend>The board</legend>
       <input id="reset{{pi.port}}" type="submit" value="Reset" >
       cuts its power and restores it: back in about two minutes, and then checked before it can be used
+      <span id="reset-answer" class="answer" aria-live="polite"></span>
     </fieldset>
     <fieldset>
       <legend>Its Raspberry Pi</legend>
       <input id="pi-ping" type="submit" value="Ping" >
       asks whether it answers: the status log shows the replies
+      <span id="ping-answer" class="answer" aria-live="polite"></span>
     </fieldset>
     <fieldset>
       <legend>Only this page</legend>

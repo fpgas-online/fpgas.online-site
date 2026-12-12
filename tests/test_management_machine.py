@@ -263,6 +263,47 @@ def test_a_failed_pi_read_is_its_event_in_the_cell_and_its_whole_reason_on_hover
 
 
 @pytest.mark.django_db
+def test_a_fomu_host_is_told_that_no_label_is_made_not_that_one_is_missing_something():
+    """Until 12 Dec 2026 the page of welland's Fomu host had a row "✗ every label, still needs fpga-board-identified"."""
+    import json
+
+    from tests.test_fleet_hwid import PI_IDENTIFIED, REGISTRATION
+
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    m.latest_snapshot = HardwareSnapshot.objects.create(
+        machine=m, fingerprint="h", document=json.loads(json.dumps(REGISTRATION)))
+    m.save()
+    for stage, detail in (("pi-identified", PI_IDENTIFIED),
+                          ("fpga-board-identified", {"schema": "fpga-identity/1", "board": "fomu", "kind": "fomu"})):
+        BootEvent.objects.create(machine=m, boot_id="b1", stage=stage, ts=timezone.now(), detail=detail)
+    labels = page(m.serial).split('<h2 id="labels">Labels</h2>', 1)[1].split("</section>", 1)[0]
+    assert "<table" not in labels and "✗" not in labels
+    assert "rpi-hwid has everything it needs for this host's labels." in labels
+    assert labels.count(">rpi-hwid makes no label for a fomu board.</p>") == 1
+
+
+@pytest.mark.django_db
+def test_a_header_the_pi_could_not_read_says_why_in_the_page_and_in_machine_json():
+    """#153: seven Pis at welland, whose boards' own wires are where a HAT without an ID EEPROM would be looked for."""
+    from tests.test_fleet_hwid import PI_IDENTIFIED
+
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    detail = {k: v for k, v in PI_IDENTIFIED.items() if k != "header"}
+    BootEvent.objects.create(machine=m, boot_id="b1", stage="pi-identified", ts=timezone.now(),
+                             detail={**detail, "user_bus": "skipped: <TT> wired to GPIO2/3"})
+    m.latest_snapshot = HardwareSnapshot.objects.create(machine=m, fingerprint="h", document={
+        "machine": {"serial": m.serial, "model": "Raspberry Pi 5 Model B Rev 1.0", "revision_code": "c04170",
+                    "mem_total_kb": 4000000}})
+    m.save()
+    html = page(m.serial)
+    assert re.search(r'title="rpi-hwid still needs header: no HAT names itself on the ID bus, and the scan of GPIO2/3: '
+                     r'skipped: &lt;TT&gt; wired to GPIO2/3">', html)
+    rows = Client(HTTP_HOST=WELLAND).get(f"/fleet/{m.serial}/machine.json").json()["labels"]["missing"]
+    unread = {row["field"]: row["unread"] for row in rows}
+    assert unread.pop("header").endswith("skipped: <TT> wired to GPIO2/3") and set(unread.values()) <= {None}
+
+
+@pytest.mark.django_db
 def test_the_new_fpgas_verify_report_reads_the_same_on_the_pis_own_page():
     from tests.test_management_fpgas import NEW_VERIFY_TT_FPGA
 
@@ -272,6 +313,15 @@ def test_the_new_fpgas_verify_report_reads_the_same_on_the_pis_own_page():
                      r'fpgas.online-test-designs #343"><span class="mgmt-test-notrun">', boards)
     # the Pi's own page has a column per check its boards' types get: none for jtag on a TT FPGA
     assert 'data-label="jtag"' not in boards and 'data-label="wiring"' in boards
+
+
+@pytest.mark.django_db
+def test_who_came_from_a_boards_page_finds_the_way_back_to_it():
+    offered = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    back = re.search(r'<p><a href="([^"]+)">The board\'s page</a></p>', page(offered.serial))
+    assert back and back[1].endswith("/fpgas/pi-sw2-p46.html")
+    away = pi("pi-sw2-p47", {"result": "fail"}, serial="10000000eeee0047")
+    assert "The board's page" not in page(away.serial)
 
 
 # --- the labels, made on the server (#141) ------------------------------------------------------------------------

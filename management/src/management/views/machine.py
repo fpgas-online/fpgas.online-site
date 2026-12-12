@@ -75,22 +75,6 @@ BOARD_DOCS = {
     "tt-asic": "boards/tt-asic/",
 }
 HISTORY = 20  # boot checks listed, newest first
-# rpi-hwid's note for an event the Pi has not sent ("no usable pi-identified event from this Pi"): the event's name is
-# the value in the Labels table, the note its title (the review of #135: a sentence in a cell)
-NO_EVENT = re.compile(r"no usable ([a-z-]+) event from this Pi")
-
-
-def _note_cell(note):
-    """The Labels table's value for one of fleet.hwid's notes, the note itself its title: the event it is about (an
-    event it lacks, or one it read and could not use, #153: a cell holds a value, not a sentence). A note about no
-    event (the registration, an earlier boot, rpi-hwid's refusal of the whole document) is still shown as it is:
-    fpgas.online-site#163."""
-    if m := NO_EVENT.fullmatch(note):
-        return m[1]
-    for stage in (hwid.PI_STAGE, hwid.FPGA_STAGE):
-        if note.startswith(f"{stage} "):
-            return stage
-    return note
 EVENTS = 50  # events listed for a host that has said no boot id
 # Who sends each label field rpi-hwid still needs (#93 item 4: "the page says which stage owes each field").
 REGISTRATION_FIELDS = {"model", "serial", "revision", "memory", "macs"}
@@ -117,7 +101,7 @@ def _docs_key(board):
 
 def _owner(label, field):
     """(short name, its title) of what sends a label field; ("", why) for a field the site does not know a sender
-    of: rpi-hwid asks for a field this site's contract (fleet.hwid) has not caught up with, said loud in the cell."""
+    of: rpi-hwid asks for a field this site's contract (fleet.hwid) has not caught up with, "unknown" in the cell, why on hover."""
     if field in REGISTRATION_FIELDS and label == "board":
         return "registration", "the Pi's registration (its fleet agent)"
     if field in hwid.PI_FIELDS:
@@ -373,6 +357,7 @@ class Facts:
     host: fpga.Host
     notes: list  # fleet.hwid's notes of the label input
     missing: list  # [(label, [field])] rpi-hwid still needs
+    unread: dict  # {field: why the Pi did not read it}, where the Pi said so
     label_images: list  # [(title, image url, PDF url)]
     refused: list  # [(kind, exception)]
     offered: bool
@@ -420,7 +405,7 @@ def _facts(request, entry, events_limit=None, page=True):
     history_groups, history = _history(entry)
     net, net_error = _network(entry)
     console, console_error, console_not_set_up = _console(entry)
-    return Facts(entry, now, host, built.notes, missing, _label_images(made, png, pdf), refused, offered, why,
+    return Facts(entry, now, host, built.notes, missing, built.unread, _label_images(made, png, pdf), refused, offered, why,
                  visitor_page, fpga.pi_fields(entry), fpga.registered_model(entry), observed, port, port_title,
                  port_note, groups, boards, history_groups, history, list(entry.snapshots.order_by("-first_seen")),
                  [_event(event, page) for event in _events(entry, events_limit)], net, net_error, console, console_error, console_not_set_up,
@@ -472,8 +457,10 @@ def _page(request, facts):
         "history_groups": [(group, len(members)) for group, members in history_groups],
         "history_columns": [name for _, members in history_groups for name in members],
         # one row per field, the label repeated, so the table sorts (rule 22)
-        "labels": [(label, field, *_owner(label, field)) for label, fields in facts.missing for field in fields],
-        "notes": [(_note_cell(note), note) for note in facts.notes],
+        "labels": [(label, field, *_owner(label, field), facts.unread.get(field, ""))
+                   for label, fields in facts.missing for field in fields],
+        "notes": [note for note in facts.notes if note.wrong],
+        "label_facts": list({note.about: note for note in facts.notes if not note.wrong}.values()),
         "label_input": _url(request, "fleet-label-input", entry.serial),
         # the labels rpi-hwid makes from what the Pi sent, as images linking the PDF it prints (#141)
         "label_images": facts.label_images,
@@ -623,7 +610,8 @@ def _document(request, facts, console_limit=None):
                        for b in c.reports],
         } for c in facts.history],
         "labels": {
-            "missing": [{"label": label, "field": field, "sent_by": _null(owner), "sent_by_title": title}
+            "missing": [{"label": label, "field": field, "sent_by": _null(owner), "sent_by_title": title,
+                         "unread": _null(facts.unread.get(field, ""))}
                         for label, fields_ in facts.missing for field in fields_
                         for owner, title in [_owner(label, field)]],
             "notes": list(facts.notes),
@@ -692,7 +680,8 @@ def machine_json(request, serial):
                       "boards": [{"type", "result" | null, "reason" | null,
                                   "tests": {check: {"result", "reason", "reported_name"}}}]}],
                                                                                  newest first, at most HISTORY
-     "labels": {"missing": [{"label", "field", "sent_by" | null, "sent_by_title"}], "notes": [text],
+     "labels": {"missing": [{"label", "field", "sent_by" | null, "sent_by_title",
+                             "unread": null | why the Pi did not read it}], "notes": [text],
                 "refusals": [{"kind", "text"}], "images": [{"title", "png", "pdf"}], "label_input"},
      "network": null | {"state", "administrative_state", "interface", "mac", "changed", "recorded", "last_ack",
                         "last_ack_source": "pi" | "gateway" | null, "expires", "boot_id", "current_boot",

@@ -33,6 +33,8 @@ def test_a_visitors_line_says_so_and_carries_no_status_and_a_boot_stage_does():
         assert json.loads(await socket.receive_from(timeout=1)) == {"message": "visitor: piview: ssh-up piview: x"}
         await socket.send_to(text_data=json.dumps({"message": "x" * 1000}))
         assert json.loads(await socket.receive_from(timeout=1)) == {"message": "visitor: " + "x" * 200}
+        await socket.send_to(text_data='{"message": "half \\ud800"}')  # no channel layer can carry it (#236)
+        assert json.loads(await socket.receive_from(timeout=1)) == {"message": "visitor: half \ufffd"}
         for odd in ("[" * 100_000, "not json", "[]", "{}", '{"message": {"a": 1}}', '{"message": "  "}'):
             await socket.send_to(text_data=odd)
         assert await socket.receive_nothing(timeout=0.2)
