@@ -61,8 +61,9 @@ REGISTRATION_TITLE = ("a registration: what the Pi says it is (model, serial, me
 BOOT_TITLE = ("a boot: one power-on of the Pi, named by the id its kernel gives it; the boot check runs once in each, "
               "and each boot sends the registration again")
 START_TITLE = ("why the boot it is running began, as the Pi's chip remembers it: a power-on reset (its power came on, or its "
-               "reset line was pulled), or a restart that kept the power (a reboot or a watchdog); – when its Pi root "
-               "does not say")
+               "reset line was pulled; a Pi 4B older than Rev 1.4 can say it after a reboot too, so it does not prove that "
+               "the power was away), or a restart that kept the power (a reboot or a watchdog); unknown: the chip's value "
+               "says neither; –: its Pi root does not say")
 # Each board kind's page on the docs site. A kind with no page links nothing. A check links its own section of the
 # checks page (check_docs, #140), one target a check, from its header and its marks alike.
 BOARD_DOCS = {

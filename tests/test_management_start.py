@@ -23,7 +23,7 @@ def test_the_pis_page_and_machine_json_say_why_its_boot_began(settings, start, w
     machine.save()
     client = Client(HTTP_HOST="welland.fpgas.online")
     html = client.get(f"/fleet/{machine.serial}/").content.decode()
-    assert "a power-on reset (its power came on, or its reset line was pulled)" in html  # on the header
+    assert "a power-on reset (its power came on, or its reset line was pulled; a Pi 4B older than Rev 1.4" in html  # on the header
     assert re.search(r">Start</a></th><td(.*?)>(.*?)</td>", html).groups() == (title, words)
     assert client.get(f"/fleet/{machine.serial}/machine.json").json()["machine"]["start"] == start
 

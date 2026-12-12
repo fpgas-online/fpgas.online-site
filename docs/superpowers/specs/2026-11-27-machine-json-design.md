@@ -64,6 +64,8 @@ renders it, the JSON returns it), so they cannot drift.
 
 - `machine.site_power_cycle` (12 December 2026, issue #204): the newest power cycle of the host's port that the site did
   by itself, `{"at", "result", "reason"}` or null.
+- `machine.start` (12 December 2026, PR #213): why the boot it is running began, `{"reason", "rsts"}` or null when its
+  Pi root does not say. `reason` is `power-on-reset`, `restart` or `unknown`; `rsts` is the chip's own value.
 
 ## As built (2026-11-27)
 
