@@ -10,15 +10,15 @@ This is the web frontend that lets users interact with remote FPGA boards. It pr
 
 [The web application](docs/webapp.md) is the start of its documentation:
 
-- [The parts](docs/webapp/parts.md): the programs, the Django apps, the two host names, how a board gets onto the site, and the video.
+- [The parts](docs/webapp/parts.md): the programs, the Django apps, the two host names, how a board gets onto the site, the video, and where to look when something fails.
 - [The URLs](docs/webapp/urls.md): what each URL does, what serves it, and what its answers mean.
 - [What a deploy does](docs/webapp/deploy.md): what is installed and written on the gateway, and what restarts.
 
 `pibdemos/` is in the package, but no setting and no URL uses it ([#49](https://github.com/fpgas-online/fpgas.online-site/issues/49), [#111](https://github.com/fpgas-online/fpgas.online-site/issues/111)).
 
-## Which switch ports may be switched
+## Which switch ports can be switched
 
-The PoE endpoints (`/snmp/status`, `/snmp/toggle`, `/snmp/power`, `/snmp/link`) need no login: visitors use the boards, and Reset is part of that. Which ports they act on is `pibfpgas/poe.py` (named by `SNMP_SWITCH_PORT_POLICY` in `pib/settings.py`). On a site with a switches file (the per-port-VLAN switches; welland's and tinytapeout's hosts alike) **every access port is always switchable** (Tim, 16 Oct 2026: "All access ports should *always* be switchable"), whether a board registered on it or not and in any PoE state: an empty port, or a device that hung before it registered, is power-cycled from `/management/switches/` like a board's. Trunks, uplinks and ports outside a switch's access ports are refused with a 403 by the package itself, from the switches file, before the site is asked, and the site's policy checks the same bound again; the deploy check `pibfpgas.E001` refuses to run beside a package without it. A flat site (one switch, no switches file) has nothing that says which ports are access ports, so there a port is switched only if some machine in the fleet registry is registered on it (on a flat Tiny Tapeout host: a port a Pi reported a Tiny Tapeout board on), whatever state that board is in. After each switch a port is held (Tim, 17 Oct 2026): 10 s after it was switched off (`SNMP_SWITCH_ON_AFTER_OFF`), 60 s after it was switched on or reset (`SNMP_SWITCH_OFF_AFTER_ON`); a request inside the hold gets a 429 with "try again in N seconds", and the dashboard's button counts those seconds down. There is no other limit. Each port's hold is kept in redis, so that every gunicorn worker sees the same one.
+[The URLs](docs/webapp/urls.md#which-switch-ports-can-be-switched) says which ports the PoE endpoints (`/snmp/`) act on and how long a port is held. The rule is code: `pibfpgas/poe.py`, named by `SNMP_SWITCH_PORT_POLICY` in `pib/settings.py`. The hold times are `SNMP_SWITCH_ON_AFTER_OFF` and `SNMP_SWITCH_OFF_AFTER_ON`, which fpgas.online-poe reads.
 
 ## Fleet consumer and the switch dashboard
 
