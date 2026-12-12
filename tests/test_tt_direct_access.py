@@ -42,7 +42,7 @@ def test_an_offered_board_shows_its_camera_and_ssh_commands(c, chip, designs):
     html = c.get(f"/board/tt-{FPGA4}/").content.decode()
     section = direct(html)
     assert '<pre class="copy">vlc https://tinytapeout.fpgas.online/live/pi-sw2-p35.m3u8</pre>' in section
-    assert '<pre class="copy">ssh -4 -p 23522 pi@welland.fpgas.online</pre>' in section
+    assert '<pre class="copy">ssh -p 23522 pi@welland.fpgas.online</pre>' in section
     assert '<code id="ssh-password">password</code>' in section and "/dev/ttboard" in section
     assert ("or the designs" in section) is designs
     curl = f'<pre class="copy">curl https://tinytapeout.fpgas.online/api/board/tt-{FPGA4}/designs</pre>'

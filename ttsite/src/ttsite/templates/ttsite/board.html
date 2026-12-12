@@ -84,7 +84,7 @@
     <p>The camera, in your own player:</p>
     <pre class="copy">vlc https://{{ site_host }}{{ board.stream_url }}</pre>
     {% if board.has_commander %}<p>The board's Raspberry Pi, with your own ssh client. User pi, password <code id="ssh-password">{{ pw_plain }}</code>:</p>
-    <pre class="copy">ssh -4 -p {{ board.ssh_port }} pi@{{ domain_name }}</pre>
+    <pre class="copy">ssh -p {{ board.ssh_port }} pi@{{ domain_name }}</pre>
     <p class="tt-help">The board's serial port belongs to a service on the Pi. For the board itself use the Commander{% if board.has_gallery %} or the designs{% endif %} above, not <code>/dev/ttboard</code>.</p>{% endif %}
     {% if board.has_gallery %}<p>The designs on the board and which one is running, as JSON:</p>
     <pre class="copy">curl https://{{ site_host }}{{ board.api_base }}/designs</pre>{% endif %}
