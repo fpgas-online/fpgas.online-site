@@ -22,8 +22,11 @@ Two repositories arrive together: fpgas.online-site and
 brings everything merged since the last run. The variables `site_package` and `site_poe_package_override` install a
 branch instead, for a test.
 
-A check stops the run when the two do not fit. If fpgas.online-poe lacks the limits on switch ports that the site needs,
-`manage.py migrate` fails with `pibfpgas.E001`.
+Two checks in the `site` role can stop the run:
+
+- `site_timezone` is missing, or names a time zone the gateway does not know.
+- The two repositories do not fit. If fpgas.online-poe lacks the limits on switch ports that the site needs,
+  `manage.py migrate` fails with `pibfpgas.E001`.
 
 ## What the `site` role installs
 
@@ -52,13 +55,17 @@ defines `switches`.
 The role creates `local_settings.py` once and then manages single lines in it. A line the role manages goes back to the
 inventory's value on every run. Any other line stays, so a setting added by hand survives a deploy.
 
-| Where | Settings |
-|---|---|
-| `/srv/www/pib/pib/local_settings.py`, from `site` | `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DOMAIN_NAME`, `PI_PW`, `STATIC_ROOT`, `MANAGEMENT_TIME_ZONE`, `UNDER_CONSTRUCTION`, `FLEET_MQTT`, `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` |
-| the same file, from `ttsite` | `TTSITE_HOST`, `TTSITE_COMMANDER_VERSION`, `TTSITE_COMMANDER_LEGACY_VERSION`, `TTSITE_LIBRARY_BASE_URL` |
-| `/srv/www/pib/.secret_key` | The source of `SECRET_KEY`: made once on the gateway, and never changed by the role |
-| `/etc/environment` | `FPGAS_NETCONSOLE_DIR` and `FPGAS_SETUP_PORT`; on a gateway with a single switch, also its `SNMP_SWITCH_*` values |
-| `/etc/fpgas/poe.env` | The switches and their SNMP communities, readable by root only, on a gateway that defines `switches` |
+| Where | Settings | When |
+|---|---|---|
+| `/srv/www/pib/pib/local_settings.py`, from `site` | `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DOMAIN_NAME`, `PI_PW`, `STATIC_ROOT`, `MANAGEMENT_TIME_ZONE`, `UNDER_CONSTRUCTION` | always |
+| the same file, from `site` | `FLEET_MQTT` | `fleet_broker` is true |
+| the same file, from `site` | `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` | `fleet_broker` is true and `switches` is defined |
+| the same file, from `ttsite` | `TTSITE_HOST`, `TTSITE_COMMANDER_VERSION`, `TTSITE_COMMANDER_LEGACY_VERSION`, `TTSITE_LIBRARY_BASE_URL` | `tt_boards` is defined |
+| `/srv/www/pib/.secret_key` | The source of `SECRET_KEY`: made once on the gateway, and never changed by the role | always |
+| `/etc/environment` | `FPGAS_NETCONSOLE_DIR` | always |
+| `/etc/environment` | `FPGAS_SETUP_PORT` | `setup_port` is defined; otherwise the line is taken out |
+| `/etc/environment` | The single switch's `SNMP_SWITCH_*` values | `switch.mpi_port` is defined |
+| `/etc/fpgas/poe.env` | The switches and their SNMP communities, readable by root only | `switches` is defined |
 
 ## What the `ttsite` role adds
 
@@ -73,14 +80,21 @@ The `ttsite` role runs after `site`, on a gateway that defines `tt_boards`. It i
 
 ## What restarts
 
-| Part | When it restarts |
+This table is for a gateway that defines `tt_boards`, as welland's does.
+
+| Part | What a deploy does to it |
 |---|---|
-| gunicorn and daphne | on every run, because the packages are installed again |
-| uvicorn | with gunicorn; it runs the same project on port 8084, where nginx sends nothing ([infra issue #325](https://github.com/fpgas-online/fpgas.online-infra/issues/325)) |
-| `fleet-consumer` and `switch-poller` | on every run, for the same reason, where they are installed |
-| nginx | it takes its configuration again when one of its files changed |
-| webssh | when its systemd unit changed |
-| redis | a deploy does not restart it |
+| gunicorn and daphne | Restarts them on every run, because the packages are installed again |
+| uvicorn | Restarts it with gunicorn. `uvicorn.service` runs the same project on port 8084, and nginx sends nothing there. |
+| `fleet-consumer` and `switch-poller` | Restarts them on every run, for the same reason, where they are installed |
+| nginx | Reloads it when one of its files changed: open connections and video go on. Restarts it when its Debian packages are installed. |
+| webssh | Restarts `wssh.socket`, and `wssh.service` with it, when the service's unit changed. Open terminals close. |
+| mediamtx | Restarts it when its version, its configuration or its unit changed |
+| mosquitto | Restarts it when its configuration changed |
+| redis | Does not restart it |
+
+On a gateway without `tt_boards`, a deploy restarts neither gunicorn nor daphne, and does not reload nginx. There they
+keep the old code and configuration until someone restarts them.
 
 The restarts come late in the run, after most of the other web roles. Until then the old code serves pages, over a
 database that `migrate` has already changed. If a later task fails first, the restarts do not happen. The old code then
