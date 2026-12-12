@@ -7,6 +7,8 @@ from django.http import Http404
 from django.shortcuts import render
 from pibup.forms import UploadFileForm
 
+from management import check_docs
+
 from .labels import Card
 from .pis import listed, listed_pi
 
@@ -16,6 +18,7 @@ def home(request):
     return render(request, "index.html",
             {
                 "cards": [Card.of(pi) for pi in listed()],
+                "boot_check_docs": check_docs.BOOT_CHECK,
                 "domain_name": settings.DOMAIN_NAME,
                 })
 

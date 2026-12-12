@@ -9,21 +9,26 @@ from fleet.timeago import said_ago_time
 from management.fpga import report_boards
 from ttsite.boards import SERIAL
 
+from management import check_docs
+
+from .pis import BOARD_PAGES
+
 
 @dataclass(frozen=True)
 class BoardLabel:
     name: str  # "acorn-sycamore", "TT FPGA 4df39a7a6856f86f", "Fomu"
     type: str  # "Acorn CLE-215+"; "" when the name says it
     id: str  # the value printed under the name on its label; "" when the name has it or there is none
-    tests: tuple  # the names of the tests its boot check ran, in its order
+    tests: tuple  # the names of the tests it passed in its boot check, in the check's order
     tt_url: str = ""  # a Tiny Tapeout board's own page on the Tiny Tapeout site
 
 
 def label(board):
     """The BoardLabel of one board of management.fpga.report_boards()."""
-    tests = tuple(name for name, _ in board["tests"])
+    tests = tuple(name for name, result in board["tests"] if result == "pass")
     # ttsite.boards.page: a board's serial always leads to its page there (a Pi sent it: only one that is plainly one)
-    tt_url = f"https://{settings.TTSITE_HOST}/board/tt-{board['usb_serial']}/" if SERIAL.fullmatch(board["usb_serial"]) else ""
+    serial = board["usb_serial"]
+    tt_url = f"https://{settings.TTSITE_HOST}/board/tt-{serial}/" if SERIAL.fullmatch(serial) else ""
     if board["name"] != board["title"]:  # rpi-hwid has a name for it
         return BoardLabel(board["name"], board["type"], board["label_id"], tests, tt_url)
     if board["label_id"]:  # its type and the id its check read: "TT FPGA 4df39a7a6856f86f"
@@ -69,4 +74,15 @@ class Card:
 
     @property
     def tests(self):
-        return tuple(dict.fromkeys(test for board in self.boards for test in board.tests))
+        """((name, the docs of that test or ""), ...): the tests its boards passed, each name once."""
+        names = dict.fromkeys(test for board in self.boards for test in board.tests)
+        return tuple((name, check_docs.url(name)) for name in names)
+
+    @property
+    def boot_check_docs(self):
+        return check_docs.BOOT_CHECK
+
+    @property
+    def note(self):
+        """What a visitor should know before choosing it: "" or that no design can be loaded."""
+        return " ".join(BOARD_PAGES[kind]["note"] for kind in self.pi.kinds if "note" in BOARD_PAGES.get(kind, {}))
