@@ -6,11 +6,12 @@ read that the board is restarting, not that the address does not exist. The answ
 
 from django.shortcuts import render
 from django.utils import timezone
-from fleet.models import BootEvent
+from fleet.models import BootEvent, Machine
 from fleet.services import (
     RELOAD_SECONDS,
     RESTART_WITHIN,
     busy_since,
+    busy_since_each,
     link_up_since,
     machine_hosts,
     on_setup_port,
@@ -67,27 +68,43 @@ def board_names(machine):
     when neither does: an entry that could not be read has no name to call it by."""
     if not machine["last_report"]:
         return "", ""
-    reports = report_boards(BootEvent.objects.get(pk=machine["last_report"]).detail)
+    return names_in(machine, BootEvent.objects.get(pk=machine["last_report"]).detail)
+
+
+def names_in(machine, detail):
+    """board_names(), from the detail of that report; None: there is none."""
+    if detail is None:
+        return "", ""
+    reports = report_boards(detail)
     found = [(label(report), shown_here(board)) for report, board in zip(reports, machine["last_boards"], strict=True)]
     shown = [board for board, here in found if here]
     named = shown or [board for board, _ in found if board.tt_url]
     return " + ".join(board.name for board in named if board.name), "" if shown or not named else named[0].tt_url
 
 
-def not_ready():
+def not_ready(cards):
     """The boards that will probably be offered again within minutes, for the list of boards: {"name", "hostname",
-    "state"} of each, by name; `state` is one of WAITING. Somebody who pressed Reset looks for theirs there.
+    "state"} of each, by name; `state` is one of WAITING. Somebody who pressed Reset looks for theirs there. `cards`:
+    the boards the list offers; one that was moved is left to the Pi it is on now.
 
     A Pi that was silent for longer than a restart takes comes in once it checks in. Its page knows earlier, by the
-    records of its port (link_up_since()), which would be one more query for every Pi that is switched off."""
+    records of its port (link_up_since()), which would be one more query for every Pi that is switched off.
+
+    The number of queries does not depend on how many boards there are."""
     now = timezone.now()
+    lately = set(Machine.objects.filter(last_seen__gte=now - RESTART_WITHIN).values_list("pk", flat=True))
+    # a hostname is what a Pi says of itself: only one that names a port can be an address here
+    waiting = [machine for machine in reporting_machines(lately)
+               if not machine["offered"] and Pi.from_hostname(machine["hostname"])]
+    since = busy_since_each([machine["machine"] for machine in waiting])
+    details = dict(BootEvent.objects.filter(pk__in=[machine["last_report"] for machine in waiting])
+                   .values_list("pk", "detail"))
+    offered = {card.title for card in cards if card.ids}
     found = []
-    for machine in reporting_machines():
-        if machine["offered"] or not (machine["checked_in"] or now - machine["last_seen"] <= RESTART_WITHIN):
-            continue
-        name, tt_url = board_names(machine)
-        state = away_state(machine, busy_since(machine["machine"]), tt_url, now)
-        if name and state in WAITING:
+    for machine in waiting:
+        name, tt_url = names_in(machine, details.get(machine["last_report"]))
+        state = away_state(machine, since[machine["machine"]], tt_url, now)
+        if name and name not in offered and state in WAITING:
             found.append({"name": name, "hostname": machine["hostname"], "state": state})
     return sorted(found, key=lambda board: (board["name"], board["hostname"]))
 

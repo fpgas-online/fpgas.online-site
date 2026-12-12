@@ -426,9 +426,19 @@ def fpga_checks(machines=None):
 def busy_since(pi):
     """When the Pi of that machine id began what it is doing while its board is not offered yet: its start, or its boot
     check when that was run again later. None when it has said neither."""
-    check = BootEvent.objects.filter(machine=pi, stage="fpga-verifying").order_by("-id").first()
-    times = [Machine.objects.get(pk=pi).booted_at, check and check.ts]
-    return max((time for time in times if time is not None), default=None)
+    return busy_since_each([pi])[pi]
+
+
+def busy_since_each(pis):
+    """busy_since() of each of those machine ids, by id, in two queries."""
+    newest = BootEvent.objects.filter(machine__in=pis, stage="fpga-verifying").order_by().values("machine") \
+        .annotate(newest=Max("id")).values("newest")
+    times = {pi: [] for pi in pis}
+    for machine, began in (*Machine.objects.filter(pk__in=pis).values_list("pk", "booted_at"),
+                           *BootEvent.objects.filter(id__in=newest).values_list("machine", "ts")):
+        if began is not None:
+            times[machine].append(began)
+    return {pi: max(said, default=None) for pi, said in times.items()}
 
 
 LINK_DOWN = datetime.timedelta(minutes=1)  # longer than the link of a Pi that starts is down for

@@ -4,13 +4,15 @@ a 404, and always a page that says what is going on and leads on."""
 import datetime
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from fleet.models import GatewayRecord, Machine
 from fleet.services import RESTART_WITHIN
 
 from pibfpgas import away
-from tests.fleet_pis import machine, registered, verified_pi, verifying
+from tests.fleet_pis import machine, registered, verified, verified_pi, verifying
 
 HOST = "pi-sw2-p46"
 PAGE = f"/fpgas/{HOST}.html"
@@ -117,41 +119,6 @@ def test_a_pi_whose_link_keeps_coming_up_is_not_waited_for_for_ever(c):
     for minutes in (1, 9, 17, 25):
         link(m, "bounced", minutes=minutes)
     assert "switched off or has a fault" in page(c)
-
-
-def test_the_list_names_the_boards_that_are_probably_back_in_minutes(c, settings):
-    """Issue #250: who pressed Reset looks for the board there."""
-    def line():
-        html = c.get("/fpgas/").content.decode()
-        return html.split('<p id="not-ready">')[1].split("</p>")[0] if "not-ready" in html else ""
-
-    m = acorn()
-    assert line() == "", "it is offered"
-    assert "Every board below passed" in c.get("/fpgas/").content.decode()
-    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
-    assert line().endswith(f'<a href="{HOST}.html">acorn-holly</a> (not answering just now).')
-    assert "Every board below passed" not in c.get("/fpgas/").content.decode(), "there is none"
-    Machine.objects.filter(pk=m.pk).update(online=True, last_seen=timezone.now(), last_boot_id="b2")
-    assert line().endswith("(starting).")
-    verifying(m)
-    assert line().endswith("(being checked).")
-    settings.SETUP_PORT = 46
-    assert line() == ""
-
-
-@pytest.mark.parametrize("changes", [{"online": False, "last_seen": ago(days=1)}, {"last_boot_id": "b2"}])
-def test_the_list_names_no_board_that_waiting_does_not_help(c, changes):
-    m = acorn(**changes)
-    if m.online and "last_boot_id" in changes:
-        verifying(m, minutes=-40)
-    assert "not-ready" not in c.get("/fpgas/").content.decode()
-
-
-def test_the_list_names_no_board_of_the_tiny_tapeout_site_and_none_without_a_name(c):
-    chip = {"chip": "asic", "shuttle": "tt07", "usb_serial": "de641070db746f27"}
-    for m in (verified_pi("pi-sw2-p7", ("tt", "tt-asic", chip), serial="tt"), machine("new", "pi-sw2-p8")):
-        Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
-    assert "not-ready" not in c.get("/fpgas/").content.decode()
 
 
 def test_a_pi_on_the_setup_port_is_not_said_to_have_failed(c, settings):
@@ -273,3 +240,72 @@ def test_an_unknown_address_under_the_tiny_tapeout_name_is_a_page_of_that_site(s
     html = response.content.decode()
     assert response.status_code == 404 and "There is no page at this address" in html
     assert 'class="tt-header"' in html and 'href="/fpgas/"' not in html and 'href="https://fpgas.online/"' in html
+
+
+def test_the_list_names_the_boards_that_are_probably_back_in_minutes(c, settings):
+    """Issue #250: who pressed Reset looks for the board there."""
+    def line():
+        html = c.get("/fpgas/").content.decode()
+        return html.split('<p id="not-ready">')[1].split("</p>")[0] if "not-ready" in html else ""
+
+    m = acorn()
+    assert line() == "", "it is offered"
+    assert "Every board below passed" in c.get("/fpgas/").content.decode()
+    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
+    assert line().endswith(f'<a href="{HOST}.html">acorn-holly</a> (not answering just now).')
+    assert "Every board below passed" not in c.get("/fpgas/").content.decode(), "there is none"
+    Machine.objects.filter(pk=m.pk).update(online=True, last_seen=timezone.now(), last_boot_id="b2")
+    assert line().endswith("(starting).")
+    verifying(m)
+    assert line().endswith("(being checked).")
+    settings.SETUP_PORT = 46
+    assert line() == ""
+
+
+@pytest.mark.parametrize("why", ["switched off", "never ended", "failed"])
+def test_the_list_names_no_board_that_waiting_does_not_help(c, why):
+    if why == "switched off":
+        acorn(online=False, last_seen=ago(days=1))
+    else:
+        m = acorn(last_boot_id="b2")
+        verifying(m, minutes=-40)
+        if why == "failed":
+            verified(m, "fail", minutes=-36)
+    assert "not-ready" not in c.get("/fpgas/").content.decode()
+
+
+def test_the_list_names_no_board_of_the_tiny_tapeout_site_and_none_without_a_name(c):
+    chip = {"chip": "asic", "shuttle": "tt07", "usb_serial": "de641070db746f27"}
+    for m in (verified_pi("pi-sw2-p7", ("tt", "tt-asic", chip), serial="tt"), machine("new", "pi-sw2-p8")):
+        Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
+    assert "not-ready" not in c.get("/fpgas/").content.decode()
+
+
+@pytest.mark.parametrize("hostname", ["javascript:alert(1)//", "new-pi", "pi-sw2-p046"])
+def test_the_list_links_only_what_can_be_a_boards_address(c, hostname):
+    """A Pi says its hostname itself."""
+    Machine.objects.filter(pk=acorn().pk).update(hostname=hostname, last_boot_id="b2")
+    html = c.get("/fpgas/").content.decode()
+    assert "not-ready" not in html and hostname not in html
+
+
+def test_a_board_that_was_moved_is_named_once(c):
+    acorn(online=False, last_seen=ago(minutes=5))
+    verified_pi("pi-sw2-p9", ACORN, serial="its-new-pi")
+    html = c.get("/fpgas/").content.decode()
+    assert "acorn-holly</h1>" in html and "not-ready" not in html
+
+
+def test_the_lists_queries_do_not_grow_with_the_boards_that_are_away(c, django_assert_num_queries):
+    def away_pis(ports):
+        for port in ports:
+            board = ("acorn", "cle-215+", {"dna": f"0x{port:016x}"})
+            m = verified_pi(f"pi-sw2-p{port}", board, serial=f"pi{port}")
+            Machine.objects.filter(pk=m.pk).update(last_boot_id="b2")
+
+    away_pis(range(1, 3))
+    with CaptureQueriesContext(connection) as two:
+        assert c.get("/fpgas/").content.decode().count("(starting)") == 2
+    away_pis(range(3, 23))
+    with django_assert_num_queries(len(two)):
+        assert c.get("/fpgas/").content.decode().count("(starting)") == 22
