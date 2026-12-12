@@ -658,20 +658,22 @@ def test_library_index_board_check_is_cached_per_slug(c, boards, lib_index, monk
 
 def test_library_index_board_not_ready_is_cached_5s(c, boards, lib_index, monkeypatch):
     """Ruling AW: an answer or a 404 is kept for 60 s, a 503 "board not ready" only for STATUS_CACHE_SECONDS."""
+    from django.core.cache.backends.locmem import LocMemCache
     from django.http import JsonResponse
 
     ttls = {}
-    real_set, real_check = cache.set, views._fpga_board_or_error
+    real_set, real_check = LocMemCache.set, views._fpga_board_or_error
 
-    def recording_set(key, value, timeout=None):
+    def recording_set(self, key, value, timeout=None):
         if key.startswith("ttsite:library:board:"):
             ttls[key] = timeout
-        return real_set(key, value, timeout)
+        return real_set(self, key, value, timeout)
 
     def not_ready(slug):
         return None, JsonResponse({"error": "board not ready", "detail": "x"}, status=503)
 
-    monkeypatch.setattr(cache, "set", recording_set)
+    # its class: `cache` is Django's proxy, which pytest 9.2 cannot put back as it was
+    monkeypatch.setattr(LocMemCache, "set", recording_set)
     monkeypatch.setattr(views, "_fpga_board_or_error", not_ready)
     r = c.get("/api/board/fpga-1/library")
     assert r.status_code == 503 and r.json() == {"error": "board not ready", "detail": "x"}
