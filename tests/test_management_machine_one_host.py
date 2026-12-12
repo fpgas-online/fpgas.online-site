@@ -261,9 +261,10 @@ def fleet_port_of(serial, req=None):
 
 @pytest.mark.django_db
 @pytest.mark.usefixtures("reader")
-def test_one_machines_switch_port_is_its_row_of_the_dashboard():
+def test_one_machines_switch_port_is_its_row_of_the_dashboard(monkeypatch):
     crowded()
     now = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: now)  # the two are worked out one after the other, and say "N s ago"
     for n, seen in enumerate(fpga.seen_ports().values()):  # a netboot record of its own on every other port (#196)
         if n % 2:
             services.gateway_record("welland", "netboot", {
