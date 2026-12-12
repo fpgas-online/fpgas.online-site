@@ -115,11 +115,38 @@ function mount() {
     connect();
   });
 
+  // A board whose Pi restarts or checks it: the same page is read every so often, and loaded again once it says
+  // something else. Not while a power cycle is being asked for, whose answer would be lost with the page.
+  let cutting = false;
+  const notice = document.getElementById('tt-no-controls');
+  if (notice && notice.dataset.waiting) {
+    setInterval(async () => {
+      if (cutting) return;
+      let now;
+      try {
+        const r = await fetch(location.pathname, { cache: 'no-store' });
+        if (!r.ok) return;  // the site itself restarts: the next look finds it
+        now = new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('tt-no-controls');
+      } catch {
+        return;  // no answer just now
+      }
+      if (cutting) return;
+      if (!now || now.dataset.waiting !== notice.dataset.waiting) location.reload();
+      else notice.replaceChildren(...now.childNodes);  // the same, with the time that has passed
+    }, Number(notice.dataset.again) * 1000);
+  }
+  // what a visitor would lose if the page were loaded again: the shell they have open, or a file they chose
+  const inUse = () => {
+    const upload = document.getElementById('tt-upload');
+    return Boolean((shellOpen && !shellPanel.hidden) || (upload && upload.elements.file.files.length));
+  };
+
   // power-cycle via the existing snmp_switch toggle endpoint
   const power = document.getElementById('tt-power');
   if (power && d.port) {
     power.onclick = async () => {
       if (!confirm('Power-cycle this board? Everyone using it will be interrupted, and the files on its Raspberry Pi, uploads included, will be lost.')) return;
+      cutting = true;
       appendLog('power-cycle requested');
       answer('Cutting the power…');
       try {
@@ -134,7 +161,10 @@ function mount() {
           // what the page offers was decided when it was loaded. Two minutes for the Pi to start and three for the
           // check; a page loaded before they are over loads itself again until the board is back (ttsite/board.html)
           const done = 'The power was cut and restored. The board starts and is checked, which takes about five minutes. This page loads again then.';
-          setTimeout(() => location.reload(), 5 * 60 * 1000);
+          setTimeout(() => {
+            if (inUse()) answer('The board should be ready. Load this page again when you have finished here.');
+            else location.reload();
+          }, 5 * 60 * 1000);
           appendLog('power-cycle: done. ' + done);
           answer(done);
         } else {
@@ -152,6 +182,8 @@ function mount() {
       } catch (e) {
         appendLog('power-cycle: failed: ' + e);
         answer('The site did not answer: the power may or may not have been cut.');
+      } finally {
+        cutting = false;
       }
     };
   }
@@ -225,7 +257,7 @@ function mount() {
     // far above the designs and shows what the one just loaded does.
     const showMsg = (text, isError, watch) => {
       msg.hidden = !text;
-      msg.textContent = text || '';
+      msg.textContent = (text || '') + (watch ? ' ' : '');
       msg.className = 'tt-msg' + (isError ? ' tt-msg--error' : '');
       if (!watch) return;
       const a = document.createElement('a'); a.href = '#tt-camera'; a.textContent = 'Watch the camera'; a.className = 'tt-design-link';
@@ -250,7 +282,6 @@ function mount() {
     // the VGA library panel, when the page has one (TTSITE_LIBRARY_BASE_URL set) and library.js loaded
     const librarySection = document.getElementById('tt-library');
     const libraryBody = document.getElementById('tt-library-body');
-    const libraryMsg = document.getElementById('tt-library-msg');
     let lastDesigns = null;
     let panel = null;
     if (librarySection && libraryBody && window.ttsiteLibrary) {
@@ -261,10 +292,7 @@ function mount() {
         fetch: (url, init) => fetch(url, init),
         apiBase: api,
         csrf,
-        showMsg: (text, isError) => {
-          libraryMsg.hidden = !text; libraryMsg.textContent = text || '';
-          libraryMsg.className = 'tt-msg' + (isError ? ' tt-msg--error' : '');
-        },
+        showMsg,  // one answer in one place: what it says of a design that another has replaced would be wrong
         setHidden: (hidden) => { librarySection.hidden = hidden; },
         // a library load disables every Run button too; as in enable(), a re-rendered gallery has fresh buttons
         setBusy: (on) => {

@@ -1,6 +1,6 @@
 {% extends "ttsite/base.html" %}{% load static ttsite_extras fleet_time %}
 {% block title %}{{ board.title }} &middot; Tiny Tapeout at fpgas.online{% endblock %}
-{% block head %}{% if live and board.waiting %}<meta http-equiv="refresh" content="{{ reload_seconds }}">{% endif %}
+{% block head %}{% if waiting %}<noscript><meta http-equiv="refresh" content="{{ reload_seconds }}; url=/board/{{ board.slug }}/"></noscript>{% endif %}
 {% include "ttsite/_videojs_head.html" %}
 {% if board.has_commander and commander_version %}<link rel="stylesheet" href="{{ STATIC_URL }}{{ commander_dir }}/tt-commander-embed.css">{% endif %}
 {% endblock %}
@@ -34,9 +34,9 @@
     <section class="tt-camera" id="tt-camera"><div class="whep-live" data-whep-url="{{ board.whep_url }}" data-hls-id="tt-video"></div>
     <video id="tt-video" class="video-js vjs-fluid" controls autoplay muted playsinline preload="auto" data-setup='{"liveui": true, "sources": [{"src": "{{ board.stream_url }}", "type": "application/x-mpegURL"}]}'></video></section>
     <section class="tt-commander">
-      {% if not board.has_commander %}<div class="tt-notice" id="tt-no-controls">
+      {% if not board.has_commander %}<div class="tt-notice" id="tt-no-controls" data-waiting="{{ waiting }}" data-again="{{ reload_seconds }}">
         <p>{{ board.why_no_controls }}</p>
-        {% if board.waiting %}<p>This page looks again every {{ reload_seconds }} seconds and has the board's controls as soon as it is ready.</p>{% endif %}
+        {% if waiting %}<p>This page looks again every {{ reload_seconds }} seconds and has the board's controls as soon as it is ready.</p>{% endif %}
         <p><a href="/#{% if board.kind == "fpga" %}fpga{% else %}asic{% endif %}">The list of boards</a> says which ones you can use now.</p>
         {% if board.check_words %}<details id="tt-check-words"><summary>What the boot check said</summary><p>{{ board.check_words }}</p></details>{% endif %}
       </div>
@@ -64,7 +64,6 @@
     {% if library_enabled %}<section class="tt-library" id="tt-library">
       <h3>VGA library</h3>
       <p class="tt-help">Designs that draw a picture on a VGA screen, from the projects people sent to Tiny Tapeout; each card names its author. The <a href="{{ library_base_url }}" target="_blank" rel="noopener">VGA archive &#8599;</a> built them for this board's FPGA. The picture on a card is from a simulation. What a design draws on this board cannot be seen on this site: the camera shows the board only, and no VGA screen.</p>
-      <p id="tt-library-msg" class="tt-msg" hidden></p>
       <div id="tt-library-body"><p class="tt-library-state">Loading the VGA library...</p></div>
     </section>{% endif %}
     <h3>Upload your own bitstream</h3>
@@ -79,7 +78,7 @@
     <p class="tt-help" id="tt-upload-help">The file is a bitstream for this board's FPGA, an iCE40UP5K: the <code>.bin</code> file that <code>icepack</code> writes, of at most 256 KiB.
       <a href="{{ own_bitstream_url }}" target="_blank" rel="noopener">How to run your own design &#8599;</a> says how to make one.
       The board's Raspberry Pi keeps sixteen uploads; one more, and the oldest goes. Everyone sees the same board and can run your design.</p>
-    {# the answer to the last Run or upload: last in its section, so that it stays at the bottom of the window (ttsite.css) #}
+    {# the answer to the last Run, upload or library load: last in its section, so that it stays at the bottom of the window (ttsite.css) #}
     <p id="tt-gallery-msg" class="tt-msg" role="status" hidden></p>
   </section>
   {% endif %}

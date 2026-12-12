@@ -171,19 +171,20 @@ test("after a restart of the Pi an open shell connects again, and one never open
 });
 
 // the page of a board whose Pi is on a switch port, with the power button; `answer` is the site's to /snmp/toggle
-async function powerCycled(answer) {
+async function powerCycled(answer, upload = null) {
   const elements = {
     "ttsite-board": { dataset: { port: "35", switch: "2" } },
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
     "tt-last": { textContent: "" },
     "tt-power": {},
+    ...(upload && { "tt-upload": upload }),
   };
   const timers = [];
   let asked = "", reloads = 0;
   const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null };
   vm.runInNewContext(SOURCE, { document, fetch: async () => answer, window: {}, location: { reload: () => { reloads++; } }, console, setInterval() {}, setTimeout: (f, ms) => timers.push([f, ms]), confirm: (text) => { asked = text; return true; } });
   await elements["tt-power"].onclick();
-  return { log: elements["tt-log"].value, last: elements["tt-last"].textContent, timers, asked, reloads: () => reloads };
+  return { log: elements["tt-log"].value, last: elements["tt-last"].textContent, timers, asked, reloads: () => reloads, now: () => elements["tt-last"].textContent };
 }
 
 test("a power cycle says that the board is away for a while, in the log and beside the button", async () => {
@@ -194,6 +195,67 @@ test("a power cycle says that the board is away for a while, in the log and besi
   assert.match(p.asked, /Everyone using it will be interrupted.*uploads included, will be lost/);
   assert.deepEqual(p.timers.map(([, ms]) => ms), [300000]);
   p.timers[0][0]();
+  assert.equal(p.reloads(), 1);
+});
+
+test("five minutes after a power cycle the page stays when a file was chosen meanwhile", async () => {
+  const files = [];
+  const p = await powerCycled({ ok: true }, { elements: { file: { files } } });
+  files.push({});
+  p.timers[0][0]();
+  assert.equal(p.reloads(), 0);
+  assert.match(p.now(), /^The board should be ready\. Load this page again when you have finished here\.$/);
+});
+
+// the page of a board whose Pi restarts; `pages` are what the site answers to the looks at it: {waiting, words}, null
+// for a page with the board's controls, or a function that throws
+async function waitingPage(pages) {
+  const nodes = [];
+  const elements = {
+    "ttsite-board": { dataset: { port: "35", switch: "2" } }, "tt-log": { value: "" }, "tt-last": {}, "tt-power": {},
+    "tt-no-controls": { dataset: { waiting: "restarting", again: "30" }, replaceChildren: (...now) => nodes.push(...now) },
+  };
+  const looks = [], asked = [];
+  let reloads = 0, cut;
+  vm.runInNewContext(SOURCE, {
+    document: { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null },
+    fetch: (url) => {
+      asked.push(url);
+      if (url === "/snmp/toggle") return new Promise((resolve) => { cut = resolve; });
+      const page = pages.shift();
+      return Promise.resolve(typeof page === "function" ? page() : { ok: true, text: async () => page });
+    },
+    DOMParser: class { parseFromString(page) { return { getElementById: () => page && { dataset: { waiting: page.waiting }, childNodes: [page.words] } }; } },
+    window: {}, location: { pathname: "/board/fpga-1/", reload: () => { reloads++; } }, console, confirm: () => true,
+    setInterval: (f, ms) => { if (ms === 30000) looks.push(f); }, setTimeout() {},
+  });
+  return { look: looks[0], asked, nodes, reloads: () => reloads, press: () => elements["tt-power"].onclick(), cut: () => cut({ ok: true }) };
+}
+
+test("the page of a restarting board looks again, and loads itself only when something has changed", async () => {
+  const p = await waitingPage([
+    { waiting: "restarting", words: "3 minutes ago" }, () => { throw new Error("no network"); }, () => ({ ok: false }),
+    { waiting: "checking", words: "" }, null,
+  ]);
+  await p.look();
+  assert.deepEqual([p.nodes, p.reloads()], [["3 minutes ago"], 0]);
+  await p.look();
+  await p.look();
+  assert.equal(p.reloads(), 0, "a site that does not answer changes nothing");
+  await p.look();
+  assert.equal(p.reloads(), 1);
+  await p.look();
+  assert.equal(p.reloads(), 2, "the board's controls are there");
+});
+
+test("the page does not load itself while a power cycle is being asked for", async () => {
+  const p = await waitingPage([null]);
+  const pressed = p.press();
+  await p.look();
+  assert.deepEqual([p.asked, p.reloads()], [["/snmp/toggle"], 0]);
+  p.cut();
+  await pressed;
+  await p.look();
   assert.equal(p.reloads(), 1);
 });
 
@@ -208,7 +270,7 @@ test("a refused power cycle says why beside the button", async () => {
 
 // --- the designs and the upload
 
-const WATCH = "Watch the camera";
+const WATCH = " Watch the camera";
 
 // as much of an element as board.js uses for the designs
 class El {

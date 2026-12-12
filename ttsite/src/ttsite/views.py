@@ -110,6 +110,7 @@ def board(request, slug):
         pistat_groups=[b.hostname] if b.live else [],
         can_power_cycle=b.can_power_cycle,
         # a page with no board leads to those that can be used
+        waiting=b.waiting,
         reload_seconds=RELOAD_SECONDS,
         usable=boards.usable(boards.pages()) if b.live is None and not b.carriers else None,
         # the Pis' login is public by design, as on the /fpgas/ pages (pibfpgas.views.render_pi)

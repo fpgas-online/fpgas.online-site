@@ -49,7 +49,7 @@ from dataclasses import dataclass, field, replace
 
 from django.utils import timezone
 from django.utils.timesince import timesince
-from fleet.services import RESTART_WITHIN, SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
+from fleet.services import RESTART_WITHIN, SETUP_PORT_REASON, busy_since, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
 
 from .docs_links import HOW_TO, SHUTTLES, USEFUL, USEFUL_ALL, chip_url, launched
@@ -127,7 +127,9 @@ _NOT_CURRENT = {
 # of these is true whatever the cause is; the check's own words (Page.check_words) are for who repairs it.
 CHECK_AGAIN = ("The Power-cycle board button restarts it and its Raspberry Pi, and the check runs again, which takes a few "
                "minutes. If this page then says the same, the people who run this site have to look at it.")
-WAIT = "That takes a few minutes. If this page says the same after half an hour, press the Power-cycle board button."
+WAIT = "That takes a few minutes."
+STUCK = ("That should have ended by now. The Power-cycle board button restarts the board and its Raspberry Pi. If this "
+         "page then says the same, the people who run this site have to look at it.")
 RESTARTING = ("If somebody pressed Power-cycle board, it is restarting: that takes about two minutes, and then the "
               "board is checked, which takes about three more.")
 SILENT = ("The Power-cycle board button restarts it. If the board is not back ten minutes after that, somebody at the "
@@ -159,6 +161,7 @@ class Reported:
     offered: bool  # the board is named this boot and its Pi is offered (fleet.services.is_offered), as at /fpgas/
     pi: Pi  # where it is now: the Pi's own registration
     pi_serial: str
+    machine: int  # its Pi's row
     checked_in: bool  # whether that Pi has checked in recently
     last_seen: datetime.datetime  # when it last did
     current: bool  # whether the check named the board in the boot the Pi is running now
@@ -234,7 +237,7 @@ def reported(usb_serials=None):
             result=str(board["result"])[:20],
             check_reason=_said(board, "reason", MAX_REASON), tests=board["tests"],
             state=str(machine["state"])[:20], offered=current and bool(machine.get("offered")),
-            pi=pi, pi_serial=machine["serial"],
+            pi=pi, pi_serial=machine["serial"], machine=machine["machine"],
             checked_in=machine["checked_in"], last_seen=machine["last_seen"], current=current, waiting=waiting, at=machine["last_report_at"])
     return boards
 
@@ -401,12 +404,18 @@ class Page:
 
     @property
     def waiting(self):
-        """Its Pi is restarting or checking it, which ends by itself: its page loads itself again until then."""
+        """What its Pi is doing while that ends by itself, "restarting", "starting" or "checking": its page looks again
+        until then. "" when there is nothing to wait for, as after a check that has run for longer than one takes."""
         if self.live is None or self.has_commander or self.on_setup_port or self.live.current:
-            return False
-        if self.live.checked_in:
-            return self.live.state in _NOT_CURRENT
-        return timezone.now() - self.live.last_seen <= RESTART_WITHIN
+            return ""
+        if not self.live.checked_in:
+            return "restarting" if timezone.now() - self.live.last_seen <= RESTART_WITHIN else ""
+        if self.live.state not in _NOT_CURRENT:
+            return ""
+        since = busy_since(self.live.machine)
+        if since is not None and timezone.now() - since > RESTART_WITHIN:
+            return ""
+        return "checking" if self.live.state else "starting"
 
     @property
     def why_no_controls(self):
@@ -421,7 +430,7 @@ class Page:
         if not self.live.checked_in:
             return f"This board is not ready: {self.live.waiting}, {_ago(self.live.last_seen)}. {SILENT}"
         if not self.live.current:
-            return f"This board is not ready: {self.live.waiting}. {WAIT if self.live.state in _NOT_CURRENT else CHECK_AGAIN}"
+            return f"This board is not ready: {self.live.waiting}. {WAIT if self.waiting else STUCK if self.live.state in _NOT_CURRENT else CHECK_AGAIN}"
         if self.live.kind not in (FPGA, ASIC):
             return ("This board is not offered: its Raspberry Pi's boot check found it and could not read what it is. "
                     f"{CHECK_AGAIN}")

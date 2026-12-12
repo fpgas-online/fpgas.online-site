@@ -10,6 +10,7 @@ nothing; a board moved to another port keeps its page; a board the check could n
 """
 
 import datetime
+import re
 
 import pytest
 from django.contrib.staticfiles import finders
@@ -501,25 +502,39 @@ def test_a_board_that_restarts_is_waited_for_not_power_cycled_again(c, commander
     """Until 12 Dec 2026 the page of a board power-cycled two minutes ago said to power-cycle it, which starts the
     wait again."""
     m = checked_pi("pi-sw2-p3", ("tt", "tt-fpga", REAL_FPGA), "pass")
-    reload = '<meta http-equiv="refresh" content="30">'
 
     def page():
-        return c.get(f"/board/tt-{FPGA4}/").content.decode()
+        html = c.get(f"/board/tt-{FPGA4}/").content.decode()
+        waiting = re.search(r'id="tt-no-controls" data-waiting="(\w*)" data-again="30"', html)
+        # the script looks again (board.js); without scripts the browser does, at an address without a fragment
+        refresh = f'<noscript><meta http-equiv="refresh" content="30; url=/board/tt-{FPGA4}/"></noscript>'
+        assert (refresh in html) == ("This page looks again every 30 seconds" in html) == bool(waiting and waiting[1])
+        return waiting and waiting[1], html
 
-    assert reload not in page()  # it works: nobody's page goes from under them
-    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=timezone.now() - datetime.timedelta(minutes=4))
-    html = page()
-    assert reload in html and "This page looks again every 30 seconds" in html
+    def now(**fields):
+        Machine.objects.filter(pk=m.pk).update(**fields)
+        return page()
+
+    def ago(**time):
+        return timezone.now() - datetime.timedelta(**time)
+
+    assert page()[0] is None  # it works: nobody's page goes from under them
+    state, html = now(online=False, last_seen=ago(minutes=4))
+    assert state == "restarting" and boards.SILENT not in html
     assert "was last heard from 4\xa0minutes ago. If somebody pressed Power-cycle board, it is restarting" in html
-    assert boards.SILENT not in html
     # longer than any restart takes: it does not come back by itself, and the button is what is left
-    Machine.objects.filter(pk=m.pk).update(last_seen=timezone.now() - RESTART_WITHIN - datetime.timedelta(minutes=1))
-    html = page()
-    assert reload not in html and boards.SILENT in html and "looks again" not in html
-    # back, and its check runs
-    Machine.objects.filter(pk=m.pk).update(online=True, last_seen=timezone.now(), last_boot_id="b-next")
-    html = page()
-    assert reload in html and boards.WAIT in html
+    state, html = now(last_seen=timezone.now() - RESTART_WITHIN - datetime.timedelta(minutes=1))
+    assert state == "" and boards.SILENT in html
+    # back, and then its check runs
+    state, html = now(online=True, last_seen=timezone.now(), last_boot_id="b-next", booted_at=ago(minutes=1))
+    assert state == "starting" and boards.WAIT in html
+    check = BootEvent.objects.create(machine=m, boot_id="b-next", stage="fpga-verifying", detail={}, ts=timezone.now())
+    state, html = page()
+    assert state == "checking" and boards.WAIT in html
+    # a check that has not ended for longer than any takes
+    BootEvent.objects.filter(pk=check.pk).update(ts=ago(hours=5))
+    state, html = now(booted_at=ago(hours=5))
+    assert state == "" and boards.STUCK in html and boards.WAIT + "<" not in html
 
 
 @pytest.mark.django_db
