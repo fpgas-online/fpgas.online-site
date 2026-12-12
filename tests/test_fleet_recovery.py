@@ -150,6 +150,7 @@ def test_a_second_run_in_the_same_boot_does_not_cycle_again(cycled):
     {"result": "missing", "mode": "auto", "reason": "power-cycle=fail"},  # a sentence is not read
     {**KEPT, "board0_tests": ["power-cycle=fail"]},
     {**KEPT, "board0": 7},
+    {"result": "fail", "last_board0": KEPT["board0"], "last_board0_tests": KEPT["board0_tests"]},
 ])
 def test_nothing_else_is_cured_by_a_power_cycle(cycled, detail):
     report(machine("a1", "pi-sw2-p42"), detail)
@@ -168,6 +169,26 @@ def test_a_replayed_report_and_one_of_an_earlier_boot_start_nothing(cycled):
     BootEvent.objects.all().delete()
     report(m, KEPT, "b1")
     report(m, KEPT, "")
+    assert cycled == []
+
+
+def test_only_the_checks_own_report_starts_one_or_counts_as_a_pass(cycled):
+    m = machine("a1", "pi-sw2-p42")
+
+    def other(detail):
+        body = json.dumps({"stage": "fpga-test-finished", "boot_id": m.last_boot_id, "detail": detail}).encode()
+        consumer.dispatch("fpgas/welland/pi/a1/event", body)
+
+    other(KEPT)
+    assert cycled == []
+    report(m, KEPT)
+    other(PASSED)
+    report(m, KEPT)
+    assert len(cycled) == 1
+
+
+def test_a_pi_that_has_said_no_boot_id_is_not_power_cycled(cycled):
+    report(machine("a1", "pi-sw2-p42", boot_id=""), KEPT, "")
     assert cycled == []
 
 
