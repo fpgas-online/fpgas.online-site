@@ -6,19 +6,19 @@ Django web application for the [fpgas.online](https://fpgas.online) FPGA-as-a-Se
 
 This is the web frontend that lets users interact with remote FPGA boards. It provides real-time board status, demo execution, file uploads, and PoE switch management through a browser interface.
 
-## Django Apps
+## How it fits together
 
-| App | Purpose |
-|-----|---------|
-| `pibfpgas` | FPGA board listing, demo management, board models |
-| `pistat` | Real-time Pi status via WebSocket (board detection, camera, SSH) |
-| `pibdemos` | Demo execution on FPGA boards via SSH |
-| `pibup` | Bitstream and file upload to Pi boards |
-| `ttsite` | TinyTapeout board catalogue, board pages, Commander fork embedding |
+[The web application](docs/webapp.md) is the start of its documentation:
 
-The [fpgas-online-poe](https://github.com/fpgas-online/fpgas.online-poe) package provides the `snmp_switch` Django app for PoE switch control (installed as a dependency).
+- [The parts](docs/webapp/parts.md): the programs, the Django apps, the two host names, how a board gets onto the site, and the video.
+- [The URLs](docs/webapp/urls.md): what each URL does, what serves it, and what its answers mean.
+- [What a deploy does](docs/webapp/deploy.md): what is installed and written on the gateway, and what restarts.
 
-The PoE endpoints (`/snmp/status`, `/snmp/toggle`, `/snmp/power`) need no login: visitors use the boards, and Reset is part of that. Which ports they act on is `pibfpgas/poe.py` (named by `SNMP_SWITCH_PORT_POLICY` in `pib/settings.py`). On a site with a switches file (the per-port-VLAN switches; welland's and tinytapeout's hosts alike) **every access port is always switchable** (Tim, 16 Oct 2026: "All access ports should *always* be switchable"), whether a board registered on it or not and in any PoE state: an empty port, or a device that hung before it registered, is power-cycled from `/management/switches/` like a board's. Trunks, uplinks and ports outside a switch's access ports are refused with a 403 by the package itself, from the switches file, before the site is asked, and the site's policy checks the same bound again; the deploy check `pibfpgas.E001` refuses to run beside a package without it. A flat site (one switch, no switches file) has nothing that says which ports are access ports, so there a port is switched only if some machine in the fleet registry is registered on it (on a flat Tiny Tapeout host: a port a Pi reported a Tiny Tapeout board on), whatever state that board is in. After each switch a port is held (Tim, 17 Oct 2026): 10 s after it was switched off (`SNMP_SWITCH_ON_AFTER_OFF`), 60 s after it was switched on or reset (`SNMP_SWITCH_OFF_AFTER_ON`); a request inside the hold gets a 429 with "try again in N seconds", and the dashboard's button counts those seconds down. There is no other limit. Each port's hold is kept in redis, so that every gunicorn worker sees the same one.
+`pibdemos/` is in the package, but no setting and no URL uses it ([#49](https://github.com/fpgas-online/fpgas.online-site/issues/49), [#111](https://github.com/fpgas-online/fpgas.online-site/issues/111)).
+
+## Which switch ports may be switched
+
+The PoE endpoints (`/snmp/status`, `/snmp/toggle`, `/snmp/power`, `/snmp/link`) need no login: visitors use the boards, and Reset is part of that. Which ports they act on is `pibfpgas/poe.py` (named by `SNMP_SWITCH_PORT_POLICY` in `pib/settings.py`). On a site with a switches file (the per-port-VLAN switches; welland's and tinytapeout's hosts alike) **every access port is always switchable** (Tim, 16 Oct 2026: "All access ports should *always* be switchable"), whether a board registered on it or not and in any PoE state: an empty port, or a device that hung before it registered, is power-cycled from `/management/switches/` like a board's. Trunks, uplinks and ports outside a switch's access ports are refused with a 403 by the package itself, from the switches file, before the site is asked, and the site's policy checks the same bound again; the deploy check `pibfpgas.E001` refuses to run beside a package without it. A flat site (one switch, no switches file) has nothing that says which ports are access ports, so there a port is switched only if some machine in the fleet registry is registered on it (on a flat Tiny Tapeout host: a port a Pi reported a Tiny Tapeout board on), whatever state that board is in. After each switch a port is held (Tim, 17 Oct 2026): 10 s after it was switched off (`SNMP_SWITCH_ON_AFTER_OFF`), 60 s after it was switched on or reset (`SNMP_SWITCH_OFF_AFTER_ON`); a request inside the hold gets a 429 with "try again in N seconds", and the dashboard's button counts those seconds down. There is no other limit. Each port's hold is kept in redis, so that every gunicorn worker sees the same one.
 
 ## Fleet consumer and the switch dashboard
 
@@ -36,9 +36,9 @@ Each stored gateway record also goes out live: a line in the board page's status
 
 Gateway records are pruned as they arrive (at most once per 10 minutes per process; a prune that fails is logged and does not stop the record being pushed): for each (site, kind, switch, port) the newest record is kept, plus everything from the last `GATEWAY_RECORD_DAYS` days (default 7; overridable in `local_settings.py`).
 
-## Hosts
+## The Tiny Tapeout site
 
-The main application is served on `fpgas.online`. The Tiny Tapeout catalogue (`ttsite`) is served on the host named by the `TTSITE_HOST` Django setting -- it defaults to `tinytapeout.fpgas.online` in `pib/settings.py` and can be overridden in `pib/local_settings.py`. Routing is done by `ttsite.middleware.TTSiteHostMiddleware`, which compares the HTTP Host header against `TTSITE_HOST` and, on a match, points `request.urlconf` at `ttsite.urls`. Every other host keeps the project urlconf untouched.
+[The parts](docs/webapp/parts.md#two-sites-in-one-process) says how one process serves the Tiny Tapeout site and the site's own name. The host name of the Tiny Tapeout site is the setting `TTSITE_HOST`.
 
 ### Which boards the Tiny Tapeout site shows
 
@@ -59,37 +59,21 @@ uv run python manage.py ttsite_loadboards /etc/fpgas-online/tt-boards.yaml --pru
 
 `--prune` deletes rows whose slug is absent from the file; it refuses to run against an empty `tt_boards` list unless `--allow-empty` is also given. A file from before the catalogue was by USB serial (with `switch`, `port`, `enabled` and `commander`) still loads; those keys are not read.
 
-The `TTSITE_COMMANDER_VERSION` setting (also in `pib/settings.py`, overridable in `local_settings.py`) pins the embedded [Commander fork](https://github.com/fpgas-online/tt-commander-app) bundle version under `STATIC_URL`; when it is empty the board pages show a "bundle not deployed" notice instead of the Commander embed.
+The `TTSITE_COMMANDER_VERSION` setting (also in `pib/settings.py`, overridable in `local_settings.py`) pins the embedded [Commander fork](https://github.com/fpgas-online/tt-commander-app) bundle version under `STATIC_URL`; when it is empty the board pages show a "bundle not deployed" notice instead of the Commander embed. `TTSITE_COMMANDER_LEGACY_VERSION` pins the older bundle in the same way, for a board that reports an SDK older than 2.
 
-FPGA emulation boards (`kind: fpga`) additionally get a design gallery and an
-"Upload your own bitstream" form on their board page, backed by three thin
-proxies to the Pi daemon (`fpgas-online-tt`, port 8765) that pass the
-daemon's status code and JSON body through unchanged:
+An FPGA emulation board's page also has a design gallery, an "Upload your own bitstream" form and, where `TTSITE_LIBRARY_BASE_URL` is set, the VGA library. They call the `/api/board/` URLs, which pass most requests on to the `fpgas-tt` daemon on the Pi (port 8765): [the URLs and their answers](docs/webapp/urls.md#tinytapeoutfpgasonline).
 
-| URL | Daemon call |
-|---|---|
-| `GET /api/board/<slug>/designs` | `GET /designs` -- designs on the board merged with the demo metadata |
-| `POST /api/board/<slug>/designs/<name>/enable` | `POST /designs/<name>/enable` (JSON body `{"clock_hz"}` optional; an empty body is sent as `{}`) |
-| `POST /api/board/<slug>/bitstream` | `POST /bitstream` (multipart `name` + `file`; rejected here when > 256 KiB) |
-
-POSTs are CSRF-protected; the page sends the `csrftoken` cookie as
-`X-CSRFToken`. A board no Pi reports, and one that said it carries a chip, answer 404
-JSON; a board whose Pi has not named it in the boot it is running (restarting,
-checking, stopped) answers 503 `board not ready` with the reason; an
-unreachable Pi answers 502 `{"error": "Pi unreachable", "detail": ...}`.
 After a successful Run/upload the page calls the Commander embed's
 `refreshDesigns()` (embed bundle >= 0.2.0; older bundles are tolerated), so
 `TTSITE_COMMANDER_VERSION` should be `0.2.0` or newer for FPGA boards.
-
-Note: The `pistat` app's `ping` view still assumes the legacy `pi<N>` numbering scheme for resolving Pi IP addresses and does not yet support the new hyphenated hostname scheme.
 
 ## Tech Stack
 
 - Django 4.2+
 - Django Channels with Daphne (ASGI, WebSocket support)
-- Redis (channel layer backend; PoE power-cycle rate limit)
+- Redis (channel layer backend; how long a switch port is held; the VGA library load lock)
 - nginx (reverse proxy)
-- gunicorn + uvicorn (WSGI/ASGI workers)
+- gunicorn with uvicorn's worker class (the HTTP pages, over ASGI)
 
 ## Installation
 
@@ -107,27 +91,24 @@ pip install -e .
 
 ## Deployment
 
-This package is deployed by the [fpgas.online-infra](https://github.com/fpgas-online/fpgas.online-infra) Ansible `site` role, which:
+The `site` role of [fpgas.online-infra](https://github.com/fpgas-online/fpgas.online-infra) installs the tip of `main` on the gateway; a merge alone deploys nothing. [What a deploy does](docs/webapp/deploy.md) says what is installed, where the settings live and what restarts.
 
-1. Installs `fpgas-online-site` and `fpgas-online-poe[cli]` into a virtualenv
-2. Runs `manage.py migrate` and `collectstatic`
-3. Configures nginx, gunicorn, daphne, and uvicorn systemd services
-4. Sets up SSL via Let's Encrypt
-
-The app runs at `/srv/www/pib/` on the site's gateway.
-
-The wheel ships the `pib` project package (`settings.py`, `urls.py`, `asgi.py`, `asgi.base.py`) alongside the five Django apps; infra copies `settings.py`/`urls.py`/`asgi.py` into `/srv/www/pib/pib/` next to the Ansible-written `local_settings.py`. `pib/local_settings.py` is gitignored and is never packaged -- it only ever exists on the deploy host. `tests/` is excluded from the wheel.
+The wheel ships the `pib` project package (`settings.py`, `urls.py`, `asgi.py`, `asgi.base.py`) alongside the Django apps. `pib/local_settings.py` is gitignored and is never packaged -- it only ever exists on the deploy host. `tests/` is excluded from the wheel.
 
 ## Directory Structure
 
 ```
-pib/                    Django project (settings, urls, asgi)
-pibfpgas/src/pibfpgas/  FPGA board management app
-pistat/src/pistat/      Real-time status app (WebSocket consumers)
-pibdemos/src/pibdemos/  Demo execution app
-pibup/src/pibup/        File upload app
-manage.py               Django management script
-pyproject.toml          Package configuration
+pib/                          Django project (settings, urls, asgi)
+pibfpgas/src/pibfpgas/        Board list and board pages
+pistat/src/pistat/            Status log (views and WebSocket consumers)
+pibup/src/pibup/              File upload
+ttsite/src/ttsite/            Tiny Tapeout site
+fleet/src/fleet/              Registry of Pis, MQTT consumer, label files
+management/src/management/    Management pages and the Pis' pages
+pibdemos/src/pibdemos/        Not used (see above)
+docs/webapp.md, docs/webapp/  The web application's pages on docs.fpgas.online
+manage.py                     Django management script
+pyproject.toml                Package configuration
 ```
 
 ## Linting
