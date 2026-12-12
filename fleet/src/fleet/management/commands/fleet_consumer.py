@@ -9,7 +9,7 @@ import paho.mqtt.client as mqtt
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from fleet import consumer
+from fleet import consumer, recovery
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ class Command(BaseCommand):
     help = "Consume fleet registration/status/event and gateway port/lease messages from MQTT"
 
     def handle(self, *args, **options):
+        recovery.finish_interrupted()
         cfg = settings.FLEET_MQTT
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 

@@ -441,6 +441,7 @@ def test_the_mqtt_callback_passes_the_retain_flag(monkeypatch, retain):
     assert seen == [(PI + "status", b"{}", bool(retain))]
 
 
+@pytest.mark.django_db
 def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(monkeypatch, settings):
     """handle() hands the module's on_message to paho, and paho's own MQTTMessage carries the flag it passes."""
     import paho.mqtt.client as mqtt
