@@ -43,14 +43,18 @@ def register_document(doc, retained=False):
     `retained`: the broker's stored copy, handed to the consumer when it
     subscribes (the Pi publishes its registration retained), not something
     the Pi said now: it sets last_seen only for a machine new to the site
-    (the field is required), never moves it for a known one (site #119)."""
+    (the field is required), never moves it for a known one (site #119).
+
+    A null field is one the Pi could not read (fpgas.online-setup-pi, fleet-scripts/collect.py): a site or a
+    hostname that is null leaves the machine's as it is."""
     now = timezone.now()
-    connection = doc.get("connection", {})
-    defaults = {"site": connection.get("site", ""), "hostname": connection.get("hostname", "")}
+    connection = doc.get("connection") or {}
+    named = {name: connection.get(name, "") for name in ("site", "hostname")}
+    defaults = {name: value for name, value in named.items() if value is not None}
     machine, _ = Machine.objects.update_or_create(
         serial=doc["machine"]["serial"],
         defaults=defaults if retained else defaults | {"last_seen": now},
-        create_defaults=defaults | {"last_seen": now})
+        create_defaults={name: value or "" for name, value in named.items()} | {"last_seen": now})
     snapshot, created = machine.snapshots.get_or_create(
         fingerprint=fingerprint(doc), defaults={"document": doc})
     if not created:
