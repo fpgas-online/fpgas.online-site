@@ -165,7 +165,7 @@ class RootCell:
     text: str
     title: str
     sort: int
-    old: bool = False  # another Pi reports a newer one
+    old: bool = False  # a Pi that is here reports a newer one
 
 
 def _built(build):
@@ -181,14 +181,18 @@ def root_cell(machine, newest=None):
     if build is None:
         return RootCell("–", "its registration names no root", 0), ""
     old = newest is not None and build.built < newest.built
-    title = rootbuild.words(build) + (f"; older than the newest root a Pi reports ({_built(newest)})" if old else "")
+    title = timezone.localtime(build.built).strftime("%Y-%m-%d %H:%M:%S %Z") + ", " + rootbuild.words(build)
+    title += f"; older than the newest root a Pi here reports ({_built(newest)})" if old else ""
     return RootCell(_built(build), title, int(build.built.timestamp()), old), ""
 
 
 def _newest_root(hosts):
-    """The newest root the Pis report; one that cannot be read is said in its own row."""
+    """The newest root of the Pis that are here: a missing Pi reports nothing now, whatever it last said. One that
+    cannot be read is said in its own row."""
     builds = []
     for host in hosts:
+        if host.condition == MISSING:
+            continue
         try:
             builds.append(rootbuild.of(host.machine))
         except ValueError:
@@ -396,7 +400,7 @@ def _port(host, observed):
 def _line(host, now, pages, columns, detail, observed=None, planned=None, newest_root=None):
     fields = fpga.pi_fields(host.machine)
     notes = [fields.note] if fields.note else []
-    root, root_note = root_cell(host.machine, newest_root)
+    root, root_note = root_cell(host.machine, None if host.condition == MISSING else newest_root)
     if root_note:
         notes.append(root_note)
     # a board name the page does not know is said, loud, in Notes: the Board cell's "other" is not a value
@@ -481,8 +485,8 @@ def _page(request):
     off["reload"] = "off"
     return render(request, "management/fpgas.html", {
         "summary": table, "total": total, "everything": everything, "rows": shown,
-        # no column of dashes while no Pi's root says which image it is (#43)
-        "roots": newest_root is not None,
+        # no column of dashes while no Pi shown names its root (#43)
+        "roots": any(line.root.sort for line in shown),
         "tables": [(title, lines) for title, lines in (("", present), ("Missing", missing)) if lines],
         "groups": [(group, len(names), ", ".join(names)) for group, names in groups],
         # a check the docs have no section for says so in its header's title (it sits under "not grouped" too)

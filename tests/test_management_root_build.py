@@ -4,6 +4,7 @@ machine.json, from the registration's software.nfsroot_build (fpgas.online-setup
 import datetime
 import json
 import re
+from types import SimpleNamespace
 
 import pytest
 from django.test import Client
@@ -52,12 +53,37 @@ def fleet(db):
 def test_the_table_shows_each_pis_root_and_marks_one_older_than_the_newest(fleet):
     html = get("/fleet/").content.decode()
     attrs, text = cell(html, fleet["pi-sw2-p42"].serial)
-    assert "mgmt-root-old" not in attrs and "image bookworm-armhf-20261212-1493440, commit 1493440" in attrs and "12 Dec 13:30" in text  # in the site's own zone
+    assert "mgmt-root-old" not in attrs and "2026-12-12 13:30:00 ACDT, image bookworm-armhf-20261212-1493440, commit 1493440" in attrs and "12 Dec 13:30" in text  # in the site's own zone
     attrs, text = cell(html, fleet["pi-sw2-p33"].serial)
     assert "mgmt-root-old" in attrs and "b2ae09f" in attrs and "10 Dec 13:30" in text
-    assert "older than the newest root a Pi reports (12 Dec 13:30)" in attrs and "older" in text  # not by colour alone
+    assert "older than the newest root a Pi here reports (12 Dec 13:30)" in attrs and "older" in text  # not by colour alone
     attrs, text = cell(html, fleet["pi-sw2-p46"].serial)
     assert "mgmt-root-old" not in attrs and text == "–" and "its registration names no root" in attrs
+
+
+def test_a_missing_pi_neither_sets_the_newest_root_nor_is_marked(db):
+    """It reports nothing now: a live Pi is not old because a Pi that left once ran a newer root."""
+    here = register(pi("pi-sw2-p33", REAL["pi-sw2-p46"]), OLD)
+    gone = register(pi("pi-sw2-p42", REAL["pi-sw2-p46"], seen_ago=60 * 7), NEW)
+    older_gone = register(pi("pi-sw2-p46", REAL["pi-sw2-p46"], seen_ago=60 * 7), {**OLD, "built": "2026-11-01T00:00:00+00:00"})
+    html = get("/fleet/").content.decode()
+    for m in (here, gone, older_gone):
+        assert "mgmt-root-old" not in cell(html, m.serial)[0]
+    assert html.count('<td colspan="11">') == 2  # the table of the missing Pis has the column too
+
+
+def test_a_filter_keeps_the_mark_of_an_old_root(fleet):
+    """The newest is of every Pi that is here, also one the filter hides."""
+    other = register(pi("pi-sw2-p47", REAL["pi-sw2-p33"]), OLD)
+    html = get("/fleet/?condition=attention").content.decode()
+    assert fleet["pi-sw2-p42"].serial not in html and "mgmt-root-old" in cell(html, other.serial)[0]
+
+
+def test_two_builds_of_the_same_time_are_both_the_newest(db):
+    pis = [register(pi(n, REAL["pi-sw2-p46"]), {**NEW, "commit": c}) for n, c in
+           (("pi-sw2-p33", "aaaaaaa"), ("pi-sw2-p42", "bbbbbbb"))]
+    html = get("/fleet/").content.decode()
+    assert all("mgmt-root-old" not in cell(html, m.serial)[0] for m in pis)
 
 
 def test_the_root_column_sorts_by_when_the_root_was_built(fleet):
@@ -112,6 +138,21 @@ def test_a_root_record_that_cannot_be_read_is_said_and_the_pages_stand(sent, why
     assert "cannot be read" in get(f"/fleet/{m.serial}/").content.decode()
     root = next(r["root"] for r in get("/fleet/registry.json").json()["machines"] if r["serial"] == m.serial)
     assert root["built"] is None and root["commit"] is None and why in root["error"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("sent", [7, ["x"], {"a": 1}, True, "[" * 100_000, "\ud800", "x" * 1_000_000,
+                                  '{"built": 1' + "0" * 5000 + ', "commit": "b2ae09f"}',
+                                  '{"built": "2999-01-01T00:00:00+00:00", "commit": "b2ae09f"}',
+                                  '{"built": "0001-01-01T00:00:00+14:00", "commit": "b2ae09f"}',
+                                  '{"built": "2026-12-12T03:00:00+00:00", "commit": "b2ae09f", "image": ".-x"}',
+                                  '{"built": "2026-12-12T03:00:00+00:00", "commit": "b2ae09f", "image": '
+                                  + "[" * 900 + "]" * 900 + "}"])
+def test_whatever_a_pi_sends_is_a_value_error_with_a_short_message(sent):
+    m = SimpleNamespace(latest_snapshot=SimpleNamespace(document={"software": {"nfsroot_build": sent}}))
+    with pytest.raises(ValueError, match="^root record: ") as caught:
+        rootbuild.of(m)
+    assert len(str(caught.value)) < 500 and rootbuild.entry(m)["error"] == str(caught.value)
 
 
 @pytest.mark.django_db

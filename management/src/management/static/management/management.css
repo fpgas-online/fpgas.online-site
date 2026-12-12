@@ -333,8 +333,8 @@
 .mgmt-test-fail, .mgmt-test-fail a { color: var(--m-bad); font-weight: 700; }
 .mgmt-test-none { color: var(--m-faint); }
 .mgmt-test-notrun { color: var(--m-warn); font-weight: 700; }
-/* a root older than the newest one a Pi reports (#43) */
-.mgmt-hosts td.mgmt-root-old { color: var(--m-warn); }
+/* a root older than the newest one a Pi that is here reports (#43) */
+.mgmt-hosts td.mgmt-root-old { color: var(--m-warn); font-weight: 700; }
 /* a mark that links its check's docs page keeps its state's colour, not a link's (#132) */
 .mgmt-test-pass a, .mgmt-test-fail a, .mgmt-test-notrun a, .mgmt-test-none a { color: inherit; }
 /* #127: the State is one character, coloured as the summary's badges, the word on hover and for a screen reader */
