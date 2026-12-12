@@ -60,13 +60,36 @@ class BootEvent(models.Model):
         indexes = [models.Index(fields=["machine", "stage"], name="fleet_boote_machine_stage")]
 
 
+class SitePowerCycle(models.Model):
+    """A power cycle of a machine's switch port that the site did by itself (fleet.recovery, #204). Not a BootEvent:
+    those are what the Pis say, and the broker takes them from anyone on the Pis' network."""
+
+    # STARTED: the port may be off, and the consumer switches it on until the switch confirms that. Then it is FAILED:
+    # whether the Pi lost its power is not known. ABANDONED: no answer in a day, the port may still be off. NOT_SENT:
+    # nothing went to the switch.
+    STARTED, DONE, FAILED, ABANDONED, NOT_SENT = RESULTS = ("started", "done", "failed", "abandoned", "not-sent")
+
+    machine = models.ForeignKey(Machine, on_delete=models.CASCADE, related_name="site_power_cycles")
+    event = models.ForeignKey(BootEvent, on_delete=models.CASCADE, related_name="+")  # the report that asked for it
+    switch = models.PositiveIntegerField()
+    port = models.PositiveIntegerField()
+    reason = models.CharField(max_length=200)
+    result = models.CharField(max_length=10, choices=[(r, r) for r in RESULTS], default=STARTED)
+    at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["id"]
+
+
 class GatewayRecord(models.Model):
     """One record the site's gateway published about a board port: a link change (kind "port", from the switch
-    poller) or a DHCP lease event (kind "lease", from dnsmasq's script). `doc` is the record as published and
-    validated (services.parse_gateway_record); the columns are the parts a query needs. `machine` is the Pi it was
-    matched to (by MAC first, else by hostname), or None when none is registered yet."""
+    poller), a DHCP lease event or the netboot files sent to it (kinds "lease" and "netboot", from dnsmasq's script).
+    `doc` is the record as published and validated (services.parse_gateway_record); the columns are the parts a query
+    needs. `machine` is the Pi it was matched to (by MAC first, else by hostname), or None when none is registered yet.
+    A port has one netboot record, updated with each file (services.netboot_file), and it has no machine: dnsmasq does
+    not say which device asked."""
 
-    KINDS = ("port", "lease")
+    KINDS = ("port", "lease", "netboot")
 
     site = models.CharField(max_length=32)
     kind = models.CharField(max_length=8, choices=[(k, k) for k in KINDS])

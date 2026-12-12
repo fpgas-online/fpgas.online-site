@@ -7,6 +7,7 @@ implementation: canonical JSON (sorted keys, compact separators) → SHA-256.
 
 import datetime
 import hashlib
+import ipaddress
 import json
 import logging
 import re
@@ -20,6 +21,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from .models import BootEvent, GatewayRecord, Machine
+from .timeago import FUTURE_SLACK
 
 log = logging.getLogger(__name__)
 
@@ -204,17 +206,40 @@ OPERATIONAL, ATTENTION, MISSING, UNKNOWN = "operational", "attention", "missing"
 CONDITIONS = (OPERATIONAL, ATTENTION, MISSING, UNKNOWN)
 
 
-def condition(state, has_checked_in, last_seen, now=None):
+# How fresh the gateway's last DHCPACK to a Pi must be for asking_for_address: a Pi that cannot finish starting asks
+# at every try (a try takes a minute or two), and one that runs renews its lease every few minutes.
+ASKING_WITHIN = datetime.timedelta(minutes=10)
+
+
+def asking_for_address(serials=None, now=None):
+    """{serial: when} of the machines that have stopped checking in while the gateway still gives them an address,
+    and when it last did (fpgas.online-infra#316). Such a Pi has power and a link, so it is not missing: it restarts
+    over and over, or its start stops before the fleet agent runs, or it runs and only its agent has died. Nothing
+    here can tell those apart. An ACK counts only CHECKED_IN_WITHIN after the last beat, so a Pi that was switched
+    off just after renewing its lease is not one; and only with a MAC, the Pi's own: a record without one is matched
+    by its port's name (match_machine), so it could be anybody's on that port. The ACK's time is the gateway's clock,
+    the beat's the site's."""
+    now = now or timezone.now()
+    acks = _of(GatewayRecord.objects.filter(kind="lease", at__gte=now - ASKING_WITHIN, mac__isnull=False,
+                                            machine__isnull=False, doc__acked_at__isnull=False)
+               .exclude(doc__acked_at=None)
+               .filter(at__gt=F("machine__last_seen") + CHECKED_IN_WITHIN), serials)
+    return dict(acks.order_by().values("machine__serial").annotate(newest=Max("at"))
+                .values_list("machine__serial", "newest"))
+
+
+def condition(state, has_checked_in, last_seen, now=None, asking=False):
     """How a registered machine is doing, for the management pages (#68), by the one rule that offers it
     (is_offered): OPERATIONAL when it is offered; MISSING when it has not checked in for MISSING_AFTER;
     UNKNOWN when it checks in and its FPGA check has not finished this boot (not started, or running);
     otherwise ATTENTION: it checks in and its check failed, could not finish or sent what cannot be read, or it
-    has stopped checking in within MISSING_AFTER. So a machine that needs attention is one that is not offered
+    has stopped checking in within MISSING_AFTER, or longer ago while it is `asking`
+    (asking_for_address). So a machine that needs attention is one that is not offered
     and should be."""
     if is_offered(state, has_checked_in):
         return OPERATIONAL
     now = now or timezone.now()
-    if not has_checked_in and (last_seen is None or now - last_seen > MISSING_AFTER):
+    if not has_checked_in and not asking and (last_seen is None or now - last_seen > MISSING_AFTER):
         return MISSING
     if has_checked_in and state in ("", "verifying"):
         return UNKNOWN
@@ -452,12 +477,21 @@ def naming(texts):
     return set(events.order_by().values_list("machine__serial", flat=True).distinct())
 
 
-# --- the gateway's records (switch poller: fpgas/<site>/gw/port; dnsmasq script: fpgas/<site>/gw/lease) ---
+# --- the gateway's records (switch poller: fpgas/<site>/gw/port; dnsmasq script: fpgas/<site>/gw/lease and /netboot) ---
 
 PORT_LINKS = ("up", "down", "bounced")
 LEASE_EVENTS = ("add", "old", "del", "released")
 LEASE_CAUSES = ("link-down", "power-cycle", "power-off", "down-port")
 _GATEWAY_HOSTNAME = re.compile(r"pi-sw[0-9]+-p[0-9]+")
+
+
+_NETBOOT_FILE = re.compile(r"[A-Za-z0-9._+-]{1,255}")
+# a Pi's kernel*.img, an Orange Pi's vmlinuz
+_KERNEL_FILE = re.compile(r"kernel.*\.img|vmlinuz.*")
+# the first file a Pi 3 or older fetches: it begins a boot
+_FIRST_FILE = "bootcode.bin"
+# a file this long after the one before it belongs to another boot
+NETBOOT_GAP_SECONDS = 120
 
 
 def _is_int(value):
@@ -481,7 +515,7 @@ def _is_epoch(value):
 
 
 def parse_gateway_record(kind, doc):
-    """The validated `doc` of a gateway record of `kind` ("port" or "lease") and its time, as (doc, at). Raises
+    """The validated `doc` of a gateway record of `kind` ("port", "lease" or "netboot") and its time, as (doc, at). Raises
     ValueError saying what is wrong: the record is strict (schema 1, each field its type and values), so one that is
     not is dropped by the caller, never stored in part."""
     if not _is_int(doc.get("schema")) or doc["schema"] != 1:
@@ -505,6 +539,17 @@ def parse_gateway_record(kind, doc):
             raise ValueError(f"link {doc.get('link')!r} is not one of {PORT_LINKS}")
         if host is None:
             raise ValueError("a port record needs a hostname")
+        return doc, at
+    if kind == "netboot":
+        if not (isinstance(doc.get("file"), str) and _NETBOOT_FILE.fullmatch(doc["file"])):
+            raise ValueError(f"file {doc.get('file')!r} is not a file name")
+        if not (_is_int(doc.get("bytes")) and doc["bytes"] >= 0):
+            raise ValueError(f"bytes {doc.get('bytes')!r} is not a whole number")
+        if not isinstance(doc.get("address"), str):
+            raise ValueError("address is not a string")
+        ipaddress.ip_address(doc["address"])  # ValueError when it is not one
+        if at > timezone.now() + FUTURE_SLACK:  # it would be its port's newest until then (netboot_file)
+            raise ValueError(f"at {doc['at']!r} is in the future")
         return doc, at
     if doc.get("event") not in LEASE_EVENTS:
         raise ValueError(f"event {doc.get('event')!r} is not one of {LEASE_EVENTS}")
@@ -568,17 +613,59 @@ def prune_gateway_records():
     return deleted
 
 
+def netboot_file(site, doc, at):
+    """Keep one sent file (a validated netboot record) as its port's newest. One row a port, updated in place: its `at`
+    and doc["file"] are the last file's, and doc["kernel_at"] is when a kernel was sent in that boot, or None.
+
+    Another boot begins with bootcode.bin (a Pi 3 or older), with the first file after a DHCPACK on the port (every
+    device asks for an address before its first file, and none between two files but a Pi 3, after bootcode.bin), or
+    NETBOOT_GAP_SECONDS after the last file. A record older than the newest, or the same again, changes nothing."""
+    port = {"site": site, "switch": doc["switch"], "port": doc["port"]}
+    row = GatewayRecord.objects.filter(kind="netboot", machine=None, **port).order_by("-id").first()
+    if row is not None and (at < row.at or (at == row.at and doc["file"] == row.doc["file"])):
+        return row
+    kernel_at = doc["at"] if _KERNEL_FILE.fullmatch(doc["file"]) else None
+    if row is None:
+        return GatewayRecord.objects.create(kind="netboot", hostname=doc.get("hostname") or "", at=at,
+                                            doc={"file": doc["file"], "kernel_at": kernel_at}, **port)
+    another_boot = (
+        doc["file"] == _FIRST_FILE or (at - row.at).total_seconds() > NETBOOT_GAP_SECONDS
+        or GatewayRecord.objects.filter(kind="lease", at__gt=row.at, at__lte=at, doc__acked_at__isnull=False, **port)
+        .exclude(doc__acked_at=None).exists())
+    row.doc = {"file": doc["file"], "kernel_at": kernel_at or (None if another_boot else row.doc["kernel_at"])}
+    row.at = at
+    row.save(update_fields=["at", "doc"])
+    return row
+
+
+def latest_netboots(**port):
+    """{(switch, port): GatewayRecord} of the newest netboot file on each port (netboot_file), or on the one given
+    (switch=, port=)."""
+    return {(r.switch, r.port): r for r in GatewayRecord.objects.filter(kind="netboot", machine=None, **port)}
+
+
+def latest_unregistered_acks(**port):
+    """{(switch, port): time} of the gateway's newest DHCPACK to a device that was not registered, on each port or on
+    the one given (switch=, port=)."""
+    acks = (GatewayRecord.objects.filter(kind="lease", machine=None, doc__acked_at__isnull=False, **port)
+            .exclude(doc__acked_at=None).order_by().values_list("switch", "port").annotate(last=Max("at")))
+    return {(switch, port): last for switch, port, last in acks}
+
+
 def gateway_record(site, kind, doc):
     """Validate and store one gateway record, matched to its machine; then prune the old ones (at most once per
     PRUNE_EVERY_SECONDS per process). Returns the GatewayRecord; ValueError when the record is not valid (nothing is
     stored)."""
     global _last_prune
     doc, at = parse_gateway_record(kind, doc)
-    mac = doc.get("mac") or None
-    hostname = doc.get("hostname")
-    record = GatewayRecord.objects.create(
-        site=site, kind=kind, switch=doc.get("switch"), port=doc.get("port"), hostname=hostname or "", mac=mac,
-        at=at, doc=doc, machine=match_machine(mac, hostname))
+    if kind == "netboot":
+        record = netboot_file(site, doc, at)
+    else:
+        mac = doc.get("mac") or None
+        hostname = doc.get("hostname")
+        record = GatewayRecord.objects.create(
+            site=site, kind=kind, switch=doc.get("switch"), port=doc.get("port"), hostname=hostname or "", mac=mac,
+            at=at, doc=doc, machine=match_machine(mac, hostname))
     if _last_prune is None or time.monotonic() - _last_prune >= PRUNE_EVERY_SECONDS:
         _last_prune = time.monotonic()
         try:

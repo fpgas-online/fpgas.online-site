@@ -14,13 +14,13 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from pistat.consumers import SWITCH_EVENTS_GROUP
 
-from . import services
+from . import recovery, services
 
 log = logging.getLogger(__name__)
 
 KINDS = ("registration", "status", "event")
 # The gateway's own records (the switch poller's, dnsmasq's script's): fpgas/<site>/gw/<kind>
-GATEWAY_KINDS = ("port", "lease")
+GATEWAY_KINDS = ("port", "lease", "netboot")
 
 # A Pi's short hostname, in its one spelling (as pibfpgas.pis reads it):
 # pi-sw<s>-p<p>, or pi<p> at a flat site.
@@ -71,7 +71,9 @@ def _gateway_text(record):
 
 def _bridge_gateway(record):
     """Mirror a stored gateway record into the board page's status log, and a port record into the switch
-    dashboard's group."""
+    dashboard's group. A netboot record goes to neither: one boot sends tens of files, and the dashboard reads them."""
+    if record.kind == "netboot":
+        return
     group = _widget_group(record.hostname)
     if group is not None:
         text = _gateway_text(record)
@@ -137,4 +139,6 @@ def dispatch(topic, payload, retained=False):
     event = services.boot_event(serial, doc)
     if event is not None:
         _bridge(event.machine.hostname, event.stage)
+        if not retained:  # a replayed old report is no reason to restart the Pi
+            recovery.power_cycle_once(event)
     return "event"

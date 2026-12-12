@@ -29,7 +29,7 @@ Three more programs on the gateway work behind these:
 | Program | What it is | systemd unit | What it does here |
 |---|---|---|---|
 | mosquitto | A broker for MQTT, a protocol for short messages | `mosquitto.service` | Takes the messages the Pis send about themselves |
-| `fleet_consumer` | A command of the web application | `fleet-consumer.service` | Reads those messages, stores them, and passes the boot stages to the open pages |
+| `fleet_consumer` | A command of the web application | `fleet-consumer.service` | Reads those messages, stores them, and passes the boot stages to the open pages. It also [power cycles a Pi's port by itself](#a-power-cycle-by-the-site-itself) in one case |
 | redis | A store in memory | `redis-server.service` | Holds what several processes share |
 
 gunicorn and daphne are separate processes, so they pass messages to each other through redis. An example is Reset on a
@@ -45,7 +45,7 @@ terminal.
 | `pistat` | The status box of a board page. It sends a Pi's boot stages, the answers to a ping and the visitors' lines to the open pages. | nothing |
 | `pibup` | The upload form. It copies the file to the Pi over ssh, into `Uploads`. | nothing |
 | `ttsite` | The whole Tiny Tapeout site, and the calls it passes to the `fpgas-tt` daemon on a Pi. | the Tiny Tapeout catalogue |
-| `fleet` | The registry of Pis: what each one registered, and what its boot check reported. It also serves the label files. | the Pis, their boot events, and the gateway's port and lease records |
+| `fleet` | The registry of Pis: what each one registered, and what its boot check reported. It also serves the label files. | the Pis, their boot events, the gateway's port, lease and netboot records, and the power cycles the site has done by itself |
 | `management` | The management pages, `/management/`, and the pages of the Pis, `/fleet/`. | nothing |
 | `snmp_switch` | Power and link of a switch port, `/snmp/`, and the poller that reports link changes. | nothing |
 
@@ -54,6 +54,16 @@ installs as a dependency. The other six are in fpgas.online-site.
 
 The stored tables are in one SQLite file, `/srv/www/pib/db.sqlite3`. What several processes share is in redis: messages
 to the open pages, the holds on switch ports, and the lock on a library load.
+
+## A power cycle by the site itself
+
+An Acorn's FPGA can keep its old design when its Pi restarts. The Pi's boot check then fails its `power-cycle` test, and
+`fleet_consumer` power cycles the Pi's switch port, once. It does so again only after that test has passed. The page of
+the Pi under `/fleet/` says when it was done and why.
+
+Only the first check of a boot counts, and only in the 15 minutes after the Pi started. A check that a visitor runs later
+starts nothing. While the file `/etc/fpgas/no-site-power-cycle` exists on the gateway, the site does none of this. The
+code is `fleet/recovery.py`.
 
 ## Two sites in one process
 

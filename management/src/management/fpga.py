@@ -15,6 +15,7 @@ from fleet.services import (
     MAX_BOARDS,
     SETUP_PORT_REASON,
     _reported_boards,
+    asking_for_address,
     checked_in,
     condition,
     on_setup_port,
@@ -309,6 +310,7 @@ class Host:
     checked_in: bool = False
     pi: Pi | None = None
     registered_kinds: list = field(default_factory=list)  # the board kinds its registration names, as it named them
+    asking_at: object = None  # the gateway's last ACK, for one that asks and does not check in (asking_for_address)
     setup_port: bool = False  # registered on the setup / config port (fleet.services.on_setup_port): never offered
 
     @property
@@ -352,6 +354,9 @@ class Host:
         if self.setup_port:
             return SETUP_PORT_REASON
         if not self.checked_in:
+            if self.asking_at:
+                return ("it has stopped checking in, but the gateway still gives it an address: it keeps restarting, "
+                        "its start does not finish, or its fleet agent has died")
             return "it has stopped checking in"
         if self.state == "":
             return "its boot check has not started this boot"
@@ -409,6 +414,7 @@ def hosts(now=None, serials=None):
         else:
             checks[serial] = ("unknown", {}, ts)
     rows = []
+    asking = asking_for_address(serials, now)
     machines = Machine.objects.select_related("latest_snapshot").order_by("hostname", "serial")
     for m in machines if serials is None else machines.filter(serial__in=list(serials)):
         state, detail, ts = checks.get(m.serial, ("", {}, None))
@@ -421,7 +427,9 @@ def hosts(now=None, serials=None):
             kinds = _snapshot_kinds(m.latest_snapshot.document if m.latest_snapshot else {})
             board_type = " + ".join(dict.fromkeys(SNAPSHOT_KINDS.get(k, OTHER) for k in kinds if k)) or NO_BOARD
         has_checked_in = m.serial in live
-        rows.append(Host(machine=m, condition=condition(state, has_checked_in, m.last_seen, now), state=state,
+        asking_at = None if has_checked_in else asking.get(m.serial)
+        rows.append(Host(machine=m, state=state, asking_at=asking_at,
+                         condition=condition(state, has_checked_in, m.last_seen, now, asking_at is not None),
                          checked=ts, boards=boards, board_type=board_type, checked_in=has_checked_in,
                          registered_kinds=list(dict.fromkeys(_text(k, 40) for k in kinds if k)),
                          pi=Pi.from_hostname(m.hostname.split(".")[0]) if m.hostname else None,

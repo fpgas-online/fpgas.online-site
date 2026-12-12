@@ -60,6 +60,11 @@ newest n console lines (default: all, as the page). Unknown parameters are ignor
 The page and the JSON must come from the same code path (one function builds the data, the page
 renders it, the JSON returns it), so they cannot drift.
 
+## Added since
+
+- `machine.site_power_cycle` (12 December 2026, issue #204): the newest power cycle of the host's port that the site did
+  by itself, `{"at", "result", "reason"}` or null.
+
 ## As built (2026-11-27)
 
 The view's docstring (`management.views.machine.machine_json`) is the contract; it adds to the shape above

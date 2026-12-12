@@ -94,6 +94,9 @@ RELEASED_V6 = {"schema": 1, "switch": 2, "port": 9, "hostname": "pi-sw2-p9", "at
                "cause": "link-down"}
 RELEASED_V4 = {**RELEASED_V6, "family": 4, "address": "10.2.9.2", "mac": "88:a2:9e:45:85:77",
                "cause": "power-cycle"}
+# fpgas-lease-event's netboot_record() for dnsmasq's "tftp"
+NETBOOT = {"schema": 1, "switch": 2, "port": 9, "hostname": "pi-sw2-p9", "at": "2026-10-14T01:02:04+00:00",
+           "file": "bootcode.bin", "bytes": 52624, "address": "10.2.9.2", "interface": "v2209"}
 GW = "fpgas/welland/gw/"
 
 
@@ -460,7 +463,10 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
 
     settings.FLEET_MQTT = {"host": "127.0.0.1", "port": 1883}
     monkeypatch.setattr(fleet_consumer.mqtt, "Client", FakeClient)
+    finished = []
+    monkeypatch.setattr(fleet_consumer.recovery, "finish_interrupted", lambda: finished.append(len(made)))
     fleet_consumer.Command().handle()
+    assert finished == [0]  # before it listens: a port left off is switched on first (fleet.recovery)
     assert made[0].on_message is fleet_consumer.on_message
 
     seen = []
@@ -471,3 +477,93 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
     msg.retain = True
     fleet_consumer.on_message(None, None, msg)
     assert seen == [True]
+
+
+# --- fpgas/<site>/gw/netboot: one row a port, the newest file (site #196) ---
+
+
+def netboot(file, at, **over):
+    assert send("netboot", {**NETBOOT, "file": file, "at": f"2026-10-14T{at}+00:00", **over}) == "gw/netboot"
+
+
+def ack(at):
+    iso = f"2026-10-14T{at}+00:00"
+    assert send("lease", {**LEASE, "at": iso, "acked_at": iso}) == "gw/lease"
+
+
+def newest():
+    """(last file, its time, whether a kernel was sent in that boot) of the one port with a netboot record."""
+    (record,) = GatewayRecord.objects.filter(kind="netboot")
+    return record.doc["file"], record.at.strftime("%H:%M:%S"), bool(record.doc["kernel_at"])
+
+
+@pytest.mark.django_db
+def test_the_files_of_a_boot_are_one_row_with_the_last_file_and_the_kernel():
+    netboot("bootcode.bin", "01:00:00")
+    record = GatewayRecord.objects.get()
+    assert (record.kind, record.switch, record.port, record.hostname, record.machine) == (
+        "netboot", 2, 9, "pi-sw2-p9", None)
+    assert newest() == ("bootcode.bin", "01:00:00", False)
+    netboot("kernel8.img", "01:00:30")
+    netboot("bcm2710-rpi-3-b.dtb", "01:02:30")  # exactly the gap after the file before it: the same boot
+    assert newest() == ("bcm2710-rpi-3-b.dtb", "01:02:30", True)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kernel", ["kernel8.img", "kernel_2712.img", "vmlinuz", "vmlinuz-6.12-sunxi"])
+def test_each_boards_kernel_is_known_by_its_name(kernel):
+    netboot(kernel, "01:00:00")
+    assert newest()[2] is True
+
+
+@pytest.mark.django_db
+def test_bootcode_bin_begins_another_boot_at_once():
+    netboot("kernel8.img", "01:00:10")
+    netboot("bootcode.bin", "01:00:11")
+    assert newest() == ("bootcode.bin", "01:00:11", False)
+
+
+@pytest.mark.django_db
+def test_a_pi_4_that_restarts_each_minute_begins_another_boot_with_each_lease():
+    ack("01:00:00")
+    netboot("config.txt", "01:00:01")
+    netboot("kernel8.img", "01:00:10")
+    assert newest()[2] is True
+    ack("01:01:00")
+    netboot("config.txt", "01:01:01")
+    assert newest() == ("config.txt", "01:01:01", False)
+
+
+@pytest.mark.django_db
+def test_a_file_after_the_gap_belongs_to_another_boot():
+    netboot("kernel8.img", "01:00:00")
+    netboot("config.txt", "01:02:01")
+    assert newest() == ("config.txt", "01:02:01", False)
+
+
+@pytest.mark.django_db
+def test_a_late_record_and_the_same_one_again_change_nothing():
+    netboot("bootcode.bin", "01:00:00")
+    netboot("start.elf", "01:00:05")
+    netboot("kernel8.img", "01:00:09")
+    netboot("kernel8.img", "01:00:09")
+    netboot("bootcode.bin", "01:00:00")
+    assert newest() == ("kernel8.img", "01:00:09", True)
+
+
+@pytest.mark.django_db
+def test_each_port_has_its_own_row():
+    netboot("bootcode.bin", "01:00:00")
+    netboot("start4.elf", "01:00:01", port=10, hostname="pi-sw2-p10")
+    assert {k: r.doc["file"] for k, r in services.latest_netboots().items()} == {
+        (2, 9): "bootcode.bin", (2, 10): "start4.elf"}
+    assert list(services.latest_netboots(switch=2, port=10)) == [(2, 10)]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad", [{"file": None}, {"file": ""}, {"file": "a/b"}, {"file": "<b>"}, {"switch": None},
+                                 {"port": "9"}, {"at": "yesterday"},
+                                 {"at": "2999-01-01T00:00:00+00:00"}, {"bytes": {"a": 1}}, {"bytes": -1},
+                                 {"address": None}, {"address": 5}, {"address": "x" * 1000}])
+def test_a_netboot_record_that_is_not_right_is_dropped(bad):
+    assert send("netboot", {**NETBOOT, **bad}) == "ignored" and not GatewayRecord.objects.exists()
