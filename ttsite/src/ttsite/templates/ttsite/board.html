@@ -18,8 +18,8 @@
     {% if board.chip_url %}<a href="{{ board.chip_url }}" target="_blank" rel="noopener">{{ board.shuttle }} chip page &#8599;</a>{% endif %}
     {% if live %}<span id="tt-status" class="tt-pill tt-pill--unknown">status&hellip;</span>
     {% elif not board.carriers %}<span class="tt-pill tt-pill--soon">not connected</span>{% endif %}
-    {% if can_power_cycle %}<button id="tt-power" class="tt-btn tt-btn--warn" title="Toggle PoE on the switch port this board's Pi is on now (switch {{ board.switch }} port {{ board.port }})">Power-cycle board</button>{% endif %}
-    {% if live %}<button id="refresh-tt-video" class="tt-btn">Reset video</button>{% endif %}
+    {% if live %}<div class="tt-board-controls">{% if can_power_cycle %}<button id="tt-power" class="tt-btn tt-btn--warn" title="Toggle PoE on the switch port this board's Pi is on now (switch {{ board.switch }} port {{ board.port }})">Power-cycle board</button>{% endif %}
+    <button id="refresh-tt-video" class="tt-btn">Reset video</button></div>{% endif %}
   </header>
   {% if board.how_to %}<p class="tt-help" id="tt-how-to">How to: {% for text, url in board.how_to %}<a href="{{ url }}" target="_blank" rel="noopener">{{ text }} &#8599;</a>{% if not forloop.last %} &middot; {% endif %}{% endfor %}</p>{% endif %}
   {% if board.carriers %}

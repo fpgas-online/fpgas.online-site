@@ -324,9 +324,12 @@ class Page:
         if self.live.kind not in (FPGA, ASIC):
             return ("The boot check on this board's Raspberry Pi found the board but could not read what it is: "
                     f"{self.live.reason}")
+        if self.live.result == "pass":  # the Pi's check is one for all its boards: another one's failed
+            return ("This board is not offered: it passed, but its Raspberry Pi's boot check did not pass for "
+                    "everything on that Pi.")
+        what = "failed" if self.live.state == "fail" else f"did not pass (its result: {self.live.state or 'none'})"
         said = f": {self.live.check_reason}" if self.live.check_reason else ""
-        return (f"This board is not offered: its Raspberry Pi's boot check did not pass "
-                f"(its result: {self.live.state or 'none'}){said}.")
+        return f"This board is not offered: its Raspberry Pi's boot check {what}{said}."
 
     # -- where it is: the Pi's own registration --
     def _pi(self, name, default=None):
