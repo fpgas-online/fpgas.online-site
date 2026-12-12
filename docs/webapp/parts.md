@@ -34,7 +34,8 @@ Three more programs on the gateway work behind these:
 
 gunicorn and daphne are separate processes, so they pass messages to each other through redis. An example is Reset on a
 board's page. A gunicorn process switches the port and hands a line for that board to redis. Through daphne the line
-reaches every browser with the page open. It appears in the status box, the text box below the camera and the terminal.
+reaches every browser with the page open. There it appears in the status box: the text box below the camera and the
+terminal.
 
 ## The Django apps
 
@@ -124,17 +125,33 @@ otherwise. Errors of nginx are in `/var/log/nginx/pib-error.log` for the site's 
 | What the visitor sees | What carries it | Where to look |
 |---|---|---|
 | No page opens at all | nginx | `journalctl -u nginx` |
-| Every page is "502 Bad Gateway" | gunicorn | `journalctl -u gunicorn` |
+| Every page is "502 Bad Gateway" | gunicorn | `journalctl -u gunicorn.socket -u gunicorn` |
 | The list is empty | mosquitto, then `fleet-consumer` | `journalctl -u mosquitto -u fleet-consumer` |
 | One board is missing from the list | its Pi | `/fleet/`, as [above](#how-a-board-gets-onto-the-site) |
 | The status box repeats "socket closed, reconnecting" | daphne, and redis behind it | `journalctl -u daphne -u redis-server` |
 | The status box says "reset failed" and a number | gunicorn, then the switch | [what the number means](urls.md#requests-to-snmp) |
 | The terminal box shows "502 Bad Gateway" | webssh | `journalctl -u wssh` |
-| The terminal box opens and has no prompt | the Pi's ssh server | `nc -z -w 3 ADDRESS 22`; when it answers, press reset ssh on the page |
+| The terminal box opens and has no prompt | the Pi's ssh server | `timeout 3 bash -c 'echo > /dev/tcp/ADDRESS/22' && echo answers`; when it answers, press reset ssh on the page |
 | "No camera picture from this board right now" | the camera and its service on the Pi | on the Pi: `journalctl -u fpgas-cam` |
-| The slower view stands still | the stream from the Pi to nginx, RTMP | `ls -l /srv/streams/hls/source/HOST.m3u8`, twice: its time must move on |
+| The video is black, with a rewind button | the low-latency view, which is connected and gets no picture | press rewind for the slower view: when that moves, `journalctl -u mediamtx`; when it does not, the next row |
+| The slower view stands still | the stream from the Pi to nginx, RTMP | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on |
 | The slower view stands still while that file's time moves on | nginx to the browser, HLS | open `/live/HOST.m3u8` on the site; the nginx error log |
-| Only the slower view, with no rewind button | mediamtx, or port 8189 between it and the browser | `journalctl -u mediamtx`; whether port 8189 is open, UDP and TCP |
+| Only the slower view, with no rewind button | mediamtx, or port 8189 between it and the browser | `journalctl -u mediamtx`; whether port 8189 is open, UDP and TCP. At ps1 this is normal. |
+
+While a Pi boots, its status box shows how far it got. A stage that does not come names the part to look at:
+
+| Line in the status box | What has happened |
+|---|---|
+| `switch: link up`, `dhcp:` and an address | The switch port has a link, and the gateway has given the Pi its address |
+| `piview: online` | The Pi has checked in. It does so again as long as it runs |
+| `piview: network-online` | Its network is up |
+| `piview: time-synced` | Its clock is set |
+| `piview: ssh-up` | Its ssh server has started, so the terminal can connect |
+| `piview: cam-streaming` | Its camera service has started |
+| `piview: tt-daemon-up` | The `fpgas-tt` daemon for Tiny Tapeout boards has started |
+| `piview: fpga-verifying` | The check of its FPGA board has started |
+| `piview: fpga-verified` | The check has ended. `/fleet/` shows whether it passed |
+| `piview: offline` and a reason | The Pi has shut down, or the gateway has lost it |
 
 ## Where ps1 differs
 
