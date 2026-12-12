@@ -584,6 +584,6 @@ def registry_json(request):
             "root": rootbuild.entry(m),
             "last_seen": m.last_seen.isoformat() if m.last_seen else None,
             "cameras": _cameras(m),
-            "network": network.summary(networks.get(m.serial)),
+            "network": network.summary(networks.get(m.pk)),
         })
     return JsonResponse({"site": e2e.site_name(), "generated_at": now.isoformat(), "machines": machines})
