@@ -11,7 +11,8 @@ function mount() {
   const log = document.getElementById('tt-log');
   const appendLog = (t) => {
     if (!log) return;
-    log.value += new Date().toLocaleTimeString() + ': ' + t + '\n';
+    // UTC, as the camera's clock beside it
+    log.value += new Date().toISOString().slice(11, 19) + ' UTC: ' + t + '\n';
     log.scrollTop = log.scrollHeight;
   };
   // Django's CSRF cookie: every POST from this page (the gallery, the upload, the library, the Commander) sends it
@@ -95,7 +96,7 @@ function mount() {
       }
     };
   }
-  const vreset = document.getElementById('tt-video-reset');
+  const vreset = document.getElementById('refresh-tt-video');
   if (vreset) {
     vreset.onclick = () => {
       const v = document.getElementById('tt-video');

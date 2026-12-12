@@ -12,20 +12,7 @@
   <h2>Tiny Tapeout ASIC boards</h2>
   <div class="tt-grid">
     {% for b in asic_boards %}
-      <article class="tt-card {% if not b.live %}tt-card--soon{% endif %}">
-        <h3>{{ b.title }}</h3>
-        {% if b.live %}
-          <video class="video-js tt-thumb" muted autoplay playsinline preload="none" data-setup='{"fluid":true, "sources": [{"src": "{{ b.stream_url }}", "type": "application/x-mpegURL"}]}'></video>
-          <p>{{ b.blurb }}</p>
-          {% if b.has_commander %}<a class="tt-btn" href="/board/{{ b.slug }}/">Use this board</a>
-          {% else %}<p class="tt-soon">{{ b.card_status }}</p>
-          <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>{% endif %}
-        {% else %}
-          <p class="tt-soon">not connected</p>
-          {% if b.shuttle %}<a href="https://tinytapeout.com/chips/{{ b.shuttle }}/" target="_blank" rel="noopener">{{ b.shuttle }} chip page &#8599;</a>{% endif %}
-          <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>
-        {% endif %}
-      </article>
+      {% include "ttsite/_card.html" %}
     {% endfor %}
   </div>
 </section>
@@ -34,19 +21,7 @@
   <h2>FPGA emulation boards</h2>
   <div class="tt-grid">
     {% for b in fpga_boards %}
-      <article class="tt-card {% if not b.live %}tt-card--soon{% endif %}">
-        <h3>{{ b.title }}</h3>
-        {% if b.live %}
-          <video class="video-js tt-thumb" muted autoplay playsinline preload="none" data-setup='{"fluid":true, "sources": [{"src": "{{ b.stream_url }}", "type": "application/x-mpegURL"}]}'></video>
-          <p>{{ b.blurb }}</p>
-          {% if b.has_commander %}<a class="tt-btn" href="/board/{{ b.slug }}/">Use this board</a>
-          {% else %}<p class="tt-soon">{{ b.card_status }}</p>
-          <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>{% endif %}
-        {% else %}
-          <p class="tt-soon">not connected</p>
-          <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>
-        {% endif %}
-      </article>
+      {% include "ttsite/_card.html" %}
     {% endfor %}
   </div>
 </section>
@@ -55,19 +30,7 @@
   <h2>KianV RISC-V boards</h2>
   <div class="tt-grid">
     {% for b in kianv_boards %}
-      <article class="tt-card {% if not b.live %}tt-card--soon{% endif %}">
-        <h3>{{ b.title }}</h3>
-        {% if b.live %}
-          <video class="video-js tt-thumb" muted autoplay playsinline preload="none" data-setup='{"fluid":true, "sources": [{"src": "{{ b.stream_url }}", "type": "application/x-mpegURL"}]}'></video>
-          <p>{{ b.blurb }}</p>
-          {% if b.has_commander %}<a class="tt-btn" href="/board/{{ b.slug }}/">Use this board</a>
-          {% else %}<p class="tt-soon">{{ b.card_status }}</p>
-          <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>{% endif %}
-        {% else %}
-          <p class="tt-soon">not connected</p>
-          <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>
-        {% endif %}
-      </article>
+      {% include "ttsite/_card.html" %}
     {% endfor %}
   </div>
 </section>
@@ -80,7 +43,7 @@
     {% for b in unknown_boards %}
       <article class="tt-card">
         <h3>{{ b.title }}</h3>
-        <video class="video-js tt-thumb" muted autoplay playsinline preload="none" data-setup='{"fluid":true, "sources": [{"src": "{{ b.stream_url }}", "type": "application/x-mpegURL"}]}'></video>
+        <video id="tt-thumb-{{ b.slug }}" class="video-js tt-thumb" muted autoplay playsinline preload="none" data-setup='{"fluid":true, "sources": [{"src": "{{ b.stream_url }}", "type": "application/x-mpegURL"}]}'></video>
         <p>{{ b.why_no_controls }}</p>
         <a class="tt-btn" href="/board/{{ b.slug }}/">See this board</a>
       </article>
@@ -93,7 +56,7 @@
   <h2>How this works</h2>
   <p>Each board sits on a Raspberry Pi with a camera. The Commander you see is the
      <a href="https://github.com/fpgas-online/tt-commander-app" target="_blank" rel="noopener">fpgas.online fork</a> of
-     Tiny Tapeout's Commander app, talking to the board's RP2040 over a WebSocket bridge. <a href="/docs/">Docs &rarr;</a></p>
+     Tiny Tapeout's Commander app, talking to the board's microcontroller over a WebSocket bridge. <a href="/docs/">Docs &rarr;</a></p>
 </section>
 {% endblock %}
 {% block scripts %}

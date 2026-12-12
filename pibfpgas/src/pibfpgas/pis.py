@@ -5,7 +5,7 @@ A Pi's identity is its registered hostname, and everything else derives from
 it. ``pi-sw<s>-p<p>`` is the VLAN-per-port scheme (welland: 10.21.<s>.<p>,
 gateway ssh forward <s><pp>22); ``pi<p>`` is the legacy flat scheme (PS1:
 10.21.0.<100+p>, forward <100+p>22). What is on it is what its FPGA check
-reported this boot (fleet.services.fpga_reports).
+reported this boot (fleet.services.offered_checks).
 
 A Tiny Tapeout board is shown here only when it is an FPGA board; an ASIC
 board is on tinytapeout.fpgas.online alone
@@ -16,7 +16,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 
-from fleet.services import offered_boards
+from fleet.services import Check, offered_checks
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +44,8 @@ DOCS = "https://docs.fpgas.online/en/latest"
 # (fpga-verified "board<i>"): `links` is one section of "Useful links"
 # ((heading, ((text, url), ...))), and `demos` says whether the page's demo
 # buttons are for that kind. `load` is the (text, url) beside the controls at the
-# top: how to get a design onto this board, the thing a visitor came for. The page
+# top: how to get a design onto this board, the thing a visitor came for; `note` is
+# what the list says under a board that no design can be loaded onto. The page
 # follows the report: a kind that is not here, and a report that names no board,
 # gets no links of its own and no demo row, and nothing here says which Pi or which
 # port carries which board.
@@ -73,6 +74,7 @@ BOARD_PAGES = {
     },
     "fomu": {
         "demos": False,
+        "note": "To look at: no design can be loaded onto it yet.",
         "load": ("You cannot load a design onto the Fomu yet: what you can do here",
                  f"{DOCS}/user/boards/fomu-evt/about.html"),
         "links": ("Fomu EVT", (
@@ -161,17 +163,18 @@ class Pi:
     port: int
     switch: int | None = None  # None: the legacy flat scheme
     found: tuple = ()  # the boards its FPGA check reported this boot
+    check: Check | None = None  # that check: its machine, its whole report and when it was made
 
     @classmethod
-    def from_hostname(cls, hostname, found=()):
+    def from_hostname(cls, hostname, found=(), check=None):
         """The Pi a registered hostname names, or None for one that names
         no port."""
         m = _HOSTNAME.fullmatch(hostname)
         if m is None:
             return None
         if m["flat"] is not None:
-            return cls(port=int(m["flat"]), found=tuple(found))
-        return cls(port=int(m["port"]), switch=int(m["switch"]), found=tuple(found))
+            return cls(port=int(m["flat"]), found=tuple(found), check=check)
+        return cls(port=int(m["port"]), switch=int(m["switch"]), found=tuple(found), check=check)
 
     @property
     def hostname(self):
@@ -234,10 +237,10 @@ class Pi:
 def offered(hostnames=None):
     """The Pis to offer, in (switch, port) order: those whose registered
     machine has checked in recently and passed its FPGA check this boot
-    (fleet.services.offered_boards). The others still boot and take ssh, so
+    (fleet.services.offered_checks). The others still boot and take ssh, so
     someone can log in and see what is wrong, but users are not sent to
     them. `hostnames`: of those hostnames only."""
-    pis = (Pi.from_hostname(host, boards) for host, boards in offered_boards(hostnames).items())
+    pis = (Pi.from_hostname(host, check.boards, check) for host, check in offered_checks(hostnames).items())
     return sorted((pi for pi in pis if pi is not None),
                   key=lambda pi: (pi.switch or 0, pi.port))
 
