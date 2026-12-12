@@ -4,8 +4,7 @@ pages and the dashboards cannot call one board two names."""
 
 from dataclasses import dataclass
 
-from django.utils import timezone
-from fleet.timeago import ago_time, duration
+from fleet.timeago import said_ago_time
 from management.fpga import report_boards
 
 
@@ -36,14 +35,8 @@ def labels(pi):
 
 
 def checked(pi):
-    """When its boot check passed, as `<time>` html ("2 d ago", the exact time in UTC as its title). The time is the
-    Pi's own clock's: one that is ahead is said, as on the dashboard, and the page stands."""
-    if pi.check is None:
-        return ""
-    try:
-        return ago_time(pi.check.at)
-    except ValueError:
-        return f"by a clock {duration(pi.check.at - timezone.now())} ahead"
+    """When its boot check passed, as `<time>` html: "2 d ago", the exact time in UTC as its title."""
+    return said_ago_time(pi.check.at) if pi.check else ""
 
 
 @dataclass(frozen=True)

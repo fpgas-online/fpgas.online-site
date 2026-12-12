@@ -17,3 +17,9 @@ def ago(moment):
 def ago_time(moment):
     """`<time>` with "3 min ago" and the exact local time in its title."""
     return timeago.ago_time(moment)
+
+
+@register.filter
+def said_ago_time(moment):
+    """ago_time of a time by a Pi's own clock, which may be ahead."""
+    return timeago.said_ago_time(moment)
