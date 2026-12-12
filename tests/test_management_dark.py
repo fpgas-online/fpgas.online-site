@@ -37,19 +37,20 @@ def test_every_colour_has_a_light_and_a_dark_value_and_is_used():
     assert light.keys() == dark.keys() and "color-scheme: dark" in block  # the browser's own buttons and scroll bars
     base = (pathlib.Path(apps.get_app_config("fleet").path) / "templates/fleet/base.html").read_text()
     assert set(re.findall(r"var\(--m-([\w-]+)\)", rest + base)) == light.keys()
-    assert not re.search(r"#[0-9a-f]{3,6}\b(?=[^<>{}]*;)", base)
+    assert not re.search(r"#[0-9a-f]{3,8}\b(?=[^<>{}]*;)", base, re.I)
 
 
 def test_a_colour_written_out_in_a_rule_is_one_that_is_the_same_on_either_page():
     """A new rule with a light page's grey in it would be a light patch on the dark page."""
     fixed = {".mgmt-poe-button.mgmt-poe-to-off", ".mgmt-badge-fast", ".mgmt-badge-slow", ".mgmt-badge-err",
-             ".mgmt-link-up rect.mgmt-led", ".mgmt-link-down rect.mgmt-led", ".mgmt-labels img"}
+             ".mgmt-link-up rect.mgmt-led", ".mgmt-labels img"}
     rules = re.findall(r"([^{}]+)\{([^{}]*)\}", palettes()[3])
-    written = {sel.strip() for sel, body in rules if re.search(r"#[0-9a-f]{3,6}\b|\b(white|black)\b(?!-)", body)}
+    written = {sel.strip() for sel, body in rules if re.search(r"#[0-9a-f]{3,8}\b|\b(white|black)\b(?!-)", body, re.I)}
     assert written == fixed
 
 
-TEXTS = ("text", "text-2", "text-3", "muted", "quiet", "link", "good", "bad", "worst", "warn", "new", "reason", "known")
+BOXES = ("good-bg", "bad-bg", "none-bg", "warn-bg", "new-bg", "infra-bg", "empty-bg")  # a port on the switch drawing
+TEXTS = ("text", "text-2", "text-3", "muted", "quiet", "link", "good", "bad", "worst", "warn", "new", "reason", "known", "faint")
 
 
 @pytest.mark.parametrize("text,behind", [
@@ -58,12 +59,26 @@ TEXTS = ("text", "text-2", "text-3", "muted", "quiet", "link", "good", "bad", "w
                             "warn-bg", "new-bg", "infra-bg", "empty-bg")),
     *((t, "pre") for t in ("text", "focus", "json-str", "json-num", "quiet")),
     ("good", "good-bg"), ("bad", "bad-bg"), ("text-3", "none-bg"), ("warn", "warn-bg"), ("new", "new-bg"),
+    *(("bad", b) for b in BOXES),  # a port's Net mark
+    *(("warn", b) for b in BOXES),  # its PoE mark
+    ("faint", "empty-bg"), *((t, "target") for t in ("faint", "link", "good", "bad", "warn", "muted")),
+    *(("link", b) for b in ("head", "head-hover", "head-sorted", "stripe")),
     ("toast-text", "toast"),
     *((f"ev-{k}", f"ev-{k}-bg") for k in ("network", "service", "identify", "check", "test", "other")),
 ])
 def test_dark_text_can_be_read_on_what_is_behind_it(text, behind):
     dark = palettes()[1]
     assert contrast(dark[text], dark[behind]) >= 4.5, f"{contrast(dark[text], dark[behind]):.2f}"
+
+
+def test_the_dark_page_is_dark_and_its_lines_and_lamps_can_be_seen():
+    dark = palettes()[1]
+    assert luminance(dark["page"]) < 0.02 and luminance(dark["stripe"]) < 0.03
+    for box in ("page", *BOXES):
+        assert contrast(dark["edge"], dark[box]) >= 3, box  # a port's outline, and the edge of its unlit link light
+    assert contrast(dark["led-off"], dark["edge"]) >= 3
+    assert contrast(dark["ghost"], dark["page"]) >= 3  # the edge of an empty link badge
+    assert contrast(dark["line"], dark["page"]) >= 1.6  # a table's grid: there, and quieter than its text
 
 
 @pytest.mark.django_db
@@ -73,4 +88,6 @@ def test_the_pages_follow_the_browser_except_in_the_light_only_look():
     for path in ("/management/", "/fleet/"):
         html = Client(HTTP_HOST="welland.fpgas.online").get(path, follow=True).content.decode()
         assert '<html lang="en" class="mgmt-scheme">' in html
-    assert "mgmt-scheme" not in Client(HTTP_HOST="tinytapeout.fpgas.online").get("/management/", follow=True).content.decode()
+    for path in ("/management/", "/fleet/"):
+        html = Client(HTTP_HOST="tinytapeout.fpgas.online").get(path, follow=True).content.decode()
+        assert "<html" in html and "mgmt-scheme" not in html

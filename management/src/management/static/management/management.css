@@ -14,6 +14,7 @@
   --m-toast: #fff;
   --m-line: #ccc;
   --m-edge: #333;
+  --m-led-off: #555;
   --m-head: #f0f0f0;
   --m-head-group: #e8e8e8;
   --m-head-hover: #e4e4e4;
@@ -61,12 +62,13 @@
     --m-text-2: #c6cad0;
     --m-text-3: #b4bac1;
     --m-muted: #a6adb5;
-    --m-faint: #8b929b;
-    --m-ghost: #606770;
+    --m-faint: #9aa1aa;
+    --m-ghost: #767d87;
     --m-toast-text: #f2f3f5;
     --m-toast: #2a2e35;
     --m-line: #3f454d;
-    --m-edge: #7d858f;
+    --m-led-off: #0d0f12;
+    --m-edge: #a3abb5;
     --m-head: #272b31;
     --m-head-group: #30353c;
     --m-head-hover: #383e46;
@@ -77,9 +79,9 @@
     --m-link: #7ab4ff;
     --m-focus: #7db7f0;
     --m-good: #62d06a;
-    --m-bad: #ff7f8a;
+    --m-bad: #ff9aa3;
     --m-worst: #ff6b6b;
-    --m-warn: #f0ad4e;
+    --m-warn: #f5bd6a;
     --m-new: #bda4f3;
     --m-reason: #e8a0a0;
     --m-known: #f0b265;
@@ -401,7 +403,7 @@ td.mgmt-c-state-word span { font-weight: 700; }
    link is up, dark while it is down */
 .mgmt-port rect.mgmt-led { stroke-width: 1; }
 .mgmt-link-up rect.mgmt-led { fill: #2fbf4a; stroke: #1b7a1b; }
-.mgmt-link-down rect.mgmt-led { fill: #555; stroke: #333; }
+.mgmt-link-down rect.mgmt-led { fill: var(--m-led-off); stroke: var(--m-edge); }
 .mgmt-port text { pointer-events: none; }
 .mgmt-pnum { font-size: 11px; fill: var(--m-text); }
 .mgmt-bolt { font-size: 11px; fill: var(--m-warn); }
