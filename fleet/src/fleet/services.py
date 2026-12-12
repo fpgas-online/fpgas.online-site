@@ -554,8 +554,9 @@ def holder(machines, text):
     board is on, with ports.port_prefix_on(): `text` is its USB serial, which any Pi can send. The newest report cannot
     decide it then: a Pi would take another Pi's board by naming it.
 
-    The board stays on the machine that has named it longest without naming other boards instead, until that machine's
-    own check finds no board (its state is "missing"), or it has been silent for MISSING_AFTER. A machine that only
+    The board stays on the machine that has named it longest, until that machine's own check finds no board (its state
+    is "missing") or other boards instead, or it has been silent for MISSING_AFTER. After such a check its claim starts
+    anew, so a visitor on the Pi that a board was taken from cannot call it back. A machine that only
     restarts, hangs or fails its check keeps its board. So a board that is moved is on its new Pi once the old one has
     run its check without it. When every machine has let go of it, the newest report says where it was, as without stamps.
     """
@@ -567,16 +568,17 @@ def holder(machines, text):
 
 
 def _naming_since(machine, text):
-    """The id of the report with which that machine began to name `text` without naming other boards instead since: its
-    place in the order of arrival. The machine's row from before the stamps (ports.replaced) counts with it, or every
+    """The id of the report with which that machine began to name `text`, with no check since that found no board or
+    only others: its place in the order of arrival; infinity when no report has named it after such a check. The machine's row from before the stamps (ports.replaced) counts with it, or every
     Pi would lose its boards to one that claimed them while it registered again."""
     row = Machine.objects.get(pk=machine)
     before = Machine.objects.filter(ports.replaced(), serial=row.serial) if row.verified_port else Machine.objects.none()
     rows = [row.pk, *(m.pk for m in before if m.hostname.split(".")[0] == row.verified_port)]
-    reports = _naming_reports().filter(machine__in=rows).annotate(text=Cast("detail", TextField())).order_by()
-    other = reports.exclude(text__contains=text).aggregate(last=Max("id"))["last"] or 0
-    first = reports.filter(text__contains=text, id__gt=other).aggregate(first=Min("id"))["first"]
-    return math.inf if first is None else first  # it names the board in a form that its JSON does not have
+    reports = BootEvent.objects.filter(Q(detail__has_key="board0") | Q(detail__result="missing"), machine__in=rows,
+                                       stage="fpga-verified").annotate(text=Cast("detail", TextField())).order_by()
+    without = reports.exclude(text__contains=text).aggregate(last=Max("id"))["last"] or 0
+    first = reports.filter(text__contains=text, id__gt=without).aggregate(first=Min("id"))["first"]
+    return math.inf if first is None else first
 
 
 # --- the gateway's records (switch poller: fpgas/<site>/gw/port; dnsmasq script: fpgas/<site>/gw/lease and /netboot) ---

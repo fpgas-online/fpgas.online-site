@@ -178,8 +178,10 @@ With the setting on (the code is `fleet/ports.py`):
   says which MAC it has.
 - **A Tiny Tapeout board** stays with the Pi that has reported it longest. It leaves that Pi when the Pi's own check finds
   no board, reports other boards instead, or when the Pi has been silent for 6 hours. So after a board moved, its page
-  can stay with the old Pi until the old Pi has run its check again. A Pi can still claim a board that no other Pi has at that
-  moment, and then it keeps it: the serial number of a board is only what a Pi says.
+  can stay with the old Pi until the old Pi has run its check again. Two things are left
+  open, as the serial number of a board is only what a Pi says: a Pi can claim a board that no other Pi has at that
+  moment, and keeps it then; and a Pi that was silent for 6 hours gets its board back by reporting it again, also when
+  the board was moved meanwhile.
 - **The newest Pi root**, which marks older ones on `/fleet/`, is the newest that Pis on two ports report.
 
 A serial number is then no name of one machine, and the addresses say which is meant:
