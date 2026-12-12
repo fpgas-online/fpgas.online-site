@@ -101,7 +101,7 @@ def _docs_key(board):
 
 def _owner(label, field):
     """(short name, its title) of what sends a label field; ("", why) for a field the site does not know a sender
-    of: rpi-hwid asks for a field this site's contract (fleet.hwid) has not caught up with, said loud in the cell."""
+    of: rpi-hwid asks for a field this site's contract (fleet.hwid) has not caught up with, "unknown" in the cell, why on hover."""
     if field in REGISTRATION_FIELDS and label == "board":
         return "registration", "the Pi's registration (its fleet agent)"
     if field in hwid.PI_FIELDS:
