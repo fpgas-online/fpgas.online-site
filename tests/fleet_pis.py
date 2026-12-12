@@ -66,3 +66,12 @@ def registered(serial, hostname, result, minutes=0):
     m.save()
     verified(m, result)
     return m
+
+
+def by_serial(found):
+    """What a function of fleet.services said by machine id, by the machines' serials: {id: value}, {hostname: id} or
+    a set of ids. A KeyError for one that is not an id."""
+    serial = dict(Machine.objects.values_list("pk", "serial"))
+    if isinstance(found, set):
+        return {serial[pk] for pk in found}
+    return dict((k, serial[v]) if isinstance(v, int) else (serial[k], v) for k, v in found.items())

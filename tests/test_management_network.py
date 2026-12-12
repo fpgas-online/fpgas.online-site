@@ -483,7 +483,7 @@ def with_old_boot_after(m):
 def test_the_current_boot_wins_over_an_old_boots_later_arrival_in_both_paths():
     m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
     with_old_boot_after(m)
-    for net in (network.newest()[m.serial], network.of(m)):
+    for net in (network.newest()[m.pk], network.of(m)):
         assert (net.operational_state, net.event.boot_id, net.current_boot) == ("routable", "b1", True)
 
 
@@ -658,7 +658,7 @@ def test_the_expiry_is_of_the_same_ack_as_the_last_ack():
     renewed = NOW + datetime.timedelta(seconds=240)
     with_expiry(gateway_ack(m, NOW - datetime.timedelta(minutes=1)), int(renewed.timestamp()))
     expected = renewed.replace(microsecond=0)
-    assert network.of(m).expires == expected and network.newest()[m.serial].expires == expected
+    assert network.of(m).expires == expected and network.newest()[m.pk].expires == expected
     section = page(m.serial).split('<h2 id="network">Network</h2>', 1)[1].split(">Registrations</h2>", 1)[0]
     assert f'<th scope="row">Expires</th><td><time datetime="{expected.isoformat()}">' in section
 
@@ -730,7 +730,7 @@ def test_the_registry_and_the_page_pick_the_same_gateway_record(extra):
     assert utc_of(chosen) == expected
     assert ack_of(m) == (expected, "gateway")
     assert network.of(m).last_ack.astimezone(datetime.timezone.utc).isoformat() == expected
-    assert network.newest()[m.serial].last_ack.astimezone(datetime.timezone.utc).isoformat() == expected
+    assert network.newest()[m.pk].last_ack.astimezone(datetime.timezone.utc).isoformat() == expected
 
 
 def utc_of(record):
