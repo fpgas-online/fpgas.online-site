@@ -293,7 +293,7 @@ function mount() {
         });
         const b = await readJson(r);
         if (!r.ok) { showMsg(errMsg(b, r), true); return; }
-        showMsg(name + ' is running', false);
+        showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false);
         appendLog('design ' + name + ' loaded');
         await loadDesigns();
         await (window.ttCommander && window.ttCommander.refreshDesigns ? window.ttCommander.refreshDesigns() : Promise.resolve());
@@ -317,6 +317,10 @@ function mount() {
       }
       const fd = new FormData(form);
       fd.delete('csrfmiddlewaretoken');
+      // the clock goes with the load, not with the file: the Pi keeps none for an upload. The field's own limits
+      // (a whole number the Pi accepts) are checked by the browser before this runs.
+      fd.delete('clock_hz');
+      const clockHz = form.elements.clock_hz.value ? Number(form.elements.clock_hz.value) : null;
       showMsg('Uploading…', false);
       // snapshot the buttons: after enable() re-renders, these are detached nodes and
       // re-enabling them is a no-op, so the fresh 'Running' button stays disabled
@@ -330,7 +334,7 @@ function mount() {
         showMsg('Uploaded ' + b.name + ' (' + b.size + ' bytes)' + (evicted.length ? '; evicted ' + evicted.join(', ') : ''), false);
         appendLog('uploaded ' + b.name);
         form.reset();
-        await enable(b.name, null); // enable() reloads the gallery itself; no need to loadDesigns() first
+        await enable(b.name, clockHz); // enable() reloads the gallery itself; no need to loadDesigns() first
       } catch (e) {
         showMsg('Upload failed: ' + e, true);
       } finally {

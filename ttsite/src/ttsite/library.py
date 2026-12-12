@@ -38,6 +38,7 @@ STALE_SECONDS = 86400  # the last good copy is served while the archive fails
 NOT_PUBLISHED_SECONDS = 60  # a 404 for the index is remembered
 INDEX_MAX_BYTES = 4 * 1024 * 1024
 BIN_MAX_BYTES = 262144
+CLOCK_HZ_MIN, CLOCK_HZ_MAX = 1, 200_000_000  # what the Pi's daemon accepts (fpgas.online-tt src/fpgas_tt/server.py)
 CONNECT_TIMEOUT = 3.05
 MIN_READ_TIMEOUT = 0.5
 CHUNK = 65536
@@ -303,7 +304,7 @@ SIMPLE_RULES = {
     "docs_url": _url,
     "repo_url": _url,
     "commit": lambda v: _matches(v, COMMIT_RE),
-    "clock_hz": lambda v: _int_in(v, 1, 200000000),
+    "clock_hz": lambda v: _int_in(v, CLOCK_HZ_MIN, CLOCK_HZ_MAX),
     "pinout": _pinout,
     "ui_in_mask": lambda v: _int_in(v, 0, 255),
     "bin_bytes": lambda v: _int_in(v, 1, BIN_MAX_BYTES),

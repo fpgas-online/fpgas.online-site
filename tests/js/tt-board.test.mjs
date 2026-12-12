@@ -1,4 +1,4 @@
-// Behaviour tests for ttsite's board.js: the Ping button, the status pill, the status log, the power button, the shell's tab. Run with `node --test`; the page is a small fake.
+// Behaviour tests for ttsite's board.js: the Ping button, the status pill, the status log, the power button, the shell's tab, the designs and the upload. Run with `node --test`; the page is a small fake.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -176,4 +176,61 @@ test("a power cycle says that the board is away for a while, in the log and besi
 test("a refused power cycle says why beside the button", async () => {
   const p = await powerCycled({ ok: false, status: 429, json: async () => ({ error: "switched a moment ago" }) });
   assert.match(p.last, /UTC: power-cycle refused \(HTTP 429\): switched a moment ago$/);
+});
+
+// --- the designs and the upload
+
+// as much of an element as board.js uses for the designs
+class El {
+  constructor(tag) { Object.assign(this, { tag, children: [], className: "", hidden: false, disabled: false, text: "" }); }
+  append(...nodes) { this.children.push(...nodes); }
+  appendChild(node) { this.children.push(node); }
+  set innerHTML(html) { assert.equal(html, "", "the page builds its lists from elements"); this.children = []; }
+  set textContent(text) { this.text = text; }
+  get textContent() { return this.text + this.children.map((child) => child.textContent).join(" "); }
+  all(tag) { return this.children.flatMap((child) => [...(child.tag === tag ? [child] : []), ...child.all(tag)]); }
+  querySelectorAll(tag) { return this.all(tag); }
+}
+
+// an FPGA board's page; `designs` is the site's answer to /designs, `fields` what stands in the upload form
+async function designsPage(designs, fields = {}) {
+  const elements = Object.fromEntries(
+    ["tt-gallery-list", "tt-upload-list", "tt-gallery-msg", "tt-running"].map((id) => [id, new El(id)]));
+  const form = { elements: { name: { value: "mine" }, file: { files: [{ size: 104090 }] }, clock_hz: { value: "" }, ...fields }, reset() {} };
+  Object.assign(elements, {
+    "ttsite-board": { dataset: {} }, "tt-log": { value: "" }, "tt-last": {},
+    "tt-gallery": { dataset: { apiBase: "/api/board/fpga-1" } }, "tt-upload": form,
+  });
+  const sent = [];
+  const document = {
+    readyState: "complete", cookie: "", addEventListener() {}, createElement: (tag) => new El(tag), getElementById: (id) => elements[id] || null,
+  };
+  class FormData {
+    constructor(from) { this.keys = ["csrfmiddlewaretoken", ...Object.keys(from.elements)]; }
+    delete(key) { this.keys = this.keys.filter((k) => k !== key); }
+  }
+  const fetch = async (url, options) => {
+    if (url.endsWith("/designs")) return { ok: true, json: async () => designs };
+    sent.push([url, options.body instanceof FormData ? options.body.keys : JSON.parse(options.body)]);
+    return { ok: true, json: async () => ({ name: "mine", size: 104090, evicted: [] }) };
+  };
+  vm.runInNewContext(SOURCE, { document, fetch, FormData, window: {}, location: {}, console, setInterval() {}, setTimeout() {} });
+  await settled();
+  return { sent, form, el: (id) => elements[id], submit: () => form.onsubmit({ preventDefault() {} }) };
+}
+
+const ONE = { enabled: null, designs: [{ name: "tt_um_a", title: "Counter", source: "demo", clock_hz: 10 }] };
+
+test("the clock of an upload goes with its load, and only when one was given", async () => {
+  const p = await designsPage(ONE, { clock_hz: { value: "12000000" } });
+  await p.submit();
+  assert.deepEqual(p.sent, [
+    ["/api/board/fpga-1/bitstream", ["name", "file"]],
+    ["/api/board/fpga-1/designs/mine/enable", { clock_hz: 12000000 }],
+  ]);
+  assert.equal(p.el("tt-gallery-msg").textContent, "mine is running, with a clock of 12000000 Hz");
+  const none = await designsPage(ONE);
+  await none.submit();
+  assert.deepEqual(none.sent[1], ["/api/board/fpga-1/designs/mine/enable", {}], "the clock stays as it is");
+  assert.equal(none.el("tt-gallery-msg").textContent, "mine is running");
 });

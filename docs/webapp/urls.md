@@ -68,7 +68,7 @@ the catalogue names the board, its page redirects to the first form.
 | `/board/SLUG/status.json` | `ttsite` | Whether the daemon on the board's Pi answers, and what it reports; kept for five seconds |
 | `/docs/` | `ttsite` | Links to documentation |
 | `/api/board/SLUG/designs` | `ttsite` | The designs on an FPGA board, from the daemon |
-| `/api/board/SLUG/designs/NAME/enable` | `ttsite` | POST: runs a design; the body may set its clock, `clock_hz` |
+| `/api/board/SLUG/designs/NAME/enable` | `ttsite` | POST: runs a design; the body may set its clock, `clock_hz`, in Hz. Without it the clock stays as the last design left it |
 | `/api/board/SLUG/bitstream` | `ttsite` | POST: uploads a bitstream, at most 256 KiB |
 | `/api/board/SLUG/library` | `ttsite` | The designs of the VGA library |
 | `/api/board/SLUG/library/NAME/load` | `ttsite` | POST: copies a library design to the Pi if it lacks it, and runs it |
