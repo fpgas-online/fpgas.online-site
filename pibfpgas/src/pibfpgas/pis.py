@@ -44,7 +44,8 @@ DOCS = "https://docs.fpgas.online/en/latest"
 # (fpga-verified "board<i>"): `links` is one section of "Useful links"
 # ((heading, ((text, url), ...))), and `demos` says whether the page's demo
 # buttons are for that kind. `load` is the (text, url) beside the controls at the
-# top: how to get a design onto this board, the thing a visitor came for. The page
+# top: how to get a design onto this board, the thing a visitor came for; `note` is
+# what the list says under a board that no design can be loaded onto. The page
 # follows the report: a kind that is not here, and a report that names no board,
 # gets no links of its own and no demo row, and nothing here says which Pi or which
 # port carries which board.
@@ -73,6 +74,7 @@ BOARD_PAGES = {
     },
     "fomu": {
         "demos": False,
+        "note": "To look at: no design can be loaded onto it yet.",
         "load": ("You cannot load a design onto the Fomu yet: what you can do here",
                  f"{DOCS}/user/boards/fomu-evt/about.html"),
         "links": ("Fomu EVT", (
