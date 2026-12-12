@@ -15,6 +15,8 @@ In the tables, `HOST` is a Pi's registered hostname, such as `pi-sw2-p46`, and `
 "Served by" names the Django app, or the program when Django does not answer. Over plain HTTP, nginx redirects every
 path to HTTPS, except the certificate challenges under `/.well-known/acme-challenge/`.
 
+A path that nginx passes to Django and that Django does not have answers 404, with a page that leads to the boards.
+
 No URL needs a login except `/admin/`, and nothing reserves a board. Several visitors can use one board at once, so any
 work on a board or its switch port can interrupt someone.
 
@@ -26,10 +28,10 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 |---|---|---|
 | `/` | nginx | Redirects to `/fpgas`, which redirects to `/fpgas/` |
 | `/fpgas/` | `pibfpgas` | The list of the offered boards |
-| `/fpgas/HOST.html` | `pibfpgas` | The board's page; 404 when the list does not show that Pi |
+| `/fpgas/HOST.html` | `pibfpgas` | The board's page. When the list does not show that Pi: a page with status 404 that says whether the board is restarting, is being checked or did not pass its check, or that no board has this address. While the board may come back by itself, the page reloads every 30 seconds, until 15 minutes after the Pi stopped or started |
 | `/fpgas/tt.html` | `pibfpgas` | Redirects to `/fpgas/` |
-| `/pibup/upload?host=HOST` | `pibup` | The upload form; a POST copies the file, at most 64 MB, into `Uploads` on the Pi |
-| `/pibup/success?host=HOST` | `pibup` | The page shown after an upload |
+| `/pibup/upload?host=HOST` | `pibup` | The upload form; a POST copies the file, at most 64 MB, into `Uploads` on the Pi. It answers a redirect to the next row, or [JSON](#answers-of-pibupupload) |
+| `/pibup/success?host=HOST` | `pibup` | The page shown after an upload from a browser without JavaScript: the board's page sends the file itself and stays open |
 | `/pistat/ping/HOST` | `pistat` | Pings the Pi three times and writes each reply into the status box; 404 for a Pi that is not offered |
 | `/snmp/status` | `snmp_switch` | Reads whether the port's power is on |
 | `/snmp/toggle` | `snmp_switch` | Switches the port's power off and on again |
@@ -123,10 +125,15 @@ held apart from each other.
 
 ## Answers of `/pibup/upload`
 
+A POST that says `Accept: application/json`, as the script of the board's page does, gets JSON: `host`, `file` and
+`size` after an upload, or `error`, the reason in words, with one of the numbers below. Any other POST gets a redirect
+to `/pibup/success` after an upload, or a page with the reason.
+
 | Answer | Meaning |
 |---|---|
-| 400 | No `host` was given |
-| 404 | The site does not offer that Pi |
+| 400 | No `host` was given; or, with `Accept: application/json`, no file or an empty one |
+| 404 | The site does not offer that Pi; nothing was uploaded |
+| 413 | nginx's own answer: the file is larger than the limit |
 | 502 | The Pi did not answer, refused the login, or the transfer stopped; the page says whether part of the file arrived. An upload is given up when nothing moves for 10 seconds, or after 45 seconds in all |
 | 503 | The site has no usable password for the Pis |
 

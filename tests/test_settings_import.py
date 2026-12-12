@@ -18,7 +18,8 @@ from django.utils.log import RequireDebugTrue
 def test_ttsite_installed_and_defaults():
     assert "ttsite" in settings.INSTALLED_APPS
     assert settings.MIDDLEWARE[0] == "ttsite.middleware.TTSiteHostMiddleware"
-    assert settings.TTSITE_HOST == "tinytapeout.fpgas.online"
+    # the module's own value: tests/conftest.py gives every test welland's
+    assert importlib.import_module(os.environ["DJANGO_SETTINGS_MODULE"]).TTSITE_HOST == ""
     assert settings.TTSITE_COMMANDER_VERSION == ""
 
 
