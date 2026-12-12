@@ -19,6 +19,7 @@ def home(request):
     return render(request, "index.html",
             {
                 "cards": [Card.of(pi) for pi in listed()],
+                "contact_emails": settings.SITE_CONTACT_EMAILS,
                 "boot_check_docs": check_docs.BOOT_CHECK,
                 "domain_name": settings.DOMAIN_NAME,
                 "tt_site": ttsite_address(),

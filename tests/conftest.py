@@ -12,6 +12,9 @@ def _in_memory_channel_layer(settings):
     settings.PI_PW = "cGFzc3dvcmQ="
     # welland's has this one too; a site without the Tiny Tapeout pages keeps the default, ""
     settings.TTSITE_HOST = "tinytapeout.fpgas.online"
+    # the words are welland's, the addresses nobody's
+    settings.SITE_PLACE, settings.SITE_PLACE_SHORT = "Welland, South Australia", "Welland"
+    settings.SITE_CONTACT_EMAILS = ["one@example.org", "two@example.org"]
 
 
 @pytest.fixture(autouse=True)

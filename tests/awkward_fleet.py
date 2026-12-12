@@ -7,11 +7,14 @@ Nothing here asks the site which machine is which: tests/test_fleet_rows.py says
 
 import datetime
 import json
+from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import quote
 
 from django.core.cache import caches
 from django.test import Client
+from fleet.models import Machine
+from management.views import switches
 from snmp_switch.dashboard import PortView, SwitchView
 from ttsite.models import Board
 
@@ -57,16 +60,16 @@ def _at(ago):
 class Broker:
     """Sends the consumer one message at a time, `ago` minutes before NOW."""
 
-    def __init__(self):
-        self.macs = {}
+    def __init__(self, site):
+        self.site, self.macs = site, {}
 
     def send(self, ago, topic, doc, retained=False):
         with clock(ago):
-            return consumer.dispatch(f"fpgas/welland/{topic}", json.dumps(doc).encode(), retained)
+            return consumer.dispatch(f"fpgas/{self.site}/{topic}", json.dumps(doc).encode(), retained)
 
     def register(self, ago, serial, hostname, revision=PI5, kinds=(), **more):
         mac = self.macs.setdefault(serial, f"2c:cf:67:00:00:{len(self.macs) + 1:02x}")
-        doc = {"schema": 1, "connection": {"site": "welland", "hostname": hostname},
+        doc = {"schema": 1, "connection": {"site": self.site, "hostname": hostname},
                "machine": {"serial": serial, "macs": {"eth0": mac}, **({"revision_code": revision} if revision else {}),
                            **more.pop("machine", {})},
                "fpga": {"boards": [{"kind": kind} for kind in kinds]}, **more}
@@ -115,9 +118,9 @@ def network_state(ago, serial, **changes):
             **changes}
 
 
-def build():
+def build(site="welland"):
     """The whole fleet, its gateway records and the Tiny Tapeout catalogue."""
-    b = Broker()
+    b = Broker(site)
     b.beat(70, ACORN)  # before it ever registered: dropped, and logged
     b.pi(ACORN, 1, 10, ("acorn", "cle-215+", DNA), peripherals={"cameras": ["ov5647"]}, report={
         "board0_tests": "pcie-link=pass jtag=pass ddr=pass", "board0_planned": "pcie-link jtag ddr uart"},
@@ -179,7 +182,7 @@ def build():
     b.pi(NO_HOSTNAME, 2, 33, ("arty", "a7-35"), hostname="")
     b.lease(1, 2, 33, mac="02:00:00:00:00:01")  # a device that never registered took its port since
     b.pi("0f00000000000016", 2, 34, ("arty", "a7-35"), hostname="laptop")
-    b.pi("0f00000000000017", 2, 31, ("arty", "a7-35"), hostname="pi-sw2-p31.welland.example")
+    b.pi("0f00000000000017", 2, 31, ("arty", "a7-35"), hostname=f"pi-sw2-p31.{site}.example")
     b.pi("0f00000000000018", 2, 31, ("netv2", "a7-35"), hostname="Pi-SW2-p31")
     b.pi("0f00000000000019", 2, 35, ("arty", "a7-35"), hostname="pi7")
     # what cannot be read, and what is no Raspberry Pi
@@ -211,6 +214,25 @@ def switch_views():
     return [SwitchView(index=index, name=f"switch {index}", model="gsm7252ps", reachable=True, error="",
                        read_at=NOW.isoformat(), good_at=NOW.isoformat(), ports=[port(index, p) for p in range(1, 41)])
             for index in (1, 2)]
+
+
+def install(settings, monkeypatch, tmp_path, site="welland"):
+    """The fleet at the site of that name, its two switches read and its boards' daemons answering: [(serial,
+    hostname)]."""
+    settings.SETUP_PORT, settings.MANAGEMENT_SITE_NAME = SETUP_PORT, site
+    settings.MANAGEMENT_TIME_ZONE = "Australia/Adelaide"
+    inventory = {i: SimpleNamespace(index=i, access_ports=40, gateway_trunk_port=47, downstream_trunk_ports=(50,),
+                                    house_uplink_port=48) for i in (1, 2)}
+    monkeypatch.setattr(switches, "_inventory", lambda: inventory)
+    monkeypatch.setattr(switches, "_reader", lambda: lambda cache, *a, **k: switch_views())
+    monkeypatch.setattr(switches, "SYS_CLASS_NET", tmp_path)
+    monkeypatch.setattr("pibfpgas.poe._spec", inventory.get)
+    monkeypatch.setattr("ttsite.daemon.health", lambda board: {"ip": board.ip})
+    monkeypatch.setattr("ttsite.daemon.designs", lambda board: (200, {"ip": board.ip}))
+    # the CSRF token of a page with a form, the same in two answers
+    monkeypatch.setattr("django.middleware.csrf.get_random_string", lambda length, allowed_chars: "x" * length)
+    build(site)
+    return list(Machine.objects.order_by("pk").values_list("serial", "hostname"))
 
 
 def addresses(machines):
