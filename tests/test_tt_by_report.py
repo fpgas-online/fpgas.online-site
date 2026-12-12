@@ -512,11 +512,10 @@ def test_a_board_whose_pi_is_silent_says_what_may_bring_it_back(c, commander):
     m = checked_pi("pi-sw2-p3", ("tt", "tt-fpga", REAL_FPGA), "pass")
     Machine.objects.filter(pk=m.pk).update(online=False, last_seen=timezone.now() - datetime.timedelta(hours=2))
     why = boards.page(f"tt-{FPGA4}").why_no_controls
-    assert why == f"This board is not ready: its Raspberry Pi has stopped reporting, 2\xa0hours ago. {AGAIN}"
+    assert why == f"This board is not ready: its Raspberry Pi has stopped reporting, 2\xa0hours ago. {boards.SILENT}"
     Machine.objects.filter(pk=m.pk).update(last_seen=timezone.now() - datetime.timedelta(days=56))
     why = boards.page(f"tt-{FPGA4}").why_no_controls
-    assert why.startswith("This board is not ready: its Raspberry Pi has stopped reporting, 1\xa0month")
-    assert why.endswith(f" ago. {SITE}")
+    assert why == f"This board is not ready: its Raspberry Pi has stopped reporting, 1\xa0month ago. {boards.SILENT}"
 
 
 @pytest.mark.django_db

@@ -52,6 +52,21 @@ def test_verified_boards_come_from_the_verified_event_of_this_boot():
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("sent, read", [
+    ("sdk=pass wiring=fail", {"sdk": "pass", "wiring": "fail"}),
+    ("sdk wiring= =", {}), ("", {}), (7, {}), (["sdk=pass"], {}), ({"sdk": "pass"}, {}), (None, {}),
+    ("sdk=fail " + "x" * 100_000 + "=pass", {"sdk": "fail"}),  # cut at MAX_TESTS: what is left of that word has no "="
+])
+def test_a_boards_tests_are_read_from_whatever_the_broker_passed_on(sent, read):
+    m = machine("now")
+    _verified(m, [("tt", "tt-asic")])
+    event = BootEvent.objects.get(machine=m, stage="fpga-verified")
+    event.detail |= {"board0_tests": sent}
+    event.save()
+    assert verified_boards()["now"][0]["tests"] == read
+
+
+@pytest.mark.django_db
 def test_a_check_that_is_running_again_has_no_verified_boards():
     m = machine("again")
     _verified(m, [("tt", "tt-fpga")])

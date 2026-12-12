@@ -47,7 +47,6 @@ import logging
 import re
 from dataclasses import dataclass, field, replace
 
-from django.utils import timezone
 from django.utils.timesince import timesince
 from fleet.services import SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
@@ -119,6 +118,8 @@ CHECK_AGAIN = ("The Power-cycle board button restarts it and its Raspberry Pi, a
                "minutes. If this page then says the same, the people who run this site have to look at it.")
 WAIT = ("Load this page again in a few minutes. If it says the same after half an hour, press the Power-cycle board "
         "button.")
+SILENT = ("The Power-cycle board button restarts it. If the board is not back ten minutes after that, somebody at the "
+          "site has to look at it.")
 AT_THE_BOARD = "A power cycle is unlikely to repair that: somebody at the site has to look at it."
 BY_US = "The people who run this site have to look at it."
 # (a test of the boot check, its result) -> what that means to a visitor, and what to do.
@@ -130,7 +131,6 @@ _DID_NOT_PASS = {
                          "or the chip)", AT_THE_BOARD),
     ("wiring", "error"): ("its wires could not be tested", CHECK_AGAIN),
 }
-SILENT_FOR_LONG = datetime.timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -362,15 +362,13 @@ class Page:
         """For a board some Pi reported whose page offers no controls: why, and what helps, for the visitor."""
         if self.live is None or self.has_commander:
             return ""
-        if not self.live.checked_in:
-            silent = timezone.now() - self.live.last_seen
-            helps = CHECK_AGAIN if silent < SILENT_FOR_LONG else AT_THE_BOARD
-            return f"This board is not ready: {self.live.waiting}, {timesince(self.live.last_seen)} ago. {helps}"
-        if not self.live.current:
-            return f"This board is not ready: {self.live.waiting}. {WAIT if self.live.state in _NOT_CURRENT else CHECK_AGAIN}"
         if self.on_setup_port:
             return ("This board is not offered: its Raspberry Pi is on the setup / config port, and no board is offered "
                     "from there. Somebody at the site has to move it.")
+        if not self.live.checked_in:
+            return f"This board is not ready: {self.live.waiting}, {timesince(self.live.last_seen, depth=1)} ago. {SILENT}"
+        if not self.live.current:
+            return f"This board is not ready: {self.live.waiting}. {WAIT if self.live.state in _NOT_CURRENT else CHECK_AGAIN}"
         if self.live.kind not in (FPGA, ASIC):
             return ("This board is not offered: its Raspberry Pi's boot check found it and could not read what it is. "
                     f"{CHECK_AGAIN}")
