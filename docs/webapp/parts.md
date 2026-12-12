@@ -45,7 +45,7 @@ terminal.
 | `pistat` | The status box of a board page. It sends a Pi's boot stages, the answers to a ping and the visitors' lines to the open pages. | nothing |
 | `pibup` | The upload form. It copies the file to the Pi over ssh, into `Uploads`. | nothing |
 | `ttsite` | The whole Tiny Tapeout site, and the calls it passes to the `fpgas-tt` daemon on a Pi. | the Tiny Tapeout catalogue |
-| `fleet` | The registry of Pis: what each one registered, and what its boot check reported. It also serves the label files. | the Pis, their boot events, and the gateway's port and lease records |
+| `fleet` | The registry of Pis: what each one registered, and what its boot check reported. It also serves the label files. | the Pis, their boot events, and the gateway's port, lease and netboot records |
 | `management` | The management pages, `/management/`, and the pages of the Pis, `/fleet/`. | nothing |
 | `snmp_switch` | Power and link of a switch port, `/snmp/`, and the poller that reports link changes. | nothing |
 
