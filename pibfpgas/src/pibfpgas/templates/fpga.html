@@ -115,6 +115,9 @@
 	 </tr>
 	</table>
 
+{% for board in card.boards %}{% if board.tt_url %}
+  <p class="load"><a href="{{ board.tt_url }}">Use this board with the Tiny Tapeout Commander and ready-made designs</a></p>
+{% endif %}{% endfor %}
 {% for text, url in pi.load_links %}
   <p class="load"><a href="{{ url }}">{{ text }}</a></p>
 {% endfor %}

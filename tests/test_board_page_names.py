@@ -83,3 +83,15 @@ def test_the_pages_link_the_docs_and_not_the_old_wiki(c):
 def test_the_status_logs_are_in_utc_as_the_camera_and_the_terminal_are(script):
     source = (Path(__file__).parents[1] / script).read_text()
     assert "toLocaleTimeString" not in source and "toISOString().slice(11, 19) + ' UTC: '" in source
+
+
+@pytest.mark.django_db
+def test_a_tiny_tapeout_boards_page_leads_to_the_same_board_on_the_tiny_tapeout_site(c, settings):
+    """Issue #98. The address works whether or not a catalogue row gives the board another one."""
+    serial = "4df39a7a6856f86f"
+    verified_pi("pi-sw2-p9", ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": serial}))
+    verified_pi(ACORN, ("acorn", "cle-215+"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    assert f'href="https://{settings.TTSITE_HOST}/board/tt-{serial}/"' in html
+    assert Client(HTTP_HOST=settings.TTSITE_HOST).get(f"/board/tt-{serial}/").status_code == 200
+    assert "/board/tt-" not in c.get(f"/fpgas/{ACORN}.html").content.decode()
