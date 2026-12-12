@@ -54,6 +54,8 @@ def test_why_a_boot_began_is_kept_with_that_boot_alone():
     assert status(serial, beat, retained=True).last_start == start  # the broker's copy names its own boot too
     status(serial, {"online": False, "reason": "connection-lost"})  # the will says nothing about the boot
     assert Machine.objects.get().last_start == start
+    unreadable = {"reason": "unreadable", "rsts": None}
+    assert status(serial, {**beat, "start": unreadable}).last_start == unreadable
     assert status(serial, {**beat, "boot_id": "b2", "start": None}).last_start is None  # a board that cannot tell
     status(serial, beat)
     status(serial, {"online": True, "boot_id": "b3", "uptime_s": 5})  # an older Pi root
@@ -62,6 +64,7 @@ def test_why_a_boot_began_is_kept_with_that_boot_alone():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("sent", ["power-on-reset", 5, [], {}, {"reason": "power-on-reset"}, {"reason": "x", "rsts": "0x20"},
+                                  {"reason": "unreadable", "rsts": "0x20"}, {"reason": "restart", "rsts": None},
                                   {"reason": ["restart"], "rsts": "0x20"}, {"reason": "restart", "rsts": 32},
                                   {"reason": "restart", "rsts": "0x20<b>"}, {"reason": "restart", "rsts": "0x" + "1" * 99}])
 def test_a_start_that_cannot_be_read_is_logged_and_spoils_nothing(sent, caplog):

@@ -176,7 +176,10 @@ def registration_summary(doc, notes):
     machine = doc.get("machine") if isinstance(doc, dict) else None
     machine = machine if isinstance(machine, dict) else {}
     found = {}
-    for name, key in (("model", "model"), ("serial", "serial"), ("revision", "revision_code")):
+    keys = (("model", "model"), ("serial", "serial"), ("revision", "revision_code"))
+    notes.extend(f"registration {name}: not read by the Pi" for name, key in
+                 (*keys, ("memory", "mem_total_kb"), ("macs", "macs")) if key in machine and machine[key] is None)
+    for name, key in keys:
         if machine.get(key):
             found[name] = machine[key]
     kb = machine.get("mem_total_kb")
@@ -194,6 +197,8 @@ def registration_summary(doc, notes):
             notes.append(f"registration {name}: {'; '.join(problems)}: ignored")
         else:
             summary[name] = value
+    if "macs" in machine and macs is None:
+        summary["macs"] = None  # not read; left out, rpi-hwid would fill in "read, none" (label contract §17)
     # No HAT from here: the registration's is only what the firmware
     # exposed, not a read of the header. The Pi facts (header, hat_uuid,
     # power class, ...) come from pi-identified alone (label contract §8).
