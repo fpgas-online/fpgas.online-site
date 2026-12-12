@@ -367,6 +367,9 @@ def _build_logging(level, request_level):
 # fleet MQTT consumer broker (anonymous LAN listener, no credentials).
 # Overridable in local_settings.py.
 FLEET_MQTT = {"host": "127.0.0.1", "port": 1883}
+# While this file exists the site power cycles no port by itself (fleet/recovery.py). Looked at each time, so it needs
+# no restart, and no deploy writes or removes it.
+FLEET_NO_POWER_CYCLE_FILE = "/etc/fpgas/no-site-power-cycle"
 
 # The switch poller (snmp_switch's `switch_poller`, a service on the gateway). SWITCH_POLLER_SITE is the site's name
 # in its MQTT topic (fpgas/<site>/gw/port); empty => the name MANAGEMENT_SITE_NAME resolves to, worked out below the

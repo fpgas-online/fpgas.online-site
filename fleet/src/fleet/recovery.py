@@ -5,15 +5,21 @@ what it holds is not what its flash would give it. The cure needs no judgement: 
 and give it back. The site does it once (issue #204). It does not do it again until that test has passed, because a
 card that keeps its configuration through a power cycle is fed from somewhere else, and a person has to look.
 
+It acts only on a boot's own check: the first report of a boot that began minutes ago. A check that somebody runs
+later, by hand and with a design of their own in the card, never costs them their Pi. And it does nothing while the file
+settings.FLEET_NO_POWER_CYCLE_FILE exists.
+
 Each one is kept as a SitePowerCycle, written before the port is touched. That record, not the Pi's reports, says
 whether it was done already.
 """
 
 import datetime
 import logging
+import os
 import re
 import time
 
+from django.conf import settings
 from django.utils import timezone
 
 from .models import SitePowerCycle
@@ -27,6 +33,8 @@ WHY = "the Acorn's FPGA did not restart with its Pi"
 
 # One that the switch did not confirm may have cut the power all the same, so those have an end too.
 MAX_ATTEMPTS = 3
+# How long after a Pi's start its boot check has reported.
+BOOT_CHECK_WITHIN = datetime.timedelta(minutes=15)
 # How often to try to switch on a port that an unfinished power cycle may have left off, and the age at which it is
 # left as it is: by then somebody may have switched it off on purpose.
 RETRY_SECONDS, TOO_OLD = 60, datetime.timedelta(days=1)
@@ -65,17 +73,40 @@ def used_up(machine):
     return False
 
 
+def is_boot_check(event):
+    """Whether `event` is the report of the check that its Pi ran as it started: the first one of the boot the Pi is
+    running, and that boot began minutes ago (by the gateway's clock; unknown counts as no)."""
+    machine = event.machine
+    if event.stage != "fpga-verified" or not event.boot_id or event.boot_id != machine.last_boot_id:
+        return False
+    if machine.booted_at is None or timezone.now() - machine.booted_at > BOOT_CHECK_WITHIN:
+        return False
+    return not machine.events.filter(stage=event.stage, boot_id=event.boot_id, id__lt=event.id).exists()
+
+
+def switched_off():
+    """Whether an operator has told the site not to power cycle anything by itself."""
+    try:
+        os.stat(settings.FLEET_NO_POWER_CYCLE_FILE)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        log.exception("%s cannot be looked at, which counts as being there", settings.FLEET_NO_POWER_CYCLE_FILE)
+    return True
+
+
 def power_cycle_once(event):
-    """Power cycle the port of the Pi that sent `event`, when the event is the check of the boot it is running, says
-    that the FPGA did not restart, and the site has not done it already. Returns the SitePowerCycle, or None.
+    """Power cycle the port of the Pi that sent `event`, when the event is that Pi's boot check, says that the FPGA did
+    not restart, and the site has not done it already. Returns the SitePowerCycle, or None.
 
     The caller passes live events only: a stored copy the broker replays is no news."""
     machine = event.machine
-    if event.stage != "fpga-verified" or not event.boot_id or event.boot_id != machine.last_boot_id:
-        return None
-    if card_restarted(event.detail) is not False:
+    if card_restarted(event.detail) is not False or not is_boot_check(event):
         return None
     who = f"{machine.serial} ({machine.hostname})"
+    if switched_off():
+        log.error("%s: %s, and %s says to leave it", who, WHY, settings.FLEET_NO_POWER_CYCLE_FILE)
+        return None
     if used_up(machine):
         log.error("%s: %s, and the site has done what it can about it already: the board stays failed", who, WHY)
         return None

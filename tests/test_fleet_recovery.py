@@ -15,7 +15,7 @@ from snmp_switch import views as poe
 
 from fleet import consumer, recovery
 
-from .fleet_pis import machine
+from .fleet_pis import machine as registered
 
 WELLAND = "welland.fpgas.online"
 KEPT = {"result": "fail", "mode": "auto", "board0": "acorn cle-215+ fail",
@@ -33,6 +33,19 @@ def cycled(monkeypatch):
     monkeypatch.setattr(poe, "cycle_port", lambda *port: done.append(port) or ["off", "on"])
     monkeypatch.setattr(recovery, "_next_try", 0)
     return done
+
+
+def machine(serial, hostname="", boot_id="b2"):
+    """A Pi that has just started."""
+    m = registered(serial, hostname, boot_id)
+    started(m, 3)
+    return m
+
+
+def started(m, minutes):
+    """`m` started that many minutes ago (None: not known)."""
+    m.booted_at = None if minutes is None else timezone.now() - datetime.timedelta(minutes=minutes)
+    m.save(update_fields=["booted_at"])
 
 
 def report(m, detail, boot_id="b2", retained=False):
@@ -251,6 +264,50 @@ def test_what_the_broker_brings_is_never_taken_for_the_sites_own_record(settings
     assert 'id="site-power-cycle"' not in client.get("/fleet/a1/").content.decode()
     boots(m, KEPT)
     assert len(cycled) == 1
+
+
+@pytest.mark.parametrize("minutes, times", [(14, 1), (16, 0), (None, 0)])
+def test_only_a_pi_that_has_just_started_is_power_cycled(cycled, minutes, times):
+    """A check run later is somebody's, who is using the board."""
+    m = machine("a1", "pi-sw2-p42")
+    started(m, minutes)
+    report(m, KEPT)
+    assert len(cycled) == times
+
+
+@pytest.mark.parametrize("first", [PASSED, BROKEN])
+def test_a_check_run_again_in_the_same_boot_starts_nothing(cycled, first):
+    """The first report is the boot's own check; the board was offered after it passed."""
+    m = machine("a1", "pi-sw2-p42")
+    report(m, first)
+    report(m, KEPT)
+    assert cycled == []
+
+
+def test_an_operator_can_switch_it_off_without_a_restart(settings, cycled, tmp_path, caplog):
+    off = tmp_path / "no-site-power-cycle"
+    settings.FLEET_NO_POWER_CYCLE_FILE = str(off)
+    m = machine("a1", "pi-sw2-p42")
+    off.touch()
+    boots(m, KEPT)
+    assert cycled == [] and results(m) == [] and str(off) in caplog.text
+    off.unlink()
+    boots(m, KEPT)
+    assert len(cycled) == 1
+
+
+def test_a_switch_off_file_that_cannot_be_looked_at_counts_as_there(settings, cycled, tmp_path, caplog):
+    (tmp_path / "file").touch()
+    settings.FLEET_NO_POWER_CYCLE_FILE = str(tmp_path / "file" / "under-it")
+    boots(machine("a1", "pi-sw2-p42"), KEPT)
+    assert cycled == [] and "counts as being there" in caplog.text
+
+
+def test_the_switch_off_file_is_where_the_operators_page_says():
+    """fpgas.online-infra docs/network/power-cycle.md names it."""
+    from django.conf import settings
+
+    assert settings.FLEET_NO_POWER_CYCLE_FILE == "/etc/fpgas/no-site-power-cycle"
 
 
 def test_a_second_run_in_the_same_boot_does_not_cycle_again(cycled):
