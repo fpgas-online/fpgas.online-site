@@ -421,6 +421,14 @@ def test_the_gallery_has_a_heading_for_the_ready_made_designs_and_one_for_upload
     assert places == sorted(places)
 
 
+def test_the_library_says_whose_designs_it_has(c, boards, settings):
+    """Issue #216: nothing said what "the VGA archive" is or where its designs come from."""
+    settings.TTSITE_LIBRARY_BASE_URL = "https://archive.example/vga/"
+    text = c.get("/board/fpga-1/").content.decode().split("<h3>VGA library</h3>")[1].split("</p>")[0]
+    assert "projects people sent to Tiny Tapeout" in text and "from a simulation" in text
+    assert 'href="https://archive.example/vga/"' in text
+
+
 def test_asic_board_page_has_no_gallery(c, boards):
     html = c.get("/board/tt06/").content.decode()
     assert 'id="tt-gallery"' not in html and 'id="tt-upload"' not in html
