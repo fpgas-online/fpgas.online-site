@@ -10,9 +10,10 @@ This is the web frontend that lets users interact with remote FPGA boards. It pr
 
 | App | Purpose |
 |-----|---------|
-| `pibfpgas` | FPGA board listing, demo management, board models |
+| `pibfpgas` | The list of boards, each board's page, and its demo buttons (typed into the page's terminal by `demos.js`) |
 | `pistat` | Each board page's status log over a WebSocket: the Pi's boot stages (from `fleet`), ping, visitors' lines |
-| `pibdemos` | Demo execution on FPGA boards via SSH |
+| `fleet` | The Raspberry Pis and boards that registered, read from the site's MQTT broker |
+| `management` | Public pages on the state of the installation: switch ports, FPGA hosts |
 | `pibup` | Bitstream and file upload to Pi boards |
 | `ttsite` | TinyTapeout board catalogue, board pages, Commander fork embedding |
 
@@ -60,6 +61,8 @@ uv run python manage.py ttsite_loadboards /etc/fpgas-online/tt-boards.yaml --pru
 `--prune` deletes rows whose slug is absent from the file; it refuses to run against an empty `tt_boards` list unless `--allow-empty` is also given. A file from before the catalogue was by USB serial (with `switch`, `port`, `enabled` and `commander`) still loads; those keys are not read.
 
 The `TTSITE_COMMANDER_VERSION` setting (also in `pib/settings.py`, overridable in `local_settings.py`) pins the embedded [Commander fork](https://github.com/fpgas-online/tt-commander-app) bundle version under `STATIC_URL`; when it is empty the board pages show a "bundle not deployed" notice instead of the Commander embed.
+
+`TTSITE_COMMANDER_LEGACY_VERSION` pins a second bundle the same way, for the boards whose firmware is older than SDK 2. Which bundle a board's page loads follows from the SDK version the board itself reported; no catalogue key chooses it.
 
 FPGA emulation boards (`kind: fpga`) additionally get a design gallery and an
 "Upload your own bitstream" form on their board page, backed by three thin
@@ -114,7 +117,7 @@ This package is deployed by the [fpgas.online-infra](https://github.com/fpgas-on
 
 The app runs at `/srv/www/pib/` on the site's gateway.
 
-The wheel ships the `pib` project package (`settings.py`, `urls.py`, `asgi.py`, `asgi.base.py`) alongside the five Django apps; infra copies `settings.py`/`urls.py`/`asgi.py` into `/srv/www/pib/pib/` next to the Ansible-written `local_settings.py`. `pib/local_settings.py` is gitignored and is never packaged -- it only ever exists on the deploy host. `tests/` is excluded from the wheel.
+The wheel ships the `pib` project package (`settings.py`, `urls.py`, `asgi.py`, `asgi.base.py`) alongside the Django apps; infra copies `settings.py`/`urls.py`/`asgi.py` into `/srv/www/pib/pib/` next to the Ansible-written `local_settings.py`. `pib/local_settings.py` is gitignored and is never packaged -- it only ever exists on the deploy host. `tests/` is excluded from the wheel.
 
 ## Directory Structure
 
@@ -122,8 +125,10 @@ The wheel ships the `pib` project package (`settings.py`, `urls.py`, `asgi.py`, 
 pib/                    Django project (settings, urls, asgi)
 pibfpgas/src/pibfpgas/  FPGA board management app
 pistat/src/pistat/      Real-time status app (WebSocket consumers)
-pibdemos/src/pibdemos/  Demo execution app
 pibup/src/pibup/        File upload app
+ttsite/src/ttsite/      Tiny Tapeout site
+fleet/src/fleet/        Registered Pis and boards
+management/src/management/  Pages on the state of the installation
 manage.py               Django management script
 pyproject.toml          Package configuration
 ```
