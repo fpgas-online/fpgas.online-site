@@ -1,4 +1,4 @@
-// Behaviour tests for ttsite's board.js: the Ping button, the status pill, the status log's connection, the shell's tab. Run with `node --test`; the page is a small fake.
+// Behaviour tests for ttsite's board.js: the Ping button, the status pill, the status log, the power button, the shell's tab. Run with `node --test`; the page is a small fake.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ function page(answer) {
   const elements = {
     "ttsite-board": { dataset: {} },
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-last": { textContent: "" },
     "tt-ping": { dataset: { host: "pi-sw2-p35" }, disabled: false },
   };
   const asked = [];
@@ -22,7 +23,7 @@ function page(answer) {
     return answer();
   };
   vm.runInNewContext(SOURCE, { document, fetch, window: {}, location: {}, console, setInterval() {}, setTimeout() {}, confirm: () => true });
-  return { asked, button: elements["tt-ping"], log: () => elements["tt-log"].value };
+  return { asked, button: elements["tt-ping"], log: () => elements["tt-log"].value, last: () => elements["tt-last"].textContent };
 }
 
 test("Ping asks for the board's Pi once at a time and says so in the log", async () => {
@@ -31,6 +32,7 @@ test("Ping asks for the board's Pi once at a time and says so in the log", async
   assert.deepEqual(p.asked, [["/pistat/ping/pi-sw2-p35", "POST", true]], "the button is off while it runs");
   assert.equal(p.button.disabled, false);
   assert.match(p.log(), /UTC: ping requested\n$/);
+  assert.equal(p.last() + "\n", p.log(), "the log's last line stands beside the buttons too");
 });
 
 test("a refusal and a dead connection are said in the log, and the button comes back", async () => {
@@ -48,6 +50,7 @@ function livePage(statuses) {
   const elements = {
     "ttsite-board": { dataset: { statusUrl: "/board/tt06/status.json", pistatGroups: "pi-sw1-p6" } },
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-last": { textContent: "" },
     "tt-status": { className: "tt-pill tt-pill--unknown", textContent: "status…", title: "" },
   };
   const timers = [], sockets = [];
@@ -96,6 +99,7 @@ function shellPage() {
   const elements = {
     "ttsite-board": { dataset: { pistatGroups: "pi-sw2-p35" } },
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-last": { textContent: "" },
     "tt-commander-panel": { hidden: false },
     "tt-shell-panel": { hidden: true, dataset: { src: "https://site/wssh/?hostname=10.21.2.35" } },
     "tt-shell": { frames: [], replaceChildren(frame) { this.frames.push(frame); } },
@@ -146,4 +150,30 @@ test("after a restart of the Pi an open shell connects again, and one never open
   p.raw("<html>502</html>");
   assert.match(p.elements["tt-log"].value, /UTC: <html>502<\/html>\n$/);
   assert.match(p.elements["tt-log"].value, /ssh is up\n.*visitor: ssh-up\n/);
+});
+
+// the page of a board whose Pi is on a switch port, with the power button; `answer` is the site's to /snmp/toggle
+async function powerCycled(answer) {
+  const elements = {
+    "ttsite-board": { dataset: { port: "35", switch: "2" } },
+    "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-last": { textContent: "" },
+    "tt-power": {},
+  };
+  const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null };
+  vm.runInNewContext(SOURCE, { document, fetch: async () => answer, window: {}, location: {}, console, setInterval() {}, setTimeout() {}, confirm: () => true });
+  await elements["tt-power"].onclick();
+  return { log: elements["tt-log"].value, last: elements["tt-last"].textContent };
+}
+
+test("a power cycle says that the board is away for a while, in the log and beside the button", async () => {
+  const p = await powerCycled({ ok: true });
+  // "power-cycle: done" is what the user docs say the log shows (fpgas.online-docs user/boards/reset.md)
+  assert.match(p.log, /UTC: power-cycle: done\. The power was cut and restored; the board should be back in about two minutes\.\n$/);
+  assert.match(p.last, /UTC: power-cycle: done\. .*about two minutes\.$/);
+});
+
+test("a refused power cycle says why beside the button", async () => {
+  const p = await powerCycled({ ok: false, status: 429, json: async () => ({ error: "switched a moment ago" }) });
+  assert.match(p.last, /UTC: power-cycle refused \(HTTP 429\): switched a moment ago$/);
 });

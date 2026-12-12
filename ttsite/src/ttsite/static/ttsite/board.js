@@ -9,11 +9,14 @@ function mount() {
   if (!root) return;
   const d = root.dataset;
   const log = document.getElementById('tt-log');
+  const last = document.getElementById('tt-last');  // the log's last line again, beside the buttons it answers
   const appendLog = (t) => {
     if (!log) return;
     // UTC, as the camera's clock beside it
-    log.value += new Date().toISOString().slice(11, 19) + ' UTC: ' + t + '\n';
+    const line = new Date().toISOString().slice(11, 19) + ' UTC: ' + t;
+    log.value += line + '\n';
     log.scrollTop = log.scrollHeight;
+    last.textContent = line;
   };
   // Django's CSRF cookie: every POST from this page (the gallery, the upload, the library, the Commander) sends it
   const csrf = () => (document.cookie.match(/(?:^|; )csrftoken=([^;]+)/) || [])[1] || '';
@@ -122,7 +125,7 @@ function mount() {
           body: JSON.stringify({ port: d.port, switch: Number(d.switch) }),
         });
         if (r.ok) {
-          appendLog('power-cycle: done');
+          appendLog('power-cycle: done. The power was cut and restored; the board should be back in about two minutes.');
         } else {
           // a refusal (not a board this site offers, power-cycled a moment
           // ago, switch not answering) says why as JSON {"error": ...}
