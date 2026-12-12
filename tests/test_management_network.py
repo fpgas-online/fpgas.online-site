@@ -71,7 +71,7 @@ def gateway_ack(machine, acked_at, minutes=0, kind="lease", **doc_changes):
     at = NOW + datetime.timedelta(minutes=minutes)
     return GatewayRecord.objects.create(site="welland", kind=kind, hostname="pi-sw2-p43", mac="d8:3a:dd:00:00:01",
                                         at=at, machine=machine,
-                                        doc=dict({"acked_at": acked_at}, **doc_changes))
+                                        doc=dict({"family": 4, "acked_at": acked_at}, **doc_changes))
 
 
 def registry():
@@ -703,7 +703,8 @@ def test_a_malformed_gateway_expiry_is_that_machines_error(bad):
     [dict(minutes=5, empty=True)],  # ... or whose doc is empty
     [dict(minutes=5, acked_at=None), dict(minutes=6, missing=True), dict(minutes=7, empty=True)],
     [dict(minutes=0, acked_at="same-at")],  # the same `at`: the higher id wins
-], ids=["alone", "null", "missing", "empty", "all three", "same at"])
+    [dict(minutes=5, family=6)],  # a newer ack of an IPv6 lease
+], ids=["alone", "null", "missing", "empty", "all three", "same at", "IPv6"])
 def test_the_registry_and_the_page_pick_the_same_gateway_record(extra):
     from fleet.services import latest_gateway_ack
 
@@ -714,6 +715,8 @@ def test_the_registry_and_the_page_pick_the_same_gateway_record(extra):
         at = case["minutes"]
         if case.get("acked_at") == "same-at":
             gateway_ack(m, NOW - datetime.timedelta(minutes=20), minutes=0)  # same `at`, later id, other ack
+        elif case.get("family"):
+            gateway_ack(m, NOW, minutes=at, family=case["family"])
         elif case.get("missing"):
             GatewayRecord.objects.create(site="welland", kind="lease", at=NOW + datetime.timedelta(minutes=at),
                                          machine=m, doc={"other": 1})
