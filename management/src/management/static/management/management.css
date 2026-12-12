@@ -1,3 +1,113 @@
+/* The colours that depend on the page behind them, by what they are for. The dark set applies where the base template
+   says its page follows the browser (html.mgmt-scheme: fleet/base.html). tinytapeout.fpgas.online's own look is light
+   only, so there these pages stay light in it. A colour written out in a rule below is the same on either page: a
+   filled badge with its own text, a link light, a label's paper. */
+:root {
+  --m-page: #fff;
+  --m-text: #222;
+  --m-text-2: #444;
+  --m-text-3: #555;
+  --m-muted: #666;
+  --m-faint: #999;
+  --m-ghost: #bbb;
+  --m-toast-text: #111;
+  --m-toast: #fff;
+  --m-line: #ccc;
+  --m-edge: #333;
+  --m-head: #f0f0f0;
+  --m-head-group: #e8e8e8;
+  --m-head-hover: #e4e4e4;
+  --m-head-sorted: #dde6f3;
+  --m-stripe: #f4f4f4;
+  --m-target: #e8f0fb;
+  --m-pre: #f7f7f7;
+  --m-link: #06c;
+  --m-focus: #0b4f8a;
+  --m-good: #1b7a1b;
+  --m-bad: #b00020;
+  --m-worst: #e00000;
+  --m-warn: #b36b00;
+  --m-new: #5e35b1;
+  --m-reason: #933;
+  --m-known: #8a4b00;
+  --m-good-bg: #c9f7c9;
+  --m-bad-bg: #f7c9c9;
+  --m-none-bg: #ddd;
+  --m-warn-bg: #f7ecc9;
+  --m-new-bg: #e6dcf5;
+  --m-infra-bg: #dde6f3;
+  --m-empty-bg: #fafafa;
+  --m-json-str: #1b6e1b;
+  --m-json-num: #8a4b0b;
+  --m-quiet: #888;
+  --m-ev-network-bg: #dbeafe;
+  --m-ev-network: #1e3a8a;
+  --m-ev-service-bg: #dcfce7;
+  --m-ev-service: #14532d;
+  --m-ev-identify-bg: #fef3c7;
+  --m-ev-identify: #78350f;
+  --m-ev-check-bg: #ede9fe;
+  --m-ev-check: #4c1d95;
+  --m-ev-test-bg: #ccfbf1;
+  --m-ev-test: #134e4a;
+  --m-ev-other-bg: #e5e5e5;
+  --m-ev-other: #333;
+}
+@media (prefers-color-scheme: dark) {
+  html.mgmt-scheme {
+    color-scheme: dark;
+    --m-page: #16181c;
+    --m-text: #e3e5e8;
+    --m-text-2: #c6cad0;
+    --m-text-3: #b4bac1;
+    --m-muted: #a6adb5;
+    --m-faint: #8b929b;
+    --m-ghost: #606770;
+    --m-toast-text: #f2f3f5;
+    --m-toast: #2a2e35;
+    --m-line: #3f454d;
+    --m-edge: #7d858f;
+    --m-head: #272b31;
+    --m-head-group: #30353c;
+    --m-head-hover: #383e46;
+    --m-head-sorted: #2c3b54;
+    --m-stripe: #1e2126;
+    --m-target: #22344d;
+    --m-pre: #1e2126;
+    --m-link: #7ab4ff;
+    --m-focus: #7db7f0;
+    --m-good: #62d06a;
+    --m-bad: #ff7f8a;
+    --m-worst: #ff6b6b;
+    --m-warn: #f0ad4e;
+    --m-new: #bda4f3;
+    --m-reason: #e8a0a0;
+    --m-known: #f0b265;
+    --m-good-bg: #1f4a26;
+    --m-bad-bg: #5c242b;
+    --m-none-bg: #3a4048;
+    --m-warn-bg: #4d421c;
+    --m-new-bg: #3f3160;
+    --m-infra-bg: #2c3b54;
+    --m-empty-bg: #1b1e23;
+    --m-json-str: #7fd287;
+    --m-json-num: #f0b265;
+    --m-quiet: #8f969f;
+    --m-ev-network-bg: #1e3a66;
+    --m-ev-network: #cfe0ff;
+    --m-ev-service-bg: #1b4427;
+    --m-ev-service: #c4f2d0;
+    --m-ev-identify-bg: #4f3f12;
+    --m-ev-identify: #fbe3a6;
+    --m-ev-check-bg: #3b2f66;
+    --m-ev-check: #ddd3ff;
+    --m-ev-test-bg: #14443f;
+    --m-ev-test: #bdf3e9;
+    --m-ev-other-bg: #3a4048;
+    --m-ev-other: #e3e5e8;
+  }
+}
+
 /* The management section (#66): shared by every management page, on both themes. */
 .mgmt { max-width: 72rem; }
 /* the one navigation (#131), at the top and the foot of every page; the page you are on in bold, not a link colour */
@@ -5,20 +115,20 @@
 .mgmt-nav a { text-decoration: none; }
 .mgmt-nav a[aria-current="page"] { font-weight: 700; color: inherit; }
 .mgmt-table { border-collapse: collapse; width: 100%; }
-.mgmt-table th, .mgmt-table td { border: 1px solid #ccc; padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
-.mgmt-table th { background: #f0f0f0; }
-.mgmt-soon { color: #666; font-size: 0.9em; margin-left: 0.4rem; }
+.mgmt-table th, .mgmt-table td { border: 1px solid var(--m-line); padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
+.mgmt-table th { background: var(--m-head); }
+.mgmt-soon { color: var(--m-muted); font-size: 0.9em; margin-left: 0.4rem; }
 .mgmt-n { text-align: right; }
 /* an error count above zero (Rx err / Tx err): bold bright red (Tim, 17 Oct 2026) */
-.mgmt-errors { color: #e00000; font-weight: 700; }
+.mgmt-errors { color: var(--m-worst); font-weight: 700; }
 .mgmt-total td { font-weight: 600; }
 .badge { padding: 0.1rem 0.5rem; border-radius: 0.6rem; font-size: 0.85em; }
-.badge.mgmt-operational { background: #c9f7c9; }
-.badge.mgmt-attention { background: #f7c9c9; }
-.badge.mgmt-missing { background: #ddd; }
-.badge.mgmt-unknown { background: #f7ecc9; }
-.mgmt-reason { color: #933; font-size: 0.9em; }
-.mgmt-public { color: #666; font-size: 0.85em; margin-top: 1.2rem; }
+.badge.mgmt-operational { background: var(--m-good-bg); }
+.badge.mgmt-attention { background: var(--m-bad-bg); }
+.badge.mgmt-missing { background: var(--m-none-bg); }
+.badge.mgmt-unknown { background: var(--m-warn-bg); }
+.mgmt-reason { color: var(--m-reason); font-size: 0.9em; }
+.mgmt-public { color: var(--m-muted); font-size: 0.85em; margin-top: 1.2rem; }
 /* Tim, 9 Oct 2026: a column is as wide as its values, never its header: headers are short and may wrap; a column
    of one or two characters gets a one-symbol header in <abbr title>, explained in a .mgmt-key line. */
 .mgmt-table th { white-space: normal; font-size: 0.85em; vertical-align: bottom; }
@@ -32,7 +142,7 @@
            clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 /* a table whose columns are short values (counts): as wide as they are, not stretched to the page */
 .mgmt-table.mgmt-fit { width: auto; }
-.mgmt-key { font-size: 0.85em; color: #666; margin: 0.2rem 0 0.6rem; }
+.mgmt-key { font-size: 0.85em; color: var(--m-muted); margin: 0.2rem 0 0.6rem; }
 /* The tables scroll sideways on a phone instead of widening the page. */
 /* relative: the absolutely placed screen-reader text (.mgmt-sr) in a scrolled table stays inside the box instead of
    widening the page */
@@ -42,11 +152,11 @@
 .mgmt:has(.mgmt-ports) { max-width: none; }
 .mgmt-switch { margin: 1.2rem 0; }
 .mgmt-switch h2 { margin-bottom: 0.2rem; }
-.mgmt-readline { margin: 0 0 0.4rem; font-size: 0.9em; color: #444; }
-.mgmt-dead .mgmt-status { color: #b00020; font-weight: bold; }
-.mgmt-problem { border: 1px solid #b00020; padding: 0.5rem 0.8rem; }
+.mgmt-readline { margin: 0 0 0.4rem; font-size: 0.9em; color: var(--m-text-2); }
+.mgmt-dead .mgmt-status { color: var(--m-bad); font-weight: bold; }
+.mgmt-problem { border: 1px solid var(--m-bad); padding: 0.5rem 0.8rem; }
 /* a switch-wide known issue: one line above the drawing (#130), not a mark on every port */
-.mgmt-known { list-style: none; padding: 0; margin: 0 0 0.3rem; font-size: 0.9em; color: #8a4b00; }
+.mgmt-known { list-style: none; padding: 0; margin: 0 0 0.3rem; font-size: 0.9em; color: var(--m-known); }
 .mgmt-known:empty { display: none; }
 .mgmt-table.mgmt-ports th, .mgmt-table.mgmt-ports td { padding: 0.3rem 0.4rem; font-size: 0.92em; }
 .mgmt-ports td, .mgmt-ports tbody th { white-space: nowrap; }
@@ -59,26 +169,26 @@
 .mgmt-table.mgmt-ports td.mgmt-mark, .mgmt-table.mgmt-ports th.mgmt-checkhead { padding-left: 0.15rem;
                                                                               padding-right: 0.15rem; }
 .mgmt-ports td.c-serial { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
-.mgmt-state-unregistered { color: #5e35b1; }
-.mgmt-poe-on { color: #b36b00; }
-.mgmt-poe-idle, .mgmt-poe-off { color: #666; }
+.mgmt-state-unregistered { color: var(--m-new); }
+.mgmt-poe-on { color: var(--m-warn); }
+.mgmt-poe-idle, .mgmt-poe-off { color: var(--m-muted); }
 /* #78: the port number stays in view while a narrow screen scrolls the table sideways. */
-.mgmt-ports tbody th { background: #fff; font-weight: normal; }
-.mgmt-ports.mgmt-striped tbody tr:nth-child(even) th { background: #f4f4f4; }
+.mgmt-ports tbody th { background: var(--m-page); font-weight: normal; }
+.mgmt-ports.mgmt-striped tbody tr:nth-child(even) th { background: var(--m-stripe); }
 .mgmt-ports tbody th, .mgmt-ports thead th:first-child { position: sticky; left: 0; z-index: 1; }
 /* the sticky cell's right border would scroll away with the table: draw it as a shadow, which stays */
-.mgmt-ports tbody th, .mgmt-ports thead th:first-child { box-shadow: 1px 0 0 #ccc; }
-.mgmt-up { color: #1b7a1b; }
-.mgmt-down { color: #666; }
+.mgmt-ports tbody th, .mgmt-ports thead th:first-child { box-shadow: 1px 0 0 var(--m-line); }
+.mgmt-up { color: var(--m-good); }
+.mgmt-down { color: var(--m-muted); }
 /* The PoE button on a board port (#67): its words say what a press does. */
 .mgmt-poe-button { font-size: 1.05em; line-height: 1.2; padding: 0 0.35rem; cursor: pointer; }
 /* what a press does, by shape as well as colour (the review of #143, the coordinator's hold: colour alone is not one
    form a state): a powered port's button is filled (white ⏻ on green; a press turns it off), an unpowered port's is
    hollow (red ⏻ in a red outline; a press turns it on) */
 .mgmt-poe-button.mgmt-poe-to-off { color: #fff; background: #1b7a1b; border: 1px solid #1b7a1b; border-radius: 3px; }
-.mgmt-poe-button.mgmt-poe-to-on { color: #b00020; background: #fff; border: 1px solid #b00020; border-radius: 3px; }
+.mgmt-poe-button.mgmt-poe-to-on { color: var(--m-bad); background: var(--m-page); border: 1px solid var(--m-bad); border-radius: 3px; }
 /* the power symbol where the site does not switch the port: greyed, no border, the reason on hover (#139) */
-.mgmt-poe-none { font-size: 1.05em; padding: 0 0.35rem; color: #bbb; cursor: help; }
+.mgmt-poe-none { font-size: 1.05em; padding: 0 0.35rem; color: var(--m-ghost); cursor: help; }
 .mgmt-poe-button:disabled { cursor: progress; }
 /* round 5 (Tim, 17 Oct 2026): the button keeps one width, 3 characters, whether it shows ⏻ or a countdown, so the
    column never moves; the ⏻ turns while the switch is written and read back; the seconds the port is held count down
@@ -102,13 +212,13 @@
 .mgmt-link-button { cursor: pointer; }
 .mgmt-link-button:disabled { cursor: progress; }
 /* dashed, so the empty badge reads as "nothing here", never as a text box to type in */
-.mgmt-badge-none { background: transparent; border: 1px dashed #bbb; color: transparent; }
+.mgmt-badge-none { background: transparent; border: 1px dashed var(--m-ghost); color: transparent; }
 .mgmt-badge-fast { background: #1b7a1b; border-color: #1b7a1b; color: #fff; }
 .mgmt-badge-slow { background: #f2c200; border-color: #c9a100; color: #111; }
 .mgmt-badge-err { background: #b00020; border-color: #b00020; color: #fff; }
-.mgmt-badge-off { background: #fff; border-color: #b00020; color: #b00020; }
+.mgmt-badge-off { background: var(--m-page); border-color: var(--m-bad); color: var(--m-bad); }
 /* the countdown and the turning glyph are readable on every badge, the empty one included */
-.mgmt-badge-wait.mgmt-badge-none, .mgmt-badge-busy.mgmt-badge-none { color: #444; }
+.mgmt-badge-wait.mgmt-badge-none, .mgmt-badge-busy.mgmt-badge-none { color: var(--m-text-2); }
 .mgmt-link-glyph { display: inline-block; }
 .mgmt-badge-busy .mgmt-link-glyph { animation: mgmt-turn 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
@@ -118,10 +228,10 @@
 .mgmt-toasts { position: fixed; top: 0.5rem; left: 50%; transform: translateX(-50%); z-index: 100;
   display: flex; flex-direction: column; gap: 0.4rem; width: max-content; max-width: calc(100vw - 2rem); }
 .mgmt-toast { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.5rem 0.7rem; border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); background: #fff; color: #111;
-  border-left: 5px solid #1b7a1b; }
-.mgmt-toast-held { border-left-color: #b36b00; }
-.mgmt-toast-error { border-left-color: #b00020; }
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); background: var(--m-toast); color: var(--m-toast-text);
+  border-left: 5px solid var(--m-good); }
+.mgmt-toast-held { border-left-color: var(--m-warn); }
+.mgmt-toast-error { border-left-color: var(--m-bad); }
 .mgmt-toast-close { background: none; border: 0; font-size: 1.1em; line-height: 1; cursor: pointer; color: inherit; }
 /* On a phone (#130) each port is a block: its number, then the hardware on it and its State, then its Net, link,
    PoE, the button, the neighbour and an infrastructure port's role, each value after its column's name; the VLAN,
@@ -133,8 +243,8 @@
   .mgmt-ports thead { display: none; }
   .mgmt-ports, .mgmt-ports tbody { display: block; }
   .mgmt-ports tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.7rem;
-                   border: 1px solid #ccc; border-top: 0; padding: 0.3rem 0.5rem; }
-  .mgmt-ports tr:first-child { border-top: 1px solid #ccc; }
+                   border: 1px solid var(--m-line); border-top: 0; padding: 0.3rem 0.5rem; }
+  .mgmt-ports tr:first-child { border-top: 1px solid var(--m-line); }
   .mgmt-table.mgmt-ports td, .mgmt-table.mgmt-ports tbody th { border: 0; padding: 0; box-shadow: none;
                                                               position: static; background: none; }
   .mgmt-ports tbody th { font-weight: 700; min-width: 1.6rem; }
@@ -143,13 +253,13 @@
   .mgmt-ports td.c-serial, .mgmt-ports td:empty { display: none; }
   .mgmt-ports tr.mgmt-empty-port { display: none; }
   .mgmt-empty-count:not([hidden]) { display: inline; }
-  .mgmt-ports td[data-label]::before { content: attr(data-label) " "; color: #666; font-size: 0.85em; font-weight: 400; }
+  .mgmt-ports td[data-label]::before { content: attr(data-label) " "; color: var(--m-muted); font-size: 0.85em; font-weight: 400; }
   .mgmt-ports td div { display: inline; }
   .mgmt-ports td div + div::before { content: ", "; }
 }
 /* Table manners (Tim, 9 Oct 2026; RULES 22), shared by every management table that opts in with these classes.
    Zebra stripes: the served order is still readable, and a row stays one row on a phone. */
-.mgmt-table.mgmt-striped tbody tr:nth-child(even) { background: #f4f4f4; }
+.mgmt-table.mgmt-striped tbody tr:nth-child(even) { background: var(--m-stripe); }
 /* Sortable columns (table.js): a button in the header. Every sortable header shows that it sorts before any click
    (Tim, 15 Oct 2026: "no way to change the sort order of tables"): a faint up-down arrow and a hover style; the
    column that orders the table has its arrow, solid, and a tinted header. */
@@ -164,8 +274,8 @@
 .mgmt-table th[aria-sort] .mgmt-sort:hover, .mgmt-table th[aria-sort] .mgmt-sort:focus-visible {
   text-decoration: underline; }
 .mgmt-table th[aria-sort] .mgmt-sort:hover::after { opacity: 1; }
-.mgmt-table th[aria-sort]:hover { background: #e4e4e4; }
-.mgmt-table th[aria-sort="ascending"], .mgmt-table th[aria-sort="descending"] { background: #dde6f3; }
+.mgmt-table th[aria-sort]:hover { background: var(--m-head-hover); }
+.mgmt-table th[aria-sort="ascending"], .mgmt-table th[aria-sort="descending"] { background: var(--m-head-sorted); }
 /* The state word of a row on the index (ok / failing / missing / waiting): the colour is not the only signal. */
 .mgmt-glance td { vertical-align: baseline; }
 /* The index on a phone: five columns do not fit, and a sideways scroll hides the values (the point of the page).
@@ -177,19 +287,19 @@
   .mgmt-glance, .mgmt-glance tbody { display: block; }
   .mgmt-glance tr { display: grid; grid-template-columns: auto 1fr auto; column-gap: 0.5rem;
                     grid-template-areas: "state item item" "value value value" "area area seen";
-                    border: 1px solid #ccc; border-top: 0; padding: 0.4rem 0.6rem; }
-  .mgmt-glance tr:first-child { border-top: 1px solid #ccc; }
+                    border: 1px solid var(--m-line); border-top: 0; padding: 0.4rem 0.6rem; }
+  .mgmt-glance tr:first-child { border-top: 1px solid var(--m-line); }
   .mgmt-table.mgmt-glance td { border: 0; padding: 0.1rem 0; }
   .mgmt-glance td:nth-child(1) { grid-area: state; }
-  .mgmt-glance td:nth-child(2) { grid-area: area; font-size: 0.85em; color: #666; }
+  .mgmt-glance td:nth-child(2) { grid-area: area; font-size: 0.85em; color: var(--m-muted); }
   .mgmt-glance td:nth-child(3) { grid-area: item; font-weight: 600; }
   .mgmt-glance td:nth-child(4) { grid-area: value; }
-  .mgmt-glance td:nth-child(5) { grid-area: seen; font-size: 0.85em; color: #666; text-align: right; }
+  .mgmt-glance td:nth-child(5) { grid-area: seen; font-size: 0.85em; color: var(--m-muted); text-align: right; }
 }
 /* The Pi dashboard (#94): the filter shown as one line above the table; the explanations in one collapsed key
    after the tables. */
 .mgmt-filter { margin: 0.8rem 0 0.3rem; font-size: 0.9em; }
-.mgmt-key-box { margin-top: 1rem; font-size: 0.9em; color: #444; }
+.mgmt-key-box { margin-top: 1rem; font-size: 0.9em; color: var(--m-text-2); }
 .mgmt-key-box summary { cursor: pointer; }
 .mgmt-key-box ul { margin: 0.4rem 0; padding-left: 1.2rem; }
 .mgmt-hosts .badge { white-space: nowrap; }
@@ -205,10 +315,10 @@
 .mgmt-hosts td.mgmt-c-memory { text-align: right; }
 /* the serial names the row: it stays in view while the check columns scroll sideways (#78's port column on the
    switch page does the same); its right edge is a shadow, which stays */
-.mgmt-hosts td.mgmt-c-serial, .mgmt-hosts th.mgmt-c-serial { position: sticky; left: 0; z-index: 1; background: #fff;
-                                                            box-shadow: 1px 0 0 #ccc; }
-.mgmt-hosts th.mgmt-c-serial { background: #f0f0f0; }
-.mgmt-hosts.mgmt-striped tbody tr:nth-child(even) td.mgmt-c-serial { background: #f4f4f4; }
+.mgmt-hosts td.mgmt-c-serial, .mgmt-hosts th.mgmt-c-serial { position: sticky; left: 0; z-index: 1; background: var(--m-page);
+                                                            box-shadow: 1px 0 0 var(--m-line); }
+.mgmt-hosts th.mgmt-c-serial { background: var(--m-head); }
+.mgmt-hosts.mgmt-striped tbody tr:nth-child(even) td.mgmt-c-serial { background: var(--m-stripe); }
 /* A check's column (#121): a mark a board, ✓ ✗ – coloured as well as shaped, the result (and a ✗'s reason) in its
    title and for a screen reader. The check's name is set upright, so the column is as wide as a mark. */
 .mgmt-table th.mgmt-checkhead { writing-mode: vertical-rl; text-align: left; vertical-align: bottom; }
@@ -217,18 +327,18 @@
 .mgmt-table.mgmt-hosts td.mgmt-mark, .mgmt-table.mgmt-hosts th.mgmt-checkhead { padding-left: 0.1rem;
                                                                               padding-right: 0.1rem; }
 .mgmt-hosts td.mgmt-mark { cursor: help; }
-.mgmt-test-pass { color: #1b7a1b; }
-.mgmt-test-fail, .mgmt-test-fail a { color: #b00020; font-weight: 700; }
-.mgmt-test-none { color: #999; }
-.mgmt-test-notrun { color: #b36b00; font-weight: 700; }
+.mgmt-test-pass { color: var(--m-good); }
+.mgmt-test-fail, .mgmt-test-fail a { color: var(--m-bad); font-weight: 700; }
+.mgmt-test-none { color: var(--m-faint); }
+.mgmt-test-notrun { color: var(--m-warn); font-weight: 700; }
 /* a mark that links its check's docs page keeps its state's colour, not a link's (#132) */
 .mgmt-test-pass a, .mgmt-test-fail a, .mgmt-test-notrun a, .mgmt-test-none a { color: inherit; }
 /* #127: the State is one character, coloured as the summary's badges, the word on hover and for a screen reader */
 .mgmt-table td.mgmt-c-state { text-align: center; font-weight: 700; cursor: help; }
-.mgmt-state-operational { color: #1b7a1b; }
-.mgmt-state-attention { color: #b00020; }
-.mgmt-state-unknown { color: #b36b00; }
-.mgmt-state-missing { color: #666; }
+.mgmt-state-operational { color: var(--m-good); }
+.mgmt-state-attention { color: var(--m-bad); }
+.mgmt-state-unknown { color: var(--m-warn); }
+.mgmt-state-missing { color: var(--m-muted); }
 /* the Offered mark: the ✓ links the visitor page, the ✗ says why not on hover */
 .mgmt-hosts td.mgmt-c-offered a { text-decoration: none; }
 /* #127: Serial and ID in a fixed-width font, so their digits line up */
@@ -239,7 +349,7 @@ td.mgmt-c-state-word span { font-weight: 700; }
                                                                       "Liberation Mono", monospace; }
 /* #127: the groups of the check columns, named once above them */
 .mgmt-hosts tr.mgmt-groups td { border: 0; background: none; }
-.mgmt-table.mgmt-hosts th.mgmt-group { text-align: center; font-weight: 600; font-size: 0.8em; background: #e8e8e8; }
+.mgmt-table.mgmt-hosts th.mgmt-group { text-align: center; font-weight: 600; font-size: 0.8em; background: var(--m-head-group); }
 /* a Pi's boards, one label a line; Why not may wrap; Notes are facts, not alarms: plain, one line */
 .mgmt-hosts td.mgmt-note div { white-space: nowrap; }
 /* many columns in the page's width: tighter cells than the shared 0.6rem */
@@ -250,8 +360,8 @@ td.mgmt-c-state-word span { font-weight: 700; }
   .mgmt-hosts thead { display: none; }
   .mgmt-hosts, .mgmt-hosts tbody { display: block; }
   .mgmt-hosts tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.7rem;
-                   border: 1px solid #ccc; border-top: 0; padding: 0.4rem 0.6rem; }
-  .mgmt-hosts tr:first-child { border-top: 1px solid #ccc; }
+                   border: 1px solid var(--m-line); border-top: 0; padding: 0.4rem 0.6rem; }
+  .mgmt-hosts tr:first-child { border-top: 1px solid var(--m-line); }
   .mgmt-table.mgmt-hosts td { border: 0; padding: 0; position: static; box-shadow: none; background: none; }
   .mgmt-hosts td.mgmt-c-serial { font-weight: 600; }
   .mgmt-hosts td.mgmt-c-board, .mgmt-hosts td.mgmt-c-notes { flex-basis: 100%; }
@@ -262,17 +372,17 @@ td.mgmt-c-state-word span { font-weight: 700; }
   .mgmt-hosts td:empty { display: none; }
   .mgmt-hosts td { white-space: normal; }
   /* each value says what it is: the header row is hidden on a phone */
-  .mgmt-hosts td[data-label]::before { content: attr(data-label) " "; color: #666; font-size: 0.85em; font-weight: 400; }
+  .mgmt-hosts td[data-label]::before { content: attr(data-label) " "; color: var(--m-muted); font-size: 0.85em; font-weight: 400; }
   /* the summary: a line per board type, each count after its state's name (the header row's badges do not fit) */
   .mgmt-summary thead { display: none; }
   .mgmt-summary, .mgmt-summary tbody, .mgmt-summary tfoot { display: block; }
   .mgmt-summary tr { display: flex; flex-wrap: wrap; gap: 0.1rem 0.8rem; padding: 0.3rem 0.6rem;
-                     border: 1px solid #ccc; border-top: 0; }
-  .mgmt-summary tr:first-child { border-top: 1px solid #ccc; }
+                     border: 1px solid var(--m-line); border-top: 0; }
+  .mgmt-summary tr:first-child { border-top: 1px solid var(--m-line); }
   .mgmt-summary tfoot tr:first-child { border-top: 0; }
   .mgmt-table.mgmt-summary td { border: 0; padding: 0; text-align: left; }
   .mgmt-summary td:first-child { flex-basis: 100%; font-weight: 600; }
-  .mgmt-summary td[data-label]::before { content: attr(data-label) " "; color: #666; font-size: 0.85em; }
+  .mgmt-summary td[data-label]::before { content: attr(data-label) " "; color: var(--m-muted); font-size: 0.85em; }
 }
 
 /* A switch's front panel (#90, #130), drawn so it needs no key: a port's fill is its State (the /fleet/ badges'
@@ -286,41 +396,41 @@ td.mgmt-c-state-word span { font-weight: 700; }
   .mgmt-panel-wide { display: none; }
   .mgmt-panel-narrow { display: block; }
 }
-.mgmt-port rect { stroke: #333; stroke-width: 1.5; fill: #fff; }
+.mgmt-port rect { stroke: var(--m-edge); stroke-width: 1.5; fill: var(--m-page); }
 /* the port's link light, as on the switch's own face (#139: link is not shown by the box's edge): lit green while the
    link is up, dark while it is down */
 .mgmt-port rect.mgmt-led { stroke-width: 1; }
 .mgmt-link-up rect.mgmt-led { fill: #2fbf4a; stroke: #1b7a1b; }
 .mgmt-link-down rect.mgmt-led { fill: #555; stroke: #333; }
 .mgmt-port text { pointer-events: none; }
-.mgmt-pnum { font-size: 11px; fill: #222; }
-.mgmt-bolt { font-size: 11px; fill: #b36b00; }
+.mgmt-pnum { font-size: 11px; fill: var(--m-text); }
+.mgmt-bolt { font-size: 11px; fill: var(--m-warn); }
 .mgmt-pmark { font-size: 13px; font-weight: 700; }
-.mgmt-net { font-size: 13px; font-weight: 700; fill: #b00020; }
-.mgmt-hw { font-size: 11px; fill: #222; }
-.mgmt-box-operational rect { fill: #c9f7c9; }
-.mgmt-box-attention rect { fill: #f7c9c9; }
-.mgmt-box-missing rect { fill: #ddd; }
-.mgmt-box-unknown rect { fill: #f7ecc9; }
-.mgmt-box-unregistered rect { fill: #e6dcf5; }
-.mgmt-box-infrastructure rect { fill: #dde6f3; }
-.mgmt-box-empty rect { fill: #fafafa; }
-.mgmt-box-empty .mgmt-pnum { fill: #999; }
-.mgmt-pmark.mgmt-state-operational { fill: #1b7a1b; }
-.mgmt-pmark.mgmt-state-attention { fill: #b00020; }
-.mgmt-pmark.mgmt-state-unknown { fill: #b36b00; }
-.mgmt-pmark.mgmt-state-missing { fill: #555; }
-.mgmt-pmark.mgmt-state-unregistered { fill: #5e35b1; }
+.mgmt-net { font-size: 13px; font-weight: 700; fill: var(--m-bad); }
+.mgmt-hw { font-size: 11px; fill: var(--m-text); }
+.mgmt-box-operational rect { fill: var(--m-good-bg); }
+.mgmt-box-attention rect { fill: var(--m-bad-bg); }
+.mgmt-box-missing rect { fill: var(--m-none-bg); }
+.mgmt-box-unknown rect { fill: var(--m-warn-bg); }
+.mgmt-box-unregistered rect { fill: var(--m-new-bg); }
+.mgmt-box-infrastructure rect { fill: var(--m-infra-bg); }
+.mgmt-box-empty rect { fill: var(--m-empty-bg); }
+.mgmt-box-empty .mgmt-pnum { fill: var(--m-faint); }
+.mgmt-pmark.mgmt-state-operational { fill: var(--m-good); }
+.mgmt-pmark.mgmt-state-attention { fill: var(--m-bad); }
+.mgmt-pmark.mgmt-state-unknown { fill: var(--m-warn); }
+.mgmt-pmark.mgmt-state-missing { fill: var(--m-text-3); }
+.mgmt-pmark.mgmt-state-unregistered { fill: var(--m-new); }
 /* hover and focus thicken the edge */
 .mgmt-panel a:hover rect { stroke-width: 2.5; }
-.mgmt-panel a:focus-visible { outline: 2px solid #0b4f8a; outline-offset: 1px; }
+.mgmt-panel a:focus-visible { outline: 2px solid var(--m-focus); outline-offset: 1px; }
 /* the row a panel port links to */
-.mgmt-ports tr:target { outline: 2px solid #0b4f8a; }
-.mgmt-ports tr:target th, .mgmt-ports tr:target td { background: #e8f0fb; }
+.mgmt-ports tr:target { outline: 2px solid var(--m-focus); }
+.mgmt-ports tr:target th, .mgmt-ports tr:target td { background: var(--m-target); }
 
 /* A host's own page (#93): its facts as a two-column table; its registration as highlighted JSON, long strings cut
    (the whole in their title); a test's result coloured as well as said. */
-.mgmt-facts th { text-align: left; font-weight: normal; color: #555; }
+.mgmt-facts th { text-align: left; font-weight: normal; color: var(--m-text-3); }
 /* tables that sit side by side while the window has room and wrap one under another when not (#155): each as wide
    as its values, tops aligned; a block wider than the window keeps its own scroller */
 .mgmt-side { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; align-items: flex-start; }
@@ -328,32 +438,32 @@ td.mgmt-c-state-word span { font-weight: 700; }
 .mgmt-side > section > h3 { margin-top: 0.5rem; }
 /* the device page's top (#156): the summary and the labels side by side; the labels' heading level with the summary's top */
 .mgmt-top .mgmt-label-box > h2 { margin-top: 0; }
-.mgmt-json { background: #f7f7f7; padding: 0.6rem; overflow-x: auto; font-size: 0.85em; line-height: 1.35; }
-.mgmt-json .j-key { color: #0b4f8a; }
-.mgmt-json .j-str { color: #1b6e1b; }
-.mgmt-json .j-num, .mgmt-json .j-bool { color: #8a4b0b; }
-.mgmt-json .j-null { color: #888; }
+.mgmt-json { background: var(--m-pre); padding: 0.6rem; overflow-x: auto; font-size: 0.85em; line-height: 1.35; }
+.mgmt-json .j-key { color: var(--m-focus); }
+.mgmt-json .j-str { color: var(--m-json-str); }
+.mgmt-json .j-num, .mgmt-json .j-bool { color: var(--m-json-num); }
+.mgmt-json .j-null { color: var(--m-quiet); }
 .mgmt-json [title] { text-decoration: underline dotted; cursor: help; }
 .mgmt-test { white-space: nowrap; }
 .mgmt-this-boot td { font-weight: 600; }
-.mgmt-notes { font-size: 0.9em; color: #444; }
-.badge.online { background: #c9f7c9; }
-.badge.offline { background: #f7c9c9; }
+.mgmt-notes { font-size: 0.9em; color: var(--m-text-2); }
+.badge.online { background: var(--m-good-bg); }
+.badge.offline { background: var(--m-bad-bg); }
 
 /* the device page's labels (#141): each as rpi-hwid prints it, its size kept, a thin edge as on the sheet */
 .mgmt-labels { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0.5rem 0 1rem; }
 .mgmt-labels figure { margin: 0; }
 .mgmt-labels img { display: block; border: 1px solid #ccc; border-radius: 3px; background: #fff; }
-.mgmt-labels figcaption { font-size: 0.85em; color: #555; margin-top: 0.25rem; }
+.mgmt-labels figcaption { font-size: 0.85em; color: var(--m-text-3); margin-top: 0.25rem; }
 
 /* an event's kind, by colour and by its name in the Kind column (#141): one colour a kind */
 .mgmt-ev { display: inline-block; padding: 0 0.45rem; border-radius: 0.6rem; font-size: 0.85em; font-weight: 600; }
-.mgmt-ev-network .mgmt-ev { background: #dbeafe; color: #1e3a8a; }
-.mgmt-ev-service .mgmt-ev { background: #dcfce7; color: #14532d; }
-.mgmt-ev-identify .mgmt-ev { background: #fef3c7; color: #78350f; }
-.mgmt-ev-check .mgmt-ev { background: #ede9fe; color: #4c1d95; }
-.mgmt-ev-test .mgmt-ev { background: #ccfbf1; color: #134e4a; }
-.mgmt-ev-other .mgmt-ev { background: #e5e5e5; color: #333; }
+.mgmt-ev-network .mgmt-ev { background: var(--m-ev-network-bg); color: var(--m-ev-network); }
+.mgmt-ev-service .mgmt-ev { background: var(--m-ev-service-bg); color: var(--m-ev-service); }
+.mgmt-ev-identify .mgmt-ev { background: var(--m-ev-identify-bg); color: var(--m-ev-identify); }
+.mgmt-ev-check .mgmt-ev { background: var(--m-ev-check-bg); color: var(--m-ev-check); }
+.mgmt-ev-test .mgmt-ev { background: var(--m-ev-test-bg); color: var(--m-ev-test); }
+.mgmt-ev-other .mgmt-ev { background: var(--m-ev-other-bg); color: var(--m-ev-other); }
 
 /* a check's docs link beside its header (#140): a "?" in a circle, the usual help mark, apart from the sort arrows,
    that opens the check's own section */
