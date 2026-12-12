@@ -1,6 +1,7 @@
 """The board pages' copy buttons, and that the pages load nothing from another project's documentation site (#187)."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -38,3 +39,16 @@ def test_each_command_is_a_copyable_line_and_no_page_borrows_f4pgas_files(settin
     assert "f4pga-examples" not in html and "jquery" not in html.lower()
     assert '<script defer src="/js/copy-command.js"></script>' in html
     assert [part.split("</pre>")[0] for part in html.split('<pre class="copy">')[1:]] == list(commands)
+
+
+@pytest.mark.django_db
+def test_the_camera_and_the_terminal_have_heights_of_their_own():
+    """They hung on percentages of a table without a height, which the removed F4PGA style sheet had hidden: 158 px on a
+    desktop. A browser measured the sizes; this keeps a percentage from coming back."""
+    verified_pi("pi-sw2-p9", ("acorn", "cle-215+"))
+    html = Client(HTTP_HOST="welland.fpgas.online").get("/fpgas/pi-sw2-p9.html").content.decode()
+    desktop, phone = html.split("@media (max-width: 800px)")
+    assert re.search(r"\.camera, #wssh_if \{\s*width: 100%;\s*height: max\(55vh, 480px\);", desktop)
+    assert ".camera { height: 56vw; }" in phone and "#wssh_if { height: 60vh; }" in phone
+    assert re.search(r'<iframe id="wssh_if" src="', html)  # no style of its own, which would win
+    assert re.search(r'<div class="camera">\s*<div class="whep-live"[^>]*></div>\s*<video', html)
