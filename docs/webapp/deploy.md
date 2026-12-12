@@ -22,9 +22,10 @@ Two repositories arrive together: fpgas.online-site and
 brings everything merged since the last run. The variables `site_package` and `site_poe_package_override` install a
 branch instead, for a test.
 
-Two checks in the `site` role can stop the run:
+Three checks in the `site` role can stop the run:
 
 - `site_timezone` is missing, or names a time zone the gateway does not know.
+- `site_place`, `site_place_short` or `site_contact_emails` is not of the form the pages need. Each may be left out.
 - The two repositories do not fit. If fpgas.online-poe lacks the limits on switch ports that the site needs,
   `manage.py migrate` fails with `pibfpgas.E001`.
 
@@ -57,7 +58,7 @@ inventory's value on every run. Any other line stays, so a setting added by hand
 
 | Where | Settings | When |
 |---|---|---|
-| `/srv/www/pib/pib/local_settings.py`, from `site` | `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DOMAIN_NAME`, `PI_PW`, `STATIC_ROOT`, `MANAGEMENT_TIME_ZONE`, `UNDER_CONSTRUCTION` | always |
+| `/srv/www/pib/pib/local_settings.py`, from `site` | `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DOMAIN_NAME`, `PI_PW`, `STATIC_ROOT`, `MANAGEMENT_TIME_ZONE`, `UNDER_CONSTRUCTION`, `SITE_PLACE`, `SITE_PLACE_SHORT`, `SITE_CONTACT_EMAILS` | always |
 | the same file, from `site` | `FLEET_MQTT` | `fleet_broker` is true |
 | the same file, from `site` | `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` | `fleet_broker` is true and `switches` is defined |
 | the same file, from `ttsite` | `TTSITE_HOST`, `TTSITE_COMMANDER_VERSION`, `TTSITE_COMMANDER_LEGACY_VERSION`, `TTSITE_LIBRARY_BASE_URL` | `tt_boards` is defined |

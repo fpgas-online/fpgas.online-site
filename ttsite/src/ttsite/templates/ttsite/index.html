@@ -4,7 +4,7 @@
 <section class="tt-hero">
   <h1>Tiny Tapeout boards at fpgas.online</h1>
   <p>This is a community-run instance of <a href="https://tinytapeout.com/" target="_blank" rel="noopener">Tiny Tapeout</a>
-     hardware, hosted at Welland, South Australia. Anyone can drive these boards &mdash; no login required. Be nice:
+     hardware{% if site_place %}, hosted at {{ site_place }}{% endif %}. Anyone can drive these boards &mdash; no login required. Be nice:
      others may be driving the same board at the same time.</p>
   {% include "ttsite/_usable.html" %}
 </section>
