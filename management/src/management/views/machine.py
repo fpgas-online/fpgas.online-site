@@ -45,6 +45,7 @@ from .fpgas import (
     _port,
     _visitor_pages,
     boot_mark,
+    hold_entry,
     plan,
     root_cell,
 )
@@ -605,6 +606,7 @@ def _document(request, facts, console_limit=None):
             "condition": CONDITION_KEYS[host.condition], "condition_reason": _null(host.why),
             "check": host.state or None,
             "offered": facts.offered, "offered_reason": None if facts.offered else facts.why,
+            "held": hold_entry(host.held),
             "board_page": _absolute(facts.visitor_page),
             "online": bool(entry.online),
             "first_seen": network.utc(entry.first_seen), "last_seen": network.utc(entry.last_seen),
@@ -684,7 +686,7 @@ def machine_json(request, serial):
                  "port" | null ("sw2 p46": the port the gateway last leased it an address on), "port_seen_at" | null,
                  "port_note" | null, "condition": "operational" | "attention" | "missing" | "checking",
                  "condition_reason" | null, "check": the boot check of this boot ("pass" | "fail" | "verifying" | ...)
-                 | null (not started), "offered": bool, "offered_reason": null | why not, "board_page": null | its
+                 | null (not started), "offered": bool, "offered_reason": null | why not, "held": as registry.json's, "board_page": null | its
                  visitor page, "online": bool (its last status), "first_seen", "last_seen" | null, "checked" | null,
                  "uptime_s" | null (null once it stops checking in), "boot_id" | null, "start": null (its Pi root
                  does not say) | {"reason": "power-on-reset" | "restart" | "unknown" | "unreadable", "rsts": the

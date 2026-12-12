@@ -12,7 +12,7 @@ from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
 from django.urls import Resolver404, resolve
 from django.utils import timezone
-from fleet.services import ATTENTION, CONDITIONS, MISSING, OPERATIONAL, UNKNOWN
+from fleet.services import ATTENTION, CONDITIONS, MISSING, OPERATIONAL, UNKNOWN, held_words
 from fleet.timeago import ago_time, duration
 from pibfpgas.pis import listed
 from ttsite.middleware import serves_ttsite, ttsite_address
@@ -144,7 +144,7 @@ class Line:
 # operational?"). "operational" is a State; "Check ran" is a time.
 HEAD_TITLES = {
     "state": "operational: it checks in and the boot check of the boot it is running passed, so a board on it "
-             "is offered to visitors; needs attention: that check did not pass (it failed, could not finish, or found "
+             "is offered to visitors unless somebody holds it; needs attention: that check did not pass (it failed, could not finish, or found "
              "no board), or it stopped checking in and the gateway gave it an address since, or within 6 h; "
              "missing: not heard from for 6 h, and it asks for no address; "
              "checking: that check has not finished",
@@ -249,7 +249,9 @@ def _check(host):
 
 def _offer(host, now, pages):
     """(offered, why not, its visitor page) for one Pi. Every "yes" links a page (rule 20): an offered Pi no visitor
-    page shows is not offered, "no visitor page"."""
+    page shows is not offered, "no visitor page". A held board's hold comes first: who asks for it, and why."""
+    if host.held is not None:
+        return False, f"{held_words(host.held)}, by {host.held.by}: {host.held.why}", ""
     if host.condition != OPERATIONAL:
         try:
             return False, _board_reason(host, now), ""  # the index's Boards rows say the same
@@ -279,7 +281,7 @@ def _visitor_pages(request, host=FLEET):
     if host is None:
         raise ValueError("_visitor_pages: host is None (leave it out for every page)")
     fleet = host is FLEET
-    if not fleet and host.condition != OPERATIONAL:  # _offer reads no page of a host it does not offer
+    if not fleet and (host.condition != OPERATIONAL or host.held is not None):  # _offer reads no page of a host it does not offer
         return {}
     # the /fpgas/ pages: by path on a host that has them, else at the site's own address (DOMAIN_NAME, which the
     # /fpgas/ pages need too): tinytapeout.fpgas.online's Acorns are offered at welland.fpgas.online
@@ -549,6 +551,12 @@ def _cameras(machine):
 CONDITION_KEYS = {OPERATIONAL: "operational", ATTENTION: "attention", MISSING: "missing", UNKNOWN: "checking"}
 
 
+def hold_entry(hold):
+    """The "held" of one machine in registry.json and machine.json: the hold on its board, or None."""
+    return None if hold is None else {"until": hold.until.isoformat(), "since": hold.since.isoformat(), "by": hold.by,
+                                      "why": hold.why}
+
+
 def registry_json(request):
     """/fleet/registry.json: every registered host, for programs (the e2e suite's protection check and camera step,
     the coordinator's probe). The page /fleet/ is for people and may change its layout; this is the contract.
@@ -556,6 +564,7 @@ def registry_json(request):
 
     {"site", "generated_at", "machines": [{"serial", "hostname", "label", "port" | null,
       "condition": "operational" | "attention" | "missing" | "checking", "offered",
+      "held": null | {"until", "since", "by", "why"},
       "boards": [{"label", "type", "id" | null, "result", "tests": {name: result}}],
       "check": {"result": "pass" | "fail" | "error" | "missing" | "verifying" | "unknown" (unreadable) | ... | null,
                 "at" | null},
@@ -574,6 +583,9 @@ def registry_json(request):
     "verified_port", only with FLEET_MQTT["port_prefix"] on, is the switch port the gateway stamped on what the machine
     says (fleet.ports), null for a machine whose messages have no stamp. More than one machine can then have a serial;
     serial and verified_port together are one machine.
+
+    "held" is the hold that keeps its board from visitors until a time although it may work (manage.py board_hold):
+    "offered" is false while it runs, and "condition" says how the machine is doing all the same. It is not a lock.
 
     "setup_port" says the machine is registered on the setup / config port (fleet.services.on_setup_port): it is never
     offered and its "check" "result" is "fail" whatever its boards' own results say.
@@ -604,7 +616,8 @@ def registry_json(request):
             "label": fpga.pi_label(m),
             "port": fpga.port_text(m) if host.pi else None,
             "condition": CONDITION_KEYS[host.condition],
-            "offered": host.condition == OPERATIONAL,
+            "offered": host.condition == OPERATIONAL and host.held is None,
+            "held": hold_entry(host.held),
             "boards": [{"label": b["label"], "type": b["title"], "id": b["id"] or None, "result": b["result"],
                         "tests": dict(b["reported_tests"])} for b in host.boards],
             "check": {"result": host.state or None, "at": host.checked.isoformat() if host.checked else None},

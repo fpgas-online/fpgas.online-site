@@ -116,3 +116,26 @@ class GatewayRecord(models.Model):
         # (switch, port, at): whether another device was ACKed on a port since a machine was (management.fpga.seen_ports,
         # one device a port)
         indexes = [models.Index(fields=["machine", "kind", "at"]), models.Index(fields=["switch", "port", "at"])]
+
+
+class BoardHold(models.Model):
+    """One board kept from visitors for a while although it works (manage.py board_hold; services.held). It ends by
+    itself at `until`. Kept after that: who held which board, when and why."""
+
+    board = models.CharField(max_length=40)  # the value on its label that its check reads: a DNA, a USB serial
+    label = models.CharField(max_length=100)  # that label as printed, when it was held
+    pi_serial = models.CharField(max_length=32)  # the Pi it was on then
+    since = models.DateTimeField(auto_now_add=True)
+    until = models.DateTimeField()
+    by = models.CharField(max_length=100)
+    why = models.CharField(max_length=200)
+    cleared_at = models.DateTimeField(null=True, blank=True)  # when it was ended before `until`, None when it was not
+    cleared_by = models.CharField(max_length=100, blank=True)
+    cleared_why = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        indexes = [models.Index(fields=["until"])]  # every page that offers a board asks for those that run
+
+    def __str__(self):
+        return f"{self.label} until {self.until:%Y-%m-%d %H:%M} UTC, by {self.by}: {self.why}"

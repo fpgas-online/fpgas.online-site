@@ -55,6 +55,7 @@ from fleet.services import (
     RESTART_WITHIN,
     SETUP_PORT_REASON,
     busy_since,
+    held_words,
     holder,
     link_up_since,
     naming,
@@ -175,6 +176,7 @@ class Reported:
     machine: int  # its Pi's row
     checked_in: bool  # whether that Pi has checked in recently
     last_seen: datetime.datetime  # when it last did
+    held: object  # the hold on it (fleet.services.held), or None
     current: bool  # whether the check named the board in the boot the Pi is running now
     waiting: str  # when not current: what the Pi's check is doing instead
     at: datetime.datetime  # when that Pi's last check that named any board reported, by the Pi's clock
@@ -262,7 +264,7 @@ def reported(usb_serials=None):
             check_reason=_said(board, "reason", MAX_REASON), tests=board["tests"],
             state=str(machine["state"])[:20], offered=current and bool(machine.get("offered")),
             pi=pi, pi_serial=machine["serial"], machine=machine["machine"],
-            checked_in=machine["checked_in"], last_seen=machine["last_seen"], current=current, waiting=waiting, at=machine["last_report_at"])
+            checked_in=machine["checked_in"], last_seen=machine["last_seen"], held=machine.get("held"), current=current, waiting=waiting, at=machine["last_report_at"])
     return boards
 
 
@@ -416,6 +418,8 @@ class Page:
         """For the index card of a reported board with no controls: why, in two or three words."""
         if self.live is None or self.has_commander:
             return ""
+        if self.live.held is not None:
+            return held_words(self.live.held)
         if self.on_setup_port:  # before "not ready", as on its page: waiting does not help
             return f"not offered: {SETUP_PORT_REASON}"
         if not self.live.current:
@@ -435,7 +439,7 @@ class Page:
     def waiting(self):
         """What its Pi is doing while that ends by itself, "restarting", "starting" or "checking": its page looks again
         until then. "" when there is nothing to wait for, as after a check that has run for longer than one takes."""
-        if self.live is None or self.has_commander or self.on_setup_port or self.live.current:
+        if self.live is None or self.has_commander or self.live.held is not None or self.on_setup_port or self.live.current:
             return ""
         if not self.live.checked_in:
             heard = timezone.now() - self.live.last_seen <= RESTART_WITHIN
@@ -452,6 +456,8 @@ class Page:
         """For a board some Pi reported whose page offers no controls: why, and what helps, for the visitor."""
         if self.live is None or self.has_commander:
             return ""
+        if self.live.held is not None:
+            return f"This board is {held_words(self.live.held)}. It is offered again by itself after that: load this page again then."
         if self.on_setup_port:
             return ("This board is not offered: its Raspberry Pi is on the setup / config port, and no board is offered "
                     "from there. Somebody at the site has to move it.")
@@ -509,8 +515,9 @@ class Page:
     def can_power_cycle(self):
         """Whether the page shows Reset: every board some Pi's check named, whether or not that Pi still checks
         in, is restarting, or found the board this boot (a hung board is the one to reset). The same Pis
-        decide what /snmp/toggle accepts (reported_port)."""
-        return self.live is not None
+        decide what /snmp/toggle accepts (reported_port), which takes a held board's port too: its page only has no
+        button for it."""
+        return self.live is not None and self.live.held is None
 
 
 def _serial_of_row(row):

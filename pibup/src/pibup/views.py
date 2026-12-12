@@ -11,6 +11,7 @@ from django.conf import settings
 from django.core.exceptions import BadRequest
 from django.http import Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
+from fleet.services import held_words, hold_on
 from pibfpgas.away import away
 from pibfpgas.labels import Card
 from pibfpgas.pis import offered_pi
@@ -114,7 +115,10 @@ def not_offered(request, host):
     was uploaded, and to a visitor what the board is doing (pibfpgas.away)."""
     uploading = request.method == "POST"
     if wants_json(request):
-        return JsonResponse({"error": f"{host} cannot be used just now, so nothing was uploaded. {RETRY_HINT}"},
+        hold = hold_on(host)
+        why = f"cannot be used just now, so nothing was uploaded. {RETRY_HINT}" if hold is None \
+            else f"is {held_words(hold)}, so nothing was uploaded."
+        return JsonResponse({"error": f"{host} {why}"},
                             status=404)
     if serves_ttsite(request):  # it has no /fpgas/ and no /fleet/ to lead to
         raise Http404("no Pi of that name has checked in and passed its FPGA check this boot")

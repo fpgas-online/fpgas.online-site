@@ -25,8 +25,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import ports
-from .models import BootEvent, GatewayRecord, Machine
-from .timeago import FUTURE_SLACK
+from .models import BoardHold, BootEvent, GatewayRecord, Machine
+from .timeago import FUTURE_SLACK, duration
 
 log = logging.getLogger(__name__)
 
@@ -260,15 +260,60 @@ def checked_in(machines=None):
     return set(asked.filter(online=True, last_seen__gte=since).values_list("pk", flat=True))
 
 
-def is_offered(state, has_checked_in):
-    """Whether a machine is offered to visitors: it has checked in recently
-    (checked_in) and its FPGA check passed in the boot it is running now
-    (`state` as fpga_states and fpga_reports give it). The one rule for every
+def works(state, has_checked_in):
+    """Whether a machine has checked in recently (checked_in) and its FPGA check passed in the boot it is running now
+    (`state` as fpga_states and fpga_reports give it)."""
+    return bool(has_checked_in) and state == "pass"
+
+
+def is_offered(state, has_checked_in, hold):
+    """Whether a machine is offered to visitors: it works() and nobody holds
+    its board (`hold`: held()'s for it, or None). The one rule for every
     page that offers a board: the /fpgas/ pages (offered_hosts,
     offered_boards) and tinytapeout.fpgas.online's (reporting_machines'
     "offered"). A check that failed, could not finish, is running again or
     has not started this boot offers nothing."""
-    return bool(has_checked_in) and state == "pass"
+    return works(state, has_checked_in) and hold is None
+
+
+def held(machines=None):
+    """{machine id: its BoardHold} of the machines whose board is held from visitors now. `machines`: of those ids only.
+
+    A hold is about a board, so it counts for every machine whose last report that named any board names this one. It
+    also counts for the Pi the board was on when it was held, whatever that says: a check that cannot read the board's id
+    must not end the hold. So a Pi from which a held board was taken stays held as well, until the hold ends or is
+    cleared. Of two holds the one that ends last counts."""
+    holds = list(BoardHold.objects.filter(cleared_at=None, until__gt=timezone.now()).order_by("until", "id"))
+    if not holds:
+        return {}
+    named = naming({hold.board for hold in holds})
+    newest = _naming_reports().filter(machine__in=named).order_by().values("machine").annotate(last=Max("id")).values("last")
+    boards = {}
+    for machine, detail in BootEvent.objects.filter(id__in=newest).values_list("machine_id", "detail"):
+        for board in _reported_boards(detail):
+            boards.setdefault(board_value(board), set()).add(machine)
+    was_on = {}
+    for machine, serial in ports.rows().filter(serial__in={hold.pi_serial for hold in holds}).values_list("pk", "serial"):
+        was_on.setdefault(serial, set()).add(machine)
+    found = {machine: hold for hold in holds for machine in boards.get(hold.board, set()) | was_on.get(hold.pi_serial, set())}
+    return found if machines is None else {machine: found[machine] for machine in machine_ids(machines) if machine in found}
+
+
+def hold_on(hostname):
+    """The hold on the board of the machine that has this hostname, or None."""
+    machine = machine_hosts([hostname]).get(hostname)
+    return None if machine is None else held([machine]).get(machine)
+
+
+def board_value(board):
+    """The value on the label of a board of _reported_boards() that its check read: a USB serial, a DNA, a serial."""
+    ids = board["identity"]
+    return ids.get("usb_serial") or ids.get("dna") or ids.get("serial") or ""
+
+
+def held_words(hold):
+    """"held for maintenance until 11:45 UTC, in 42 min", for every page and answer."""
+    return f"held for maintenance until {hold.until.astimezone(datetime.UTC):%H:%M} UTC, in {duration(hold.until - timezone.now())}"
 
 
 # A Pi not heard from for longer than this is missing, not merely offline: it is not coming back by itself.
@@ -305,14 +350,14 @@ def asking_for_address(machines=None, now=None):
 
 
 def condition(state, has_checked_in, last_seen, now=None, asking=False):
-    """How a registered machine is doing, for the management pages (#68), by the one rule that offers it
-    (is_offered): OPERATIONAL when it is offered; MISSING when it has not checked in for MISSING_AFTER;
+    """How a registered machine is doing, for the management pages (#68): OPERATIONAL when it works(), and is offered
+    unless its board is held(); MISSING when it has not checked in for MISSING_AFTER;
     UNKNOWN when it checks in and its FPGA check has not finished this boot (not started, or running);
     otherwise ATTENTION: it checks in and its check failed, could not finish or sent what cannot be read, or it
     has stopped checking in within MISSING_AFTER, or longer ago while it is `asking`
     (asking_for_address). So a machine that needs attention is one that is not offered
     and should be."""
-    if is_offered(state, has_checked_in):
+    if works(state, has_checked_in):
         return OPERATIONAL
     now = now or timezone.now()
     if not has_checked_in and not asking and (last_seen is None or now - last_seen > MISSING_AFTER):
@@ -327,8 +372,9 @@ def offered_hosts():
     machine on each hostname (machine_hosts) that is_offered."""
     states = fpga_states()
     live = checked_in()
+    holds = held()
     return {host: machine for host, machine in machine_hosts().items()
-            if is_offered(states.get(machine, ""), machine in live)}
+            if is_offered(states.get(machine, ""), machine in live, holds.get(machine))}
 
 
 def found_boards():
@@ -497,8 +543,9 @@ def offered_checks(names=None):
     machines = None if names is None else set(newest.values())
     checks = fpga_checks(machines)
     live = checked_in(machines)
+    holds = held(machines)
     return {host: checks[machine] for host, machine in newest.items()
-            if machine in checks and is_offered(checks[machine].state, machine in live)}
+            if machine in checks and is_offered(checks[machine].state, machine in live, holds.get(machine))}
 
 
 def boot_event(serial, payload, port=""):
@@ -525,8 +572,9 @@ def reporting_machines(machines=None):
     """What each registered machine's FPGA boot check reported, for the pages
     that follow the device the check found: a list of
     {"machine", "serial", "hostname", "checked_in", "last_seen", "state", "offered",
-    "boards", "last_boards", "last_report", "last_report_at", "query"}, "machine" its id and
-    "query" what the address of its own page needs (ports.query).
+    "boards", "last_boards", "last_report", "last_report_at", "query", "held"}, "machine" its id,
+    "query" what the address of its own page needs (ports.query) and "held" the hold
+    on its board (held()) or None.
 
     `offered` is is_offered's word for the machine: the same rule the /fpgas/
     pages offer a Pi by.
@@ -568,6 +616,7 @@ def reporting_machines(machines=None):
             for machine, event_id, detail, ts in BootEvent.objects.filter(id__in=list(named))
             .values_list("machine_id", "id", "detail", "ts")}
     found = []
+    holds = held(None if machines is None else newest)
     rows = Machine.objects.filter(pk__in=newest).values_list("pk", "serial", "hostname", "last_seen", "verified_port")
     for machine, serial, hostname, last_seen, port in rows:
         state, boards = reports.get(machine, ("", []))
@@ -575,7 +624,8 @@ def reporting_machines(machines=None):
         last_report, last_boards, last_report_at = last.get(machine, (0, [], None))
         found.append({"machine": machine, "serial": serial, "hostname": hostname.split(".")[0],
                       "checked_in": machine in live, "last_seen": last_seen, "state": state,
-                      "offered": is_offered(state, machine in live), "boards": boards,
+                      "offered": is_offered(state, machine in live, holds.get(machine)), "held": holds.get(machine),
+                      "boards": boards,
                       "last_boards": last_boards, "last_report": last_report,
                       "last_report_at": last_report_at, "query": ports.query(port)})
     return found

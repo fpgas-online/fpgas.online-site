@@ -7,7 +7,7 @@ card that keeps its configuration through a power cycle is fed from somewhere el
 
 It acts only on a boot's own check: the first report of a boot that began minutes ago. A check that somebody runs
 later, by hand and with a design of their own in the card, never costs them their Pi. And it does nothing while the file
-settings.FLEET_NO_POWER_CYCLE_FILE exists.
+settings.FLEET_NO_POWER_CYCLE_FILE exists, or while somebody holds that board (services.held).
 
 Each one is kept as a SitePowerCycle, written before the port is touched. That record, not the Pi's reports, says
 whether it was done already.
@@ -22,6 +22,7 @@ import time
 from django.conf import settings
 from django.utils import timezone
 
+from . import services
 from .models import SitePowerCycle
 
 log = logging.getLogger(__name__)
@@ -118,6 +119,10 @@ def power_cycle_once(event):
     who = f"{machine.serial} ({machine.hostname})"
     if switched_off():
         log.error("%s: %s, and %s says to leave it", who, WHY, settings.FLEET_NO_POWER_CYCLE_FILE)
+        return None
+    hold = services.held([machine.pk]).get(machine.pk)
+    if hold is not None:
+        log.error("%s: %s, and its board is held: %s", who, WHY, hold)
         return None
     if used_up(machine):
         log.error("%s: %s, and the site has done what it can about it already: the board stays failed", who, WHY)

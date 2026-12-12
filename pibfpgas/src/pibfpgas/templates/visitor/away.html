@@ -4,7 +4,7 @@
 {% block head %}{% if reload_seconds %}<meta http-equiv="refresh" content="{{ reload_seconds }}; url=/fpgas/{{ hostname }}.html">{% endif %}{% endblock %}
 {% block title %}{{ name }}: {% if state == "elsewhere" %}on the Tiny Tapeout site{% else %}not ready{% endif %}{% endblock %}
 {% block body %}
-<h1>{{ name }} {% if state == "restarting" %}is not answering just now{% elif state == "starting" %}is starting{% elif state == "checking" %}is being checked{% elif state == "elsewhere" %}is on the Tiny Tapeout site{% else %}cannot be used now{% endif %}</h1>
+<h1>{{ name }} {% if state == "restarting" %}is not answering just now{% elif state == "starting" %}is starting{% elif state == "checking" %}is being checked{% elif state == "elsewhere" %}is on the Tiny Tapeout site{% elif state == "held" %}is held for maintenance{% else %}cannot be used now{% endif %}</h1>
 {% if uploading %}<p class="upload-error" role="alert"><strong>Upload failed.</strong> Nothing was uploaded.</p>{% endif %}
 {% if state == "restarting" %}
 <p>Its Raspberry Pi was last heard from {{ last_seen }}. {% if link_up %}Its network connection came up {{ link_up }}, so it is probably starting{% else %}If somebody pressed Reset, it is restarting{% endif %}: that takes about two minutes, and then the board is checked before it can be used again.</p>
@@ -20,12 +20,15 @@
 <p>Its Raspberry Pi runs and its check passed, but the check found no board that this site has a page for.</p>
 {% elif state == "gone" %}
 <p>Its Raspberry Pi was last heard from {{ last_seen }}. A restart takes only a few minutes, so it is switched off or has a fault.</p>
+{% elif state == "held" %}
+<p>It is {{ held }}. After that it is offered again by itself, once its Raspberry Pi runs and its boot check has passed.</p>
 {% elif state == "setup" %}
 <p>It is connected at the place where this site sets up its Raspberry Pis, and nothing there is offered to visitors.</p>
 {% elif state == "elsewhere" %}
 <p>It is a Tiny Tapeout board, and those have a site of their own: <a href="{{ tt_url }}">go to the Tiny Tapeout site</a>.</p>
 {% endif %}
-{% if reload_seconds %}<p>This page looks again every {{ reload_seconds }} seconds and opens the board as soon as it is ready.</p>
+{% if state == "held" %}{% if reload_seconds %}<p>This page looks again by itself.</p>{% endif %}
+{% elif reload_seconds %}<p>This page looks again every {{ reload_seconds }} seconds and opens the board as soon as it is ready.</p>
 {% elif waiting %}<p><a href="/fpgas/{{ hostname }}.html">See whether the board is ready</a></p>{% endif %}
 {% if pi %}
 <p>A reset may bring it back: it cuts the board's power and restores it. If the board is not back ten minutes after that, somebody at the site has to look at it: please use another one.

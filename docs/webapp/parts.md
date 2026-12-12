@@ -197,3 +197,23 @@ fpgas.online-infra holds for ps1 differs from welland's in these points:
 | Low-latency video | yes | no |
 | Tiny Tapeout site | yes | no |
 | Switch ports that can be switched | every access port | only a port a Pi has registered on |
+
+## Keep a board from visitors for a while
+
+A board that works is offered to visitors. To keep one for a test or a repair, hold it, on the gateway in `/srv/www/pib/`:
+
+```
+venv/bin/python manage.py board_hold set acorn-willow --minutes 45 --by fo-acorn --why "fallback test"
+venv/bin/python manage.py board_hold list
+venv/bin/python manage.py board_hold clear acorn-willow --by fo-acorn --why "test over"
+```
+
+Name the board by its label: the name, the value under it, or both. The hold:
+
+- takes the board off the lists; its page, an upload and the Tiny Tapeout site say "held for maintenance until 11:45 UTC, in 42 min";
+- lasts through restarts and boot checks that pass, and goes with the board to another Pi. The Pi it was on stays held too;
+- ends by itself, after 12 hours at most. `set` on a held board gives it a new end, and no visitor gets the board in between;
+- stops the site's own power cycle of that board after a failed check;
+- is shown with who and why on `/fleet/` and in `/fleet/registry.json` and `/fleet/SERIAL/machine.json` (`held`), which are public.
+
+**It is not a lock.** It does not stop a power cut, because every access port can always be switched. It does not stop somebody who has the ssh command or an open terminal: those do not pass through the site. What is done on a held board has to survive both.
