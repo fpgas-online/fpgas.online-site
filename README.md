@@ -11,7 +11,7 @@ This is the web frontend that lets users interact with remote FPGA boards. It pr
 | App | Purpose |
 |-----|---------|
 | `pibfpgas` | FPGA board listing, demo management, board models |
-| `pistat` | Real-time Pi status via WebSocket (board detection, camera, SSH) |
+| `pistat` | Each board page's status log over a WebSocket: the Pi's boot stages (from `fleet`), ping, visitors' lines |
 | `pibdemos` | Demo execution on FPGA boards via SSH |
 | `pibup` | Bitstream and file upload to Pi boards |
 | `ttsite` | TinyTapeout board catalogue, board pages, Commander fork embedding |
@@ -80,8 +80,6 @@ unreachable Pi answers 502 `{"error": "Pi unreachable", "detail": ...}`.
 After a successful Run/upload the page calls the Commander embed's
 `refreshDesigns()` (embed bundle >= 0.2.0; older bundles are tolerated), so
 `TTSITE_COMMANDER_VERSION` should be `0.2.0` or newer for FPGA boards.
-
-Note: The `pistat` app's `ping` view still assumes the legacy `pi<N>` numbering scheme for resolving Pi IP addresses and does not yet support the new hyphenated hostname scheme.
 
 ## Tech Stack
 

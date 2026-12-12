@@ -29,7 +29,7 @@ _HOSTNAME_RE = re.compile(r"pi(?:-sw[1-9][0-9]*-p)?[1-9][0-9]*")
 
 def _widget_group(hostname):
     """Channel group the board page for this Pi listens on: pistat_<its
-    short hostname> (dcws.js; the Pi's own pistat curls send there too), or
+    short hostname> (dcws.js), or
     None for a hostname that names no Pi."""
     short = (hostname or "").split(".")[0]
     return f"pistat_{short}" if _HOSTNAME_RE.fullmatch(short) else None

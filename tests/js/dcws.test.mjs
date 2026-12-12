@@ -135,8 +135,7 @@ function loadPage() {
 test("connects on load and asks for the PoE status", () => {
     const page = loadPage();
     assert.equal(page.sockets.length, 1);
-    // the status log's group is the Pi's hostname: what the Pi's own pistat
-    // curls (/pistat/stat/%l/...) and the fleet bridge send to
+    // the status log's group is the Pi's hostname: what the fleet bridge sends to
     assert.equal(page.sockets[0].url, `WSS://example.test/ws/pistat/${PI_NAME}/`);
     page.sockets[0].open();
     assert.match(page.log(), /^\d\d:\d\d:\d\d UTC: .*socket connected/m);
@@ -250,6 +249,22 @@ test("a message typed while disconnected is sent once the socket is back", () =>
     page.sockets[1].open();
     assert.ok(page.sockets[1].sent.includes("hello"), JSON.stringify(page.sockets[1].sent));
     assert.deepEqual(page.sockets[0].dropped, []);
+});
+
+test("the terminal and the camera come back when the Pi reports the boot stage, not when a visitor writes it", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    const calls = [];
+    page.el("wssh_if").contentWindow.wssh.connect = () => calls.push("terminal");
+    page.el(`video-player${PI}`).player.load = () => calls.push("camera");
+    const says = (data) => page.sockets[0].onmessage({ data: JSON.stringify(data) });
+    says({ message: "visitor: piview: ssh-up" });
+    says({ message: "piview: fpga-verifying", status: "fpga-verifying" });
+    assert.deepEqual(calls, []);
+    says({ message: "piview: ssh-up", status: "ssh-up" });
+    says({ message: "piview: cam-streaming", status: "cam-streaming" });
+    assert.deepEqual(calls, ["terminal", "camera"]);
+    assert.match(page.log(), /UTC: visitor: piview: ssh-up/);
 });
 
 test("ping asks for the Pi by its hostname", () => {
