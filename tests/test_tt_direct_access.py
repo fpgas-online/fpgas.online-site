@@ -47,7 +47,9 @@ def test_an_offered_board_shows_its_camera_and_ssh_commands(c, chip, designs):
     assert ("or the designs" in section) is designs
     curl = f'<pre class="copy">curl https://tinytapeout.fpgas.online/api/board/tt-{FPGA4}/designs</pre>'
     assert (curl in section) is designs
-    assert "<h2>Useful links</h2>" in html
+    useful = html.split("<h2>Useful links</h2>")[1].split("</ul>")[0]
+    assert "fpgas-online/tt-commander-app" in useful and "/specs/pinouts/" in useful
+    assert ("fpgas-online/tinytapeout-fpga-demos" in useful and "tt-fpga-compiler" in useful) is designs
     assert 'id="tt-ping"' in html and 'data-host="pi-sw2-p35"' in html
     assert 'js/copy-command.js"' in html
 

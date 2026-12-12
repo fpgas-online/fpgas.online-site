@@ -48,7 +48,7 @@ from dataclasses import dataclass, field, replace
 from fleet.services import SETUP_PORT_REASON, naming, on_setup_port, reporting_machines
 from pibfpgas.pis import Pi
 
-from .docs_links import HOW_TO, chip_url
+from .docs_links import HOW_TO, USEFUL, USEFUL_ALL, chip_url
 from .models import Board
 
 log = logging.getLogger(__name__)
@@ -262,6 +262,11 @@ class Page:
     def how_to(self):
         """((text, url), ...): our documentation's pages for a visitor of this kind of board."""
         return HOW_TO.get(self.kind, ())
+
+    @property
+    def useful_links(self):
+        """((text, url), ...) for every board and its kind; a catalogue row's own `links` come before them."""
+        return USEFUL.get(self.kind, ()) + USEFUL_ALL
 
     @property
     def facts(self):

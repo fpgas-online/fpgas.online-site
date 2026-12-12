@@ -34,6 +34,20 @@ HOW_TO = {
         ("What this board is", f"{USER_BOARDS}/tt-asic/about.html"),
     ),
 }
+# "Useful links" of a board's page: what every board shares, after what its kind adds.
+USEFUL = {
+    "fpga": (
+        ("The ready-made designs' source", "https://github.com/fpgas-online/tinytapeout-fpga-demos"),
+        ("tt-fpga-compiler: build a design for this board", "https://github.com/TinyTapeout/tt-fpga-compiler"),
+    ),
+}
+USEFUL_ALL = (
+    ("Demo board guide", "https://tinytapeout.com/guides/get-started-demoboard/"),
+    ("MicroPython SDK docs", "https://github.com/TinyTapeout/tt-micropython-firmware"),
+    ("Pinouts", "https://tinytapeout.com/specs/pinouts/"),
+    ("The Commander's source, as used here", "https://github.com/fpgas-online/tt-commander-app"),
+    ("Tiny Tapeout", "https://tinytapeout.com/"),
+)
 HOW_TO["kianv"] = HOW_TO["asic"]  # a KianV SoC is a design on such a chip
 
 SECTIONS = [

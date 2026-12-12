@@ -72,9 +72,8 @@
     <h2>Useful links</h2>
     <ul class="tt-links">
       {% for l in board.links %}<li><a href="{{ l.url|safe_url }}" target="_blank" rel="noopener">{{ l.label }} &#8599;</a></li>{% endfor %}
-      <li><a href="https://tinytapeout.com/guides/get-started-demoboard/" target="_blank" rel="noopener">Demo board guide &#8599;</a></li>
-      <li><a href="https://github.com/TinyTapeout/tt-micropython-firmware" target="_blank" rel="noopener">MicroPython SDK docs &#8599;</a></li>
-      <li><a href="https://tinytapeout.com/specs/pinouts/" target="_blank" rel="noopener">Pinouts &#8599;</a></li>
+      {% for text, url in board.useful_links %}<li><a href="{{ url }}" target="_blank" rel="noopener">{{ text }} &#8599;</a></li>
+      {% endfor %}
       <li><a href="/docs/">All docs &rarr;</a></li>
     </ul>
     {% if board.kind == "kianv" %}<p class="tt-notice">{% if board.pmods %}KianV boards carry a QSPI flash/PSRAM PMOD and boot Linux on the chip; the{% else %}The{% endif %} one-click boot demo arrives in a later phase.</p>{% endif %}
