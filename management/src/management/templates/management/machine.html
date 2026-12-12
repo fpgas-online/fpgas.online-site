@@ -88,21 +88,22 @@
 <div class="mgmt-scroll"><table class="mgmt-table mgmt-fit mgmt-striped mgmt-sortable">
   <thead><tr><th scope="col" class="mgmt-checkhead" title="✗: rpi-hwid cannot make this label yet">State</th><th scope="col" title="the label rpi-hwid makes">Label</th><th scope="col" title="the field or event rpi-hwid still needs for it">Still needs</th><th scope="col" title="what sends it">Sent by</th></tr></thead>
   <tbody>
-  {% for event, note in notes %}
-    <tr><td class="mgmt-mark" title="{{ note }}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> {{ note }}</span></td><td title="every label of this host">every</td><td title="{{ note }}"><code>{{ event }}</code></td><td title="the Pi itself: rpi-hwid on the Pi, through fpgas-verify">the Pi</td></tr>
+  {% for note in notes %}
+    <tr><td class="mgmt-mark" title="{{ note }}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> {{ note }}</span></td><td title="every label of this host">every</td><td title="{{ note }}"><code>{{ note.about }}</code></td><td title="the Pi itself: rpi-hwid on the Pi, through fpgas-verify">the Pi</td></tr>
   {% endfor %}
-  {% for label_name, field, owner, owner_title in labels %}
-    <tr><td class="mgmt-mark" title="rpi-hwid still needs {{ field }}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> rpi-hwid still needs {{ field }}</span></td><td>{{ label_name }}</td><td><code>{{ field }}</code></td><td title="{{ owner_title }}">{% if owner %}{{ owner }}{% else %}<span class="mgmt-reason">{{ owner_title }}</span>{% endif %}</td></tr>
+  {% for label_name, field, owner, owner_title, unread in labels %}
+    <tr><td class="mgmt-mark" title="rpi-hwid still needs {{ field }}{% if unread %}: {{ unread }}{% endif %}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> rpi-hwid still needs {{ field }}{% if unread %}: {{ unread }}{% endif %}</span></td><td>{{ label_name }}</td><td><code>{{ field }}</code></td><td title="{{ owner_title }}">{% if owner %}{{ owner }}{% else %}<span class="mgmt-reason">unknown</span>{% endif %}</td></tr>
   {% endfor %}
   {% for kind, why in label_refusals %}
-    <tr><td class="mgmt-mark" title="{{ why }}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> {{ why }}</span></td><td>{{ kind }}</td><td title="{{ why }}">{{ why|truncatechars:60 }}</td><td title="rpi-hwid refuses to print a label with this gap">rpi-hwid</td></tr>
+    <tr><td class="mgmt-mark" title="{{ why }}"><span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> {{ why }}</span></td><td>{{ kind }}</td><td title="{{ why }}">refused</td><td title="rpi-hwid refuses to print a label with this gap">rpi-hwid</td></tr>
   {% endfor %}
   </tbody>
 </table></div>
 {% else %}
 <p>rpi-hwid has everything it needs for this host's labels.</p>
 {% endif %}
-{% if label_input %}<p><a href="{{ label_input }}">rpi-hwid's label input (.json)</a></p>{% endif %}
+{% for note in label_facts %}<p title="{{ note }}">{{ note.about }}</p>
+{% endfor %}{% if label_input %}<p><a href="{{ label_input }}">rpi-hwid's label input (.json)</a></p>{% endif %}
 </section>
 </div>
 
