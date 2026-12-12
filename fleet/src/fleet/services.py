@@ -442,15 +442,23 @@ def offered_checks(names=None):
 
 
 def boot_event(serial, payload):
-    """Record one boot-stage event ({"stage","boot_id","ts","detail"})."""
+    """Record one boot-stage event ({"stage","boot_id","ts","detail"}), once: the same one again is None.
+
+    A Pi sends an event until the broker has acknowledged it, so one can come twice, the second time after newer
+    ones. Stored again it would be the newest: an old "fpga-verifying" after the result, and a board that passed is
+    under test for the rest of the boot. `ts` is the Pi's own stamp, to the microsecond."""
     machine = Machine.objects.filter(serial=serial).first()
     if machine is None:
         log.warning("boot event for unknown machine %s dropped", serial)
         return None
-    ts = parse_datetime(payload.get("ts") or "") or timezone.now()
-    return BootEvent.objects.create(
-        machine=machine, boot_id=payload.get("boot_id", ""),
-        stage=payload["stage"], detail=payload.get("detail") or {}, ts=ts)
+    sent = parse_datetime(payload.get("ts") or "")
+    event = {"machine": machine, "boot_id": payload.get("boot_id", ""), "stage": payload["stage"]}
+    detail = payload.get("detail") or {}
+    if sent and any(stored == detail for stored in
+                    BootEvent.objects.filter(**event, ts=sent).values_list("detail", flat=True)):
+        log.info("%s: event %s of %s came again, not stored twice", serial, event["stage"], sent)
+        return None
+    return BootEvent.objects.create(**event, detail=detail, ts=sent or timezone.now())
 
 
 def reporting_machines(machines=None):
