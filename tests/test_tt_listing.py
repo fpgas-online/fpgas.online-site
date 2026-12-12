@@ -137,7 +137,7 @@ def test_a_tiny_tapeout_board_is_titled_by_what_it_is(variant, title):
 @pytest.mark.django_db
 def test_an_asic_only_pi_is_offered_but_not_listed_and_has_no_page(c):
     verified_pi("pi-sw2-p6", ("tt", "tt-asic", {"shuttle": "tt06"}))
-    verified_pi("pi-sw2-p33", ("tt", "tt-fpga"))
+    verified_pi("pi-sw2-p33", ("tt", "tt-fpga", {"chip": "fpga"}))
     assert [pi.hostname for pi in offered()] == ["pi-sw2-p6", "pi-sw2-p33"]  # ping and upload still work
     assert [pi.hostname for pi in listed()] == ["pi-sw2-p33"]
     html = c.get("/fpgas/").content.decode()
@@ -243,7 +243,7 @@ def test_a_pass_from_the_older_fpgas_verify_without_a_kind_is_listed(c):
     BootEvent.objects.create(machine=m, boot_id="b2", stage="fpga-verified", ts=m.last_seen,
                              detail={"result": "pass", "mode": "auto",
                                      **verified_detail([("tt", "tt-fpga")], kind=False)})
-    assert "<h1>TT FPGA</h1>" in card(c.get("/fpgas/").content.decode(), "pi-sw2-p33")
+    assert "<h1>TT board, not identified</h1>" in card(c.get("/fpgas/").content.decode(), "pi-sw2-p33")
 
 
 @pytest.mark.django_db

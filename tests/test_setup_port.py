@@ -65,7 +65,7 @@ def test_a_passed_pi_on_the_setup_port_is_offered_nowhere():
     # the board pages: not on the list, no page of its own
     c = Client(HTTP_HOST=WELLAND)
     listing = c.get("/fpgas/").content.decode()
-    assert "<h1>pi-sw1-p2</h1>" in listing and "pi-sw1-p1<" not in listing
+    assert 'data-hostname="pi-sw1-p2"' in listing and "pi-sw1-p1<" not in listing
     assert c.get("/fpgas/pi-sw1-p1.html").status_code == 404
 
 

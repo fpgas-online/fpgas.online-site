@@ -116,8 +116,8 @@ def test_the_board_page_names_the_board(c):
 
 @pytest.mark.django_db
 def test_two_boards_on_one_pi_are_both_named(c):
-    verified_pi("pi-sw2-p9", ("arty", "a7-35"), ("tt", "tt-fpga"))
-    assert "<h1>Arty A7 + TT FPGA</h1>" in c.get("/fpgas/").content.decode()
+    verified_pi("pi-sw2-p9", ("arty", "a7-35"), ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": "4df39a7a6856f86f"}))
+    assert "<h1>Arty A7 A7-35 + TT FPGA 4df39a7a6856f86f</h1>" in c.get("/fpgas/").content.decode()
 
 
 @pytest.mark.django_db
