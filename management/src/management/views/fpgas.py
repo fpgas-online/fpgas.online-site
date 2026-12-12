@@ -141,8 +141,9 @@ class Line:
 HEAD_TITLES = {
     "state": "operational: it checks in and the boot check of the boot it is running passed, so a board on it "
              "is offered to visitors; needs attention: that check did not pass (it failed, could not finish, or found "
-             "no board), or it stopped checking in; missing: not heard from for 6 h; checking: that check has not "
-             "finished",
+             "no board), or it stopped checking in and the gateway gave it an address since, or within 6 h; "
+             "missing: not heard from for 6 h, and it asks for no address; "
+             "checking: that check has not finished",
     "model": "the Pi's model, as its label says", "ram": "the Pi's memory",
     "serial": "the Pi's serial number; links its own page",
     "port": "the switch port the gateway last ACKed it an address on (one device a port: empty when another "

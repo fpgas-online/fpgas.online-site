@@ -9,7 +9,7 @@ import paho.mqtt.client as mqtt
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from fleet import consumer
+from fleet import consumer, recovery
 
 log = logging.getLogger(__name__)
 
@@ -18,6 +18,10 @@ TOPICS = ("fpgas/+/pi/+/+", "fpgas/+/gw/+")
 
 def on_message(client, userdata, msg):
     """One message to fleet.consumer.dispatch, with its retain flag (a stored copy replayed at subscribe)."""
+    try:
+        recovery.finish_interrupted()
+    except Exception:
+        log.exception("finishing an interrupted power cycle failed")
     try:
         handled = consumer.dispatch(msg.topic, msg.payload, retained=bool(msg.retain))
         log.debug("%s -> %s", msg.topic, handled)
@@ -29,6 +33,7 @@ class Command(BaseCommand):
     help = "Consume fleet registration/status/event and gateway port/lease/netboot messages from MQTT"
 
     def handle(self, *args, **options):
+        recovery.finish_interrupted()
         cfg = settings.FLEET_MQTT
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 
