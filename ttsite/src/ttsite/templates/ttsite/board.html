@@ -55,7 +55,6 @@
   {% if board.has_gallery %}
   <section class="tt-gallery" id="tt-gallery" data-api-base="{{ board.api_base }}">
     <h2>Designs on this board</h2>
-    <p id="tt-gallery-msg" class="tt-msg" role="status" hidden></p>
     <p id="tt-running" hidden></p>
     <h3>Ready-made designs</h3>
     <ul id="tt-gallery-list" class="tt-design-list"><li class="tt-design tt-design--loading">Loading designs from the Pi&hellip;</li></ul>
@@ -80,6 +79,8 @@
     <p class="tt-help" id="tt-upload-help">The file is a bitstream for this board's FPGA, an iCE40UP5K: the <code>.bin</code> file that <code>icepack</code> writes, of at most 256 KiB.
       <a href="{{ own_bitstream_url }}" target="_blank" rel="noopener">How to run your own design &#8599;</a> says how to make one.
       The board's Raspberry Pi keeps sixteen uploads; one more, and the oldest goes. Everyone sees the same board and can run your design.</p>
+    {# the answer to the last Run or upload: last in its section, so that it stays at the bottom of the window (ttsite.css) #}
+    <p id="tt-gallery-msg" class="tt-msg" role="status" hidden></p>
   </section>
   {% endif %}
   {% endif %}
