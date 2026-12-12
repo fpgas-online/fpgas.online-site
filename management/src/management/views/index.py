@@ -138,7 +138,7 @@ def _board_reason(host, now):
     if host.setup_port:
         return SETUP_PORT_REASON
     if not host.checked_in:
-        return "stopped checking in"
+        return "asks for an address, does not check in" if host.asking_at else "stopped checking in"
     names = list(dict.fromkeys(name for board in host.boards for name in board["failing"]))
     for name in names:
         if not CHECK_NAME.fullmatch(name):

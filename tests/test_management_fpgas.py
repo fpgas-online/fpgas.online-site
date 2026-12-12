@@ -9,7 +9,7 @@ import re
 import pytest
 from django.test import Client
 from django.utils import timezone
-from fleet.models import BootEvent, Machine
+from fleet.models import BootEvent, GatewayRecord, Machine
 from fleet.services import ATTENTION, MISSING, OPERATIONAL, UNKNOWN, condition
 
 from management import fpga
@@ -72,6 +72,62 @@ def fleet():
 def test_one_rule_for_how_a_pi_is_doing(state, checked_in, minutes, want):
     now = timezone.now()
     assert condition(state, checked_in, now - datetime.timedelta(minutes=minutes), now) == want
+
+
+def ack(machine, ago, mac="98:fe:54:13:e0:60", **doc):
+    """The gateway's lease record of `machine`, `ago` minutes ago."""
+    return GatewayRecord.objects.create(site="welland", kind="lease", switch=2, port=4, hostname=machine.hostname,
+                                        at=timezone.now() - datetime.timedelta(minutes=ago), doc=ACK | doc,
+                                        machine=machine, mac=mac)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("gone", [30, 60 * 7])
+def test_a_pi_that_asks_for_an_address_and_does_not_check_in_needs_attention_and_says_why(gone):
+    """fpgas.online-infra#316: a Pi that restarts over and over has power and a link. It is not missing."""
+    m = pi("pi-sw2-p4", REAL["pi-sw2-p46"], seen_ago=gone, serial="10000000f536c51f")
+    ack(m, 1)
+    row, = fpga.hosts()
+    assert row.condition == ATTENTION
+    assert row.why.startswith("it has stopped checking in, but the gateway still gives it an address")
+    assert fpga.host_of(m).why == row.why  # its own page
+    c = Client(HTTP_HOST="welland.fpgas.online")
+    assert "it keeps restarting" in c.get("/management/fpgas/?condition=attention", follow=True).content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("ago, doc", [
+    (60 * 7 - 1, {}),  # renewed once after its last beat, then switched off
+    (11, {}),  # the last one is too long ago
+    (1, {"acked_at": None}),  # not an ACK: a lease that ended, or dnsmasq's re-read of its file
+])
+def test_a_pi_that_no_longer_asks_for_an_address_is_missing(ago, doc):
+    m = pi("pi-sw2-p4", REAL["pi-sw2-p46"], seen_ago=60 * 7, serial="10000000f536c51f")
+    ack(m, ago, **doc)
+    row, = fpga.hosts()
+    assert (row.condition, row.why) == (MISSING, "it has stopped checking in")
+
+
+@pytest.mark.django_db
+def test_an_ack_just_after_the_last_beat_is_no_sign_of_a_restart():
+    m = pi("pi-sw2-p4", REAL["pi-sw2-p46"], seen_ago=5)
+    ack(m, 3)  # it renewed its lease, and was switched off
+    assert fpga.hosts()[0].why == "it has stopped checking in"
+
+
+@pytest.mark.django_db
+def test_an_ack_with_no_mac_could_be_anybodys_on_the_pis_port():
+    m = pi("pi-sw2-p4", REAL["pi-sw2-p46"], seen_ago=60 * 7)
+    ack(m, 1, mac=None)
+    assert fpga.hosts()[0].condition == MISSING
+
+
+@pytest.mark.django_db
+def test_a_pi_that_checks_in_is_not_said_to_be_restarting():
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"])
+    ack(m, 0)
+    row, = fpga.hosts()
+    assert (row.condition, row.asking_at) == (OPERATIONAL, None)
 
 
 @pytest.mark.django_db
