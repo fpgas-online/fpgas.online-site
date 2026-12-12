@@ -1,6 +1,6 @@
 """What says which machine is meant is its row, never its serial (fpgas.online-infra#196). The awkward fleet's pages
 name every machine by its own serial, whatever the rows' primary keys are. (Only the error about a stored record that
-cannot be read names a primary key, so that somebody can find the record; this fleet has no such record.)"""
+cannot be read names a primary key, so that somebody can find the record. This fleet has one such record.)"""
 
 import re
 from types import SimpleNamespace
@@ -12,6 +12,7 @@ from management.views import switches
 from ttsite.boards import reported
 
 from fleet import services
+from management import fpga
 from tests import awkward_fleet as fleet
 from tests.fleet_pis import by_serial
 
@@ -116,6 +117,16 @@ def test_a_tiny_tapeout_board_is_on_the_pi_that_named_it_last(machines):
         # asked for by its USB serial, a board is not looked for on the Pi whose own serial that is
         assert by_serial(services.naming([fleet.USB_FPGA])) == {fleet.TT_HOST}
         assert reported({fleet.USB_FPGA}) == {fleet.USB_FPGA: boards[fleet.USB_FPGA]}
+
+
+@pytest.mark.parametrize("ask", [
+    services.checked_in, services.asking_for_address, services.fpga_reports, services.fpga_checks,
+    services.reporting_machines, fpga.seen_ports, lambda machines: fpga.hosts(machines=machines)])
+def test_a_machine_asked_for_by_its_serial_is_an_error(machines, ask):
+    """Not an empty answer: nobody would notice that. A serial of digits alone is the worst, as it can be a key too."""
+    for serial in (fleet.ACORN, "1"):
+        with pytest.raises(TypeError, match=f"not by '{serial}'"):
+            ask([serial])
 
 
 def test_the_gateways_records_are_of_the_row(machines):

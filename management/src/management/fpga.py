@@ -18,6 +18,7 @@ from fleet.services import (
     asking_for_address,
     checked_in,
     condition,
+    machine_ids,
     on_setup_port,
     setup_port_state,
 )
@@ -414,7 +415,7 @@ def hosts(now=None, machines=None):
     checks = {}
     events = BootEvent.objects.filter(stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id"))
     if machines is not None:
-        events = events.filter(machine__in=list(machines))
+        events = events.filter(machine__in=machine_ids(machines))
     events = events.exclude(boot_id="").values_list("machine_id", "stage", "detail", "ts").order_by("id")
     for machine, stage, detail, ts in events:
         if stage == "fpga-verifying":
@@ -426,7 +427,7 @@ def hosts(now=None, machines=None):
     rows = []
     asking = asking_for_address(machines, now)
     registered = Machine.objects.select_related("latest_snapshot").order_by("hostname", "serial")
-    for m in registered if machines is None else registered.filter(pk__in=list(machines)):
+    for m in registered if machines is None else registered.filter(pk__in=machine_ids(machines)):
         state, detail, ts = checks.get(m.pk, ("", {}, None))
         state = setup_port_state(state, m.hostname)
         boards = report_boards(detail)
@@ -501,7 +502,7 @@ def seen_ports(machines=None):
     acks = GatewayRecord.objects.filter(kind="lease", switch__isnull=False, port__isnull=False,
                                         doc__acked_at__isnull=False).exclude(doc__acked_at=None)
     # each machine's newest ACK on a port (one row a machine, by the (machine, kind, at) index)
-    newest = (Machine.objects if machines is None else Machine.objects.filter(pk__in=list(machines))).annotate(last=Subquery(
+    newest = (Machine.objects if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))).annotate(last=Subquery(
         acks.filter(machine=OuterRef("pk")).order_by("-at", "-id").values("pk")[:1])).exclude(last=None) \
         .values_list("last", flat=True)
     # ...unless another device (registered or not) was ACKed on that port after it: one range seek of the (switch,

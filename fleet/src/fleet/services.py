@@ -144,10 +144,20 @@ def setup_port_state(state, hostname):
     return SETUP_PORT_STATE if on_setup_port(hostname) else state
 
 
+def machine_ids(machines):
+    """`machines` as a list, each of them a primary key. A serial number in it is an error of the caller: the database
+    would find no row for it, or another machine's, and say nothing."""
+    machines = list(machines)
+    wrong = [m for m in machines if not isinstance(m, int)]
+    if wrong:
+        raise TypeError(f"a machine is named here by its primary key, not by {wrong[0]!r}")
+    return machines
+
+
 def _of(queryset, machines, field="machine"):
     """`queryset` cut to the machines of those ids (None: every machine): the one-machine paths (one host's own
     page and machine.json) run the fleet's rules on that machine's rows alone."""
-    return queryset if machines is None else queryset.filter(**{f"{field}__in": list(machines)})
+    return queryset if machines is None else queryset.filter(**{f"{field}__in": machine_ids(machines)})
 
 
 def fpga_states():
@@ -465,7 +475,7 @@ def reporting_machines(machines=None):
     if machines is None:
         newest = set(machine_hosts().values())
     else:
-        names = {h.split(".")[0] for h in Machine.objects.filter(pk__in=list(machines))
+        names = {h.split(".")[0] for h in Machine.objects.filter(pk__in=machine_ids(machines))
                  .values_list("hostname", flat=True)}
         newest = set(machine_hosts(names).values()) & set(machines)
     reports = fpga_reports(None if machines is None else newest)
