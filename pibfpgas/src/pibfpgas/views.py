@@ -40,12 +40,3 @@ def one(request, hostname):
     if pi is None:
         raise Http404("no Pi of that name has checked in and passed its FPGA check this boot")
     return render_pi(request, pi, 'fpga.html')
-
-
-def tt(request):
-    # the TT board page is port 21's: only when the Pi there found a TT board
-    pi = next((pi for pi in listed()
-               if pi.port == 21 and any(board["board"] == "tt" for board in pi.found)), None)
-    if pi is None:
-        raise Http404("no TT board found on port 21 this boot")
-    return render_pi(request, pi, 'tt.html')

@@ -8,7 +8,7 @@ should carry it, while ps1.fpgas.online runs this same code and must not.
 fpgas.online-infra writes the setting per host into local_settings.py.
 
 This is response-rewriting middleware because the pib-side pages
-(index.html, fpga.html, tt.html) are standalone documents with no shared base
+(index.html, fpga.html) are standalone documents with no shared base
 template -- there is no single place to put an {% include %}.
 """
 

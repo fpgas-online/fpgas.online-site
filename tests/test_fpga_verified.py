@@ -180,9 +180,3 @@ def test_two_switches_with_the_same_port_are_two_pis(c):
     html = c.get("/fpgas/").content.decode()
     assert 'href="pi-sw1-p10.html"' in html and 'href="pi-sw2-p10.html"' in html
     assert "hostname=10.21.1.10" in c.get("/fpgas/pi-sw1-p10.html").content.decode()
-
-
-@pytest.mark.django_db
-def test_the_tt_page_needs_a_board_on_port_21(c):
-    registered("opi", "pi-sw2-p21", "missing")  # an Orange Pi with no board
-    assert c.get("/fpgas/tt.html").status_code == 404
