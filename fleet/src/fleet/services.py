@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass
 
 from django.conf import settings
 from django.db.models import F, Max, OuterRef, Q, Subquery, TextField
@@ -291,6 +292,17 @@ def _reported_boards(detail):
     return boards
 
 
+@dataclass(frozen=True)
+class Check:
+    """One machine's FPGA boot check in the boot it is running: `state` and `boards` as fpga_reports() gives them,
+    `detail` the whole of its `fpga-verified` event ({} while it runs) and `at` that event's time, the Pi's clock."""
+    serial: str
+    state: str
+    boards: list
+    detail: dict
+    at: datetime.datetime
+
+
 def fpga_reports(serials=None):
     """{serial: (state, boards)} of each machine's FPGA boot check in the boot
     it is running now, from one read of its events: `state` as fpga_states()
@@ -314,19 +326,25 @@ def fpga_reports(serials=None):
     State and boards come from the same event, so a check that starts again
     between two reads cannot leave a Pi "passed" with no boards. `serials`:
     of those machines only."""
-    reports = {}
+    return {serial: (check.state, check.boards) for serial, check in fpga_checks(serials).items()}
+
+
+def fpga_checks(serials=None):
+    """{serial: Check}: fpga_reports() with the event each came from, from the same one read."""
+    checks = {}
     events = _of(BootEvent.objects.filter(
         stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")), serials) \
-        .exclude(boot_id="").values_list("machine__serial", "machine__hostname", "stage", "detail").order_by("id")
-    for serial, hostname, stage, detail in events:
+        .exclude(boot_id="") \
+        .values_list("machine__serial", "machine__hostname", "stage", "detail", "ts").order_by("id")
+    for serial, hostname, stage, detail, ts in events:
         if stage == "fpga-verifying":
-            state, boards = "verifying", []
+            state, boards, detail = "verifying", [], {}
         elif isinstance(detail, dict) and detail.get("result"):
             state, boards = str(detail["result"]), _reported_boards(detail)
         else:
-            state, boards = "unknown", []
-        reports[serial] = (setup_port_state(state, hostname), boards)
-    return reports
+            state, boards, detail = "unknown", [], {}
+        checks[serial] = Check(serial, setup_port_state(state, hostname), boards, detail, ts)
+    return checks
 
 
 def verified_boards():
@@ -335,17 +353,16 @@ def verified_boards():
     return {serial: boards for serial, (_, boards) in fpga_reports().items() if boards}
 
 
-def offered_boards(names=None):
-    """{hostname: boards} of the machines the /fpgas/ pages offer
-    (offered_hosts), each with the boards its check reported, from the same
-    read of the events that says it passed. `names`: of those hostnames only
-    (machine_hosts)."""
+def offered_checks(names=None):
+    """{hostname: Check} of the machines the /fpgas/ pages offer
+    (offered_hosts), each with the check that says it passed. `names`: of
+    those hostnames only (machine_hosts)."""
     newest = machine_hosts(names)
     serials = None if names is None else set(newest.values())
-    reports = fpga_reports(serials)
+    checks = fpga_checks(serials)
     live = checked_in(serials)
-    return {host: reports[serial][1] for host, serial in newest.items()
-            if is_offered(reports.get(serial, ("", []))[0], serial in live)}
+    return {host: checks[serial] for host, serial in newest.items()
+            if serial in checks and is_offered(checks[serial].state, serial in live)}
 
 
 def boot_event(serial, payload):
@@ -364,7 +381,7 @@ def reporting_machines(serials=None):
     """What each registered machine's FPGA boot check reported, for the pages
     that follow the device the check found: a list of
     {"serial", "hostname", "checked_in", "last_seen", "state", "offered", "boards",
-    "last_boards", "last_report"}.
+    "last_boards", "last_report", "last_report_at"}.
 
     `offered` is is_offered's word for the machine: the same rule the /fpgas/
     pages offer a Pi by.
@@ -379,7 +396,8 @@ def reporting_machines(serials=None):
     machine that named any board, from whichever boot, and `last_report` is
     that event's id (0 when there is none): arrival order across the fleet,
     so of two machines that named the same board the higher one named it
-    last. A machine keeps them while it restarts, while its check runs again
+    last; `last_report_at` is its time, by the Pi's clock (None when there is
+    none). A machine keeps them while it restarts, while its check runs again
     and after a check that found nothing, because a board that has hung or
     dropped off its USB port is still on that machine and is the one that
     needs its Reset. A machine that has stopped checking in is still here,
@@ -401,19 +419,20 @@ def reporting_machines(serials=None):
     live = checked_in(None if serials is None else newest)
     named = _naming_reports().filter(machine__serial__in=newest) \
         .values("machine__serial").annotate(newest=Max("id")).values_list("newest", flat=True)
-    last = {serial: (event_id, _reported_boards(detail) if isinstance(detail, dict) else [])
-            for serial, event_id, detail in BootEvent.objects.filter(id__in=list(named))
-            .values_list("machine__serial", "id", "detail")}
+    last = {serial: (event_id, _reported_boards(detail) if isinstance(detail, dict) else [], ts)
+            for serial, event_id, detail, ts in BootEvent.objects.filter(id__in=list(named))
+            .values_list("machine__serial", "id", "detail", "ts")}
     machines = []
     rows = Machine.objects.filter(serial__in=newest).values_list("serial", "hostname", "last_seen")
     for serial, hostname, last_seen in rows:
         state, boards = reports.get(serial, ("", []))
         state = setup_port_state(state, hostname)
-        last_report, last_boards = last.get(serial, (0, []))
+        last_report, last_boards, last_report_at = last.get(serial, (0, [], None))
         machines.append({"serial": serial, "hostname": hostname.split(".")[0], "checked_in": serial in live,
                          "last_seen": last_seen, "state": state, "offered": is_offered(state, serial in live),
                          "boards": boards,
-                         "last_boards": last_boards, "last_report": last_report})
+                         "last_boards": last_boards, "last_report": last_report,
+                         "last_report_at": last_report_at})
     return machines
 
 

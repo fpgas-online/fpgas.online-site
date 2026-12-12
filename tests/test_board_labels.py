@@ -92,8 +92,8 @@ def test_the_list_names_the_board_each_port_found(c):
     verified_pi("pi-sw2-p46", ("acorn", "cle-215+"))
     verified_pi("pi-sw2-p47")  # passed, but found nothing this boot
     html = c.get("/fpgas/").content.decode()
-    assert "pi-sw2-p46</h1>Acorn (cle-215+)" in html
-    assert "pi-sw2-p47</h1></td>" in html
+    assert 'data-hostname="pi-sw2-p46">\n  <h1>Acorn CLE-215+</h1>' in html
+    assert "<h1>pi-sw2-p47</h1>" in html  # its host name, when there is no board to name
 
 
 @pytest.mark.django_db
@@ -104,20 +104,20 @@ def test_the_label_follows_the_board_to_its_new_port(c):
     Machine.objects.filter(pk=old.pk).update(last_seen=timezone.now() - datetime.timedelta(minutes=1))
     verified_pi("pi-sw2-p46", ("arty", "a7-35"), serial="here")
     html = c.get("/fpgas/").content.decode()
-    assert "Arty A7 (a7-35)" in html and "Acorn" not in html
+    assert "Arty A7" in html and "Acorn" not in html
 
 
 @pytest.mark.django_db
 def test_the_board_page_names_the_board(c):
     verified_pi("pi-sw2-p46", ("acorn", "cle-215+"))
     html = c.get("/fpgas/pi-sw2-p46.html").content.decode()
-    assert "Accessing pi-sw2-p46 &mdash; Acorn (cle-215+)</h1>" in html
+    assert '<h1 data-hostname="pi-sw2-p46">Acorn CLE-215+</h1>' in html and "On host pi-sw2-p46" in html
 
 
 @pytest.mark.django_db
 def test_two_boards_on_one_pi_are_both_named(c):
-    verified_pi("pi-sw2-p9", ("arty", "a7-35"), ("tt", "tt-fpga"))
-    assert "Arty A7 (a7-35), TT FPGA" in c.get("/fpgas/").content.decode()
+    verified_pi("pi-sw2-p9", ("arty", "a7-35"), ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": "4df39a7a6856f86f"}))
+    assert "<h1>Arty A7 A7-35 + TT FPGA 4df39a7a6856f86f</h1>" in c.get("/fpgas/").content.decode()
 
 
 @pytest.mark.django_db

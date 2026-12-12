@@ -55,7 +55,7 @@ def test_a_passed_pi_on_the_setup_port_is_offered_nowhere():
     verified_pi("pi-sw1-p1", ("acorn", "cle215+"), serial="setup")
     verified_pi("pi-sw1-p2", ("acorn", "cle215+"), serial="normal")
     assert services.offered_hosts() == {"pi-sw1-p2": "normal"}
-    assert set(services.offered_boards()) == {"pi-sw1-p2"}
+    assert set(services.offered_checks()) == {"pi-sw1-p2"}
     assert services.verified_serials() == {"normal"}
     assert services.fpga_states() == {"setup": "fail", "normal": "pass"}
     assert services.fpga_reports()["setup"][0] == "fail"
@@ -65,7 +65,7 @@ def test_a_passed_pi_on_the_setup_port_is_offered_nowhere():
     # the board pages: not on the list, no page of its own
     c = Client(HTTP_HOST=WELLAND)
     listing = c.get("/fpgas/").content.decode()
-    assert "<h1>pi-sw1-p2</h1>" in listing and "pi-sw1-p1<" not in listing
+    assert 'data-hostname="pi-sw1-p2"' in listing and "pi-sw1-p1<" not in listing
     assert c.get("/fpgas/pi-sw1-p1.html").status_code == 404
 
 
@@ -147,7 +147,7 @@ def test_tinytapeout_says_setup_port_for_a_board_on_it():
     html = c.get(f"/board/tt-{serial}/").content.decode()
     assert "its Raspberry Pi is on the setup / config port" in html
     assert 'id="tt-commander"' not in html and 'id="tt-upload"' not in html  # no visitor controls
-    assert "<dt>Boot check</dt><dd>failed: setup port</dd>" in html and "until its Raspberry Pi's boot check" not in html
+    assert "<dt>Boot check</dt><dd>failed: setup port, <time" in html and "until its Raspberry Pi's boot check" not in html
 
 
 @pytest.mark.django_db

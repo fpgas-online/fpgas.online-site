@@ -129,7 +129,7 @@
   </tbody>
 </table></div>
 {% else %}
-<p>No board named by the check of this boot{% if host.board_type != "no board" %}; its registration names {{ host.board_text }}{% endif %}.</p>
+<p>No board named by the check of this boot{% if host.board_type != "no board" %}; its registration names <span title="{{ host.registered_kinds|join:", " }}">{{ host.board_type }}</span>{% endif %}.</p>
 {% endif %}
 </section>
 <section>

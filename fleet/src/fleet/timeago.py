@@ -49,3 +49,12 @@ def ago_time(moment, now=None):
         return mark_safe("")
     return format_html('<time datetime="{}" title="{}">{}</time>', moment.isoformat(), exact(moment),
                        ago(moment, now))
+
+
+def said_ago_time(moment):
+    """ago_time() of a time a Pi gave by its own clock, for a visitor's page: a clock that is ahead is said, and the page
+    stands."""
+    try:
+        return ago_time(moment)
+    except ValueError:
+        return f"by a clock {duration(moment - timezone.now())} ahead"

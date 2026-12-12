@@ -1,4 +1,4 @@
-# pici pistat/views.py
+# pistat - each board's status log
 
 import json
 import subprocess
@@ -18,13 +18,13 @@ def humanize(m):
     xtra=None
 
     if 'kernel' in m:
-        xtra = "Linux kernel booting, (this can take up to 2 minutes - see https://github.com/CarlFK/pici/issues/33)"
+        xtra = "Linux kernel booting (this can take up to 2 minutes)."
     else:
         xtra = {
-            'cam': 'cam sending video feed to server (60 second latency.)',
+            'cam': 'camera picture on its way.',
             'ssh': 'ssh server started.',
             'ArtyHere': 'Arty board detected.',
-            'NoArty': 'Arty board not detected. probably because https://github.com/CarlFK/pici/issues/39',
+            'NoArty': 'Arty board not detected.',
             'ArtyWire': 'Arty pmod wire test passed.',
             'ArtyNoWire': 'Arty pmod wire test failed.',
             }.get(m)
