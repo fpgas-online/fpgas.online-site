@@ -465,3 +465,86 @@ def test_the_netv2_with_its_flash_identity_gets_its_label():
     # without `flash` (openFPGALoader's part-name guess for a JEDEC id several parts share, which fo-tools may drop)
     assert [(m.kind, m.title) for m in made] == [("netv2", "netv2-basil 0x0038a44663258854")]
     assert [kind for kind, _ in refused] == ["rpi"]  # the Pi's own label: #153, waits on rpi-hwid#91
+
+
+# What a table's cell shows of each note (issue #163): a value, never its sentence.
+TT = {"schema": "fpga-identity/1", "board": "tt", "kind": "tt", "usb_serial": "e6614c311b6b8a2e"}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("stage, detail, sentence, about", [
+    ("pi-identified", {"schema": "pi-identity/2"}, "not pi-identity/1: ignored", "pi-identified"),
+    ("pi-identified", {"schema": "pi-identity/1", "reader": "none"}, "not installed on this Pi", "pi-identified"),
+    ("pi-identified", {"schema": "pi-identity/1", "reader_error": "it timed out"}, "could not read", "pi-identified"),
+    ("pi-identified", {"schema": "pi-identity/1", "reader_error": ""}, "reader_error: not a reason", "pi-identified"),
+    ("pi-identified", {**PI_IDENTIFIED, "fan": "maybe"}, "fan: not a boolean", "pi-identified"),
+    ("pi-identified", {**PI_IDENTIFIED, "macs": "[1,2]"}, "summary.macs[0]", "pi-identified"),
+    ("fpga-board-identified", {"schema": "x"}, "not fpga-identity/1: ignored", "fpga-board-identified"),
+    ("fpga-board-identified", {**ACORN, "kind": ""}, "has no kind", "fpga-board-identified"),
+    ("fpga-board-identified", {**ACORN, "kind": ["x"]}, "kind: not a string", "fpga-board-identified"),
+    ("fpga-board-identified", {**ACORN, "flash_uid_bits": "many"}, "not an integer", "fpga-board-identified"),
+    ("fpga-board-identified", {**TT, "usb_serial": "-"}, "without usb_serial", "fpga-board-identified"),
+])
+def test_a_note_is_about_the_event_it_tells_of(machine, stage, detail, sentence, about):
+    event(machine, stage, detail)
+    (note,) = [n for n in hwid.build(machine).notes if sentence in n]
+    assert (note.about, note.wrong) == (about, True)
+
+
+@pytest.mark.django_db
+def test_the_notes_about_no_event_have_a_value_too(machine, monkeypatch):
+    def about(built, sentence):
+        (note,) = [n for n in built.notes if sentence in n]
+        return note.about
+
+    unknown = Machine.objects.create(serial="x1", site="welland", last_seen=timezone.now())
+    assert about(hwid.build(unknown), "no registration") == "registration"
+    assert about(hwid.build(unknown), "no usable pi-identified") == "pi-identified"
+    assert about(hwid.build(unknown), "no usable fpga-board") == "fpga-board-identified"
+    event(machine, "fpga-board-identified", ACORN, boot_id="b1")
+    assert about(hwid.build(machine), "last identified in boot b1") == "fpga-board-identified of this boot"
+    doc = json.loads(json.dumps(REGISTRATION))
+    doc["machine"] |= {"model": {"a": 1}, "macs": None}
+    register_document(doc)
+    built = hwid.build(Machine.objects.get(serial=SERIAL))
+    assert about(built, "registration model:") == "registration model"
+    assert about(built, "registration macs:") == "registration macs"
+    real = hwid.refused
+    monkeypatch.setattr(hwid, "refused", lambda summary: ["no"] if "header" in summary else real(summary))
+    assert about(hwid.build(machine), "refuses the document") == "a document it takes"
+
+
+@pytest.mark.django_db
+def test_of_several_boards_the_note_names_the_one_it_is_about(machine):
+    event(machine, "fpga-board-identified", ACORN)
+    event(machine, "fpga-board-identified", {**TT, "usb_serial": "-", "usb": "1-1.2"})
+    assert [n.about for n in hwid.build(machine).notes if "usb_serial" in n] == ["fpga-board-identified tt"]
+    event(machine, "fpga-board-identified", {**ACORN, "bdf": "0001:01:00.0", "flash_uid_bits": "many"})
+    assert [n.about for n in hwid.build(machine).notes if "flash_uid_bits" in n] == [
+        "fpga-board-identified acorn 0001:01:00.0"]
+
+
+@pytest.mark.django_db
+def test_every_note_is_made_with_its_value():
+    """hwid's own code: a note without one would break the page that shows it."""
+    import ast
+    import inspect
+
+    calls = [node for node in ast.walk(ast.parse(inspect.getsource(hwid))) if isinstance(node, ast.Call)
+             and getattr(node.func, "attr", "") in ("append", "extend") and getattr(node.func.value, "id", "") == "notes"]
+    assert len(calls) >= 8
+    for call in calls:
+        made = getattr(call.args[0], "elt", call.args[0])
+        assert getattr(made.func, "id", "") == "Note", ast.unparse(call)
+
+
+@pytest.mark.django_db
+def test_a_header_nobody_read_says_why_when_the_pi_did(machine):
+    said = "skipped: TT FPGA Demo Board wired to GPIO2/3"
+    without = {k: v for k, v in PI_IDENTIFIED.items() if k != "header"}
+    event(machine, "pi-identified", {**without, "user_bus": said})
+    built = hwid.build(machine)
+    assert said in built.unread["header"] and built.document["summary"]["header"] is None
+    for detail in (without, {**without, "user_bus": ["x"]}, {**PI_IDENTIFIED, "user_bus": "not needed"}):
+        event(machine, "pi-identified", detail)
+        assert hwid.build(machine).unread == {}
