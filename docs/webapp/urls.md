@@ -59,11 +59,12 @@ The `/fleet/` URLs work only where the gateway defines `fleet_broker`.
 ## `tinytapeout.fpgas.online`
 
 This is the `ttsite_domain` of a gateway that defines `tt_boards`. In the table, `SLUG` is a board's name in the
-catalogue. A board the catalogue does not name has `tt-` and its USB serial number instead.
+catalogue, or `tt-` and the board's USB serial number. The second form works for every board a Pi has reported. Where
+the catalogue names the board, its page redirects to the first form.
 
 | URL | Served by | What it does |
 |---|---|---|
-| `/` | `ttsite` | The boards, grouped by kind |
+| `/` | `ttsite` | The boards, grouped by kind; in each group, the boards a visitor can use come first |
 | `/board/SLUG/` | `ttsite` | The board's page |
 | `/board/SLUG/status.json` | `ttsite` | Whether the daemon on the board's Pi answers, and what it reports; kept for five seconds |
 | `/docs/` | `ttsite` | Links to documentation |
