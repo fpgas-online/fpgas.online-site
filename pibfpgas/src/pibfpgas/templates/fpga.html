@@ -78,8 +78,9 @@
     <td colspan=2>
       <h1 data-hostname="{{ pi.hostname }}">{{ card.title }}{% if card.types %} &mdash; {{ card.types }}{% endif %}</h1>
       <p>{% if card.ids %}Board {{ card.ids }}, on{% else %}On{% endif %} host {{ pi.hostname }}</p>
-      <p id="boot-check">Boot check passed {{ card.checked }}{% if card.tests %}: {{ card.tests|join:", " }}{% endif %}.
-        <a href="/fleet/{{ pi.check.serial }}/">Its results</a></p>
+      <p id="boot-check"><a href="{{ card.boot_check_docs }}">Boot check</a> passed {{ card.checked }}, when its host last tested it.
+        {% if card.tests %}What it tested: {% for name, docs in card.tests %}{% if docs %}<a href="{{ docs }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
+        <a href="/fleet/{{ pi.check.serial }}/">The full results</a></p>
     </td>
     <td>
 {% include "upload.html" with host=pi.hostname %}
