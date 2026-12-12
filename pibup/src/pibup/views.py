@@ -9,11 +9,13 @@ from urllib.parse import urlencode
 import paramiko
 from django.conf import settings
 from django.core.exceptions import BadRequest
-from django.http import Http404, HttpResponseRedirect
+from django.http import Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
+from pibfpgas.away import away
 from pibfpgas.pis import offered_pi
+from ttsite.middleware import serves_ttsite
 
-from .forms import UploadFileForm
+from .forms import MAX_MB, TTSITE_MAX_MB, UploadFileForm
 
 log = logging.getLogger(__name__)
 
@@ -99,14 +101,33 @@ class StallGuard:
         self.client.close()
 
 
+def wants_json(request):
+    """Whether the board page's script asks (static/js/upload.js), which shows
+    the answer beside the form. Only the plain word counts: curl's and other
+    programs' ``*/*`` gets what a form post always got."""
+    return "application/json" in request.headers.get("Accept", "")
+
+
+def not_offered(request, host):
+    """The 404 answer for a board that is not offered: to an upload that nothing
+    was uploaded, and to a visitor what the board is doing (pibfpgas.away)."""
+    uploading = request.method == "POST"
+    if wants_json(request):
+        return JsonResponse({"error": f"{host} cannot be used just now, so nothing was uploaded. {RETRY_HINT}"},
+                            status=404)
+    if serves_ttsite(request):  # it has no /fpgas/ and no /fleet/ to lead to
+        raise Http404("no Pi of that name has checked in and passed its FPGA check this boot")
+    return away(request, host, uploading=uploading)
+
+
 def board_from_request(request):
-    """The Pi named by ``?host=``: the board's registered hostname
-    (pi-sw2-p42, or pi9 at a flat site).
+    """(host, Pi) named by ``?host=``: the board's registered hostname
+    (pi-sw2-p42, or pi9 at a flat site), and its Pi or None.
 
     A link with no ``host``, or an empty one, is a broken link rather than a
     broken server: 400. Any other name the board pages do not offer (nothing
     registered with that name, or it has not checked in and passed its FPGA
-    check this boot) is a 404: the offered list is the one rule for what a
+    check this boot) has no Pi here, and gets not_offered()'s 404: the offered list is the one rule for what a
     board name is, so nothing here judges the name's shape. Either way the
     visitor never meets Django's 500 page, which is what
     ``request.GET['host']`` gave them.
@@ -122,16 +143,15 @@ def board_from_request(request):
         raise BadRequest("this page needs ?host=<Pi hostname>, naming the board to upload to")
 
     # only to a Pi the board pages offer (checked in, FPGA check passed)
-    pi = offered_pi(host)
-    if pi is None:
-        raise Http404("no Pi of that name has checked in and passed its FPGA check this boot")
-    return pi
+    return host, offered_pi(host)
 
 
 # @csrf_exempt
 def pibup(request):
 
-    pi = board_from_request(request)
+    host, pi = board_from_request(request)
+    if pi is None:
+        return not_offered(request, host)
     log.debug("upload page for %s (%s)", pi.hostname, pi.ip)
 
     error = None
@@ -145,7 +165,14 @@ def pibup(request):
             except UploadError as e:
                 error, status = str(e), e.status
             else:
+                if wants_json(request):
+                    file = request.FILES["file"]
+                    return JsonResponse({"host": pi.hostname, "file": file.name, "size": file.size})
                 return HttpResponseRedirect("success?" + urlencode({"host": pi.hostname}))
+        if wants_json(request):
+            if error is None:  # no file, or an empty one: the form's own words
+                error, status = " ".join(message for messages in form.errors.values() for message in messages), 400
+            return JsonResponse({"error": error}, status=status)
     else:
         form = UploadFileForm()
 
@@ -153,7 +180,10 @@ def pibup(request):
             {
                 "host": pi.hostname,
                 "form": form,
+                "failed": request.method == "POST",
                 "error": error,
+                "max_mb": TTSITE_MAX_MB if serves_ttsite(request) else MAX_MB,
+                "load_links": pi.load_links,
                 },
             status=status,
             )
@@ -247,9 +277,12 @@ def handle_uploaded_file(f, pi):
     log.info("%s (%s): uploaded %s (%d bytes) to Uploads", host, ip, file_name, written)
 
 def success(request):
-    pi = board_from_request(request)
+    host, pi = board_from_request(request)
+    if pi is None:
+        return not_offered(request, host)
     log.debug("upload succeeded for %s (%s)", pi.hostname, pi.ip)
     return render(request, "success.html",
             {
                 "host": pi.hostname,
+                "load_links": pi.load_links,
                 })

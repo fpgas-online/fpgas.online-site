@@ -63,6 +63,9 @@
     width: 100%;
     height: 100%;
   }
+  .upload-error {
+    color: #a00;
+  }
   pre.copy {
     display: inline-block;
     max-width: 100%;
@@ -99,7 +102,13 @@
         <a href="/fleet/{{ pi.check.serial }}/">The full results</a></p>
     </td>
     <td>
-{% include "upload.html" with host=pi.hostname %}
+{% if card.takes_uploads %}
+{% include "upload_form.html" with host=pi.hostname load_links=pi.load_links %}
+{% else %}
+{% for board in card.boards %}
+      <p>A design is loaded onto {{ board.name }} on {% if board.tt_url %}<a href="{{ board.tt_url }}">its page on the Tiny Tapeout site</a>{% else %}<a href="{{ tt_site }}">the Tiny Tapeout site</a>{% endif %}, not from this page.</p>
+{% endfor %}
+{% endif %}
     </td>
   </tr><tr>
   <td colspan=3>

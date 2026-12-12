@@ -1,8 +1,10 @@
+{% extends "visitor/page.html" %}
+{% block title %}{% if failed %}Upload failed{% else %}Upload a file{% endif %}: {{ host }}{% endblock %}
+{% block body %}
+<h1>{% if failed %}The file was not uploaded{% else %}Upload a file to {{ host }}{% endif %}</h1>
 {% if error %}
-<p class="upload-error" role="alert" style="color: #a00;"><strong>Upload failed.</strong> {{ error }}</p>
+<p class="upload-error" role="alert"><strong>Upload failed.</strong> {{ error }}</p>
 {% endif %}
-<form id="upform" method="post" enctype="multipart/form-data" action="/pibup/upload?host={{host|urlencode}}">
-  {% csrf_token %}
-  {{form}}
-  <input type=submit value="upload">
-</form>
+{% include "upload_form.html" %}
+{% endblock %}
+{% block ways %}<a href="/fpgas/{{ host }}.html">Back to the board</a> &middot; {% endblock %}

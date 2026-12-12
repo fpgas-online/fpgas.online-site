@@ -79,6 +79,12 @@ class Card:
         return tuple((name, check_docs.url(name)) for name in names)
 
     @property
+    def takes_uploads(self):
+        """Whether its page has the upload form: not when all it carries is Tiny Tapeout boards, whose designs are
+        loaded on the Tiny Tapeout site; a file sent to the Pi would go nowhere near the FPGA."""
+        return any(kind != "tt" for kind in self.pi.kinds) or not self.pi.kinds
+
+    @property
     def boot_check_docs(self):
         return check_docs.BOOT_CHECK
 

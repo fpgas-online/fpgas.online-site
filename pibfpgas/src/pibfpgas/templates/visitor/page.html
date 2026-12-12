@@ -18,7 +18,8 @@
 <body>
 <main>
 {% block body %}{% endblock %}
-<p class="ways">{% block ways %}{% endblock %}<a href="/fpgas/">All boards</a> &middot; <a href="https://fpgas.online/">What fpgas.online is</a></p>
+{# the Tiny Tapeout name (ttsite.middleware) has no /fpgas/ #}
+<p class="ways">{% if request.urlconf == "ttsite.urls" %}<a href="/">All Tiny Tapeout boards</a>{% else %}{% block ways %}{% endblock %}<a href="/fpgas/">All boards</a>{% endif %} &middot; <a href="https://fpgas.online/">What fpgas.online is</a></p>
 </main>
 </body>
 </html>

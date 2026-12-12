@@ -1,0 +1,10 @@
+{% comment %} The upload form, on a board's page and on its own page. /js/upload.js sends the file without leaving the page; without it the form posts as usual. `load_links`: pibfpgas.pis.Pi.load_links. `max_mb`: pibup.forms.MAX_MB. {% endcomment %}
+<form id="upform" method="post" enctype="multipart/form-data" action="/pibup/upload?host={{host|urlencode}}" data-max-mb="{{ max_mb }}">
+  {% csrf_token %}
+  <p><strong>Upload a file to this board's Raspberry Pi</strong>, into its folder <code>Uploads</code>. At most {{ max_mb }} MB.</p>
+  {{form}}
+  <input type=submit value="upload">
+  <p>The upload does not load the file into the FPGA.{% for text, url in load_links %} <a class="load-link" href="{{ url }}">{{ text }}</a>.{% endfor %}</p>
+  <p id="upload-answer" role="status"></p>
+</form>
+<script defer src="/js/upload.js"></script>

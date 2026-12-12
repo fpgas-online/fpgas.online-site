@@ -4,7 +4,7 @@ import base64
 
 from django.conf import settings
 from django.shortcuts import render
-from pibup.forms import UploadFileForm
+from pibup.forms import MAX_MB, UploadFileForm
 
 from management import check_docs
 
@@ -36,6 +36,8 @@ def render_pi(request, pi, template):
                 "pw_plain": base64.b64decode(settings.PI_PW, validate=True).decode(),
                 "domain_name": settings.DOMAIN_NAME,
                 "form": UploadFileForm(),
+                "max_mb": MAX_MB,
+                "tt_site": f"https://{settings.TTSITE_HOST}/",
                 })
 
 

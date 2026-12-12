@@ -144,7 +144,62 @@ def test_upload_lands_in_uploads_on_the_board(c, board, fake_ssh):
                         "banner_timeout": pibup.views.CONNECT_TIMEOUT, "auth_timeout": pibup.views.CONNECT_TIMEOUT})
     ]
     assert fake_ssh.files["Uploads/blinky.bit"].getvalue() == BITSTREAM
-    assert "uploaded to pi-sw2-p42" in c.get("/pibup/" + r["Location"]).content.decode()
+    assert "File uploaded to pi-sw2-p42" in c.get("/pibup/" + r["Location"]).content.decode()
+
+
+def test_the_success_page_says_the_file_is_not_in_the_fpga_yet_and_leads_back(c, fake_ssh, db):
+    verified_pi(HOST, ("acorn", "cle-215+"))
+    html = c.get("/pibup/" + upload(c)["Location"]).content.decode()
+    assert "not in the FPGA yet" in html and "user/boards/acorn/load.html" in html
+    assert f'href="/fpgas/{HOST}.html"' in html and "</html>" in html
+
+
+def test_a_failed_upload_is_a_page_that_leads_back_to_the_board(c, board, fake_ssh):
+    fake_ssh.open_error = OSError("No such file")
+    html = upload(c).content.decode()
+    assert "Upload failed." in html and f'href="/fpgas/{HOST}.html"' in html and "</html>" in html
+
+
+# -- the board page's script asks for JSON ------------------------------------
+
+def ask(c, host=HOST, content=BITSTREAM):
+    return c.post(f"/pibup/upload?host={host}", {"file": SimpleUploadedFile("blinky.bit", content)},
+                  headers={"accept": "application/json"})
+
+
+def test_the_script_is_told_what_arrived(c, board, fake_ssh):
+    r = ask(c)
+    assert (r.status_code, r.json()) == (200, {"host": HOST, "file": "blinky.bit", "size": len(BITSTREAM)})
+    assert fake_ssh.files["Uploads/blinky.bit"].getvalue() == BITSTREAM
+
+
+def test_the_script_is_told_why_an_upload_failed(c, board, fake_ssh):
+    fake_ssh.connect_error = TimeoutError("timed out")
+    r = ask(c)
+    assert r.status_code == 502 and "did not answer, so nothing was uploaded" in r.json()["error"]
+
+
+def test_the_script_is_told_that_a_board_is_not_offered(c, db, fake_ssh):
+    r = ask(c)
+    assert r.status_code == 404 and "nothing was uploaded" in r.json()["error"] and fake_ssh.connects == []
+
+
+def test_the_script_is_told_that_a_file_is_empty(c, board, fake_ssh):
+    r = ask(c, content=b"")
+    assert r.status_code == 400 and r.json() == {"error": "The submitted file is empty."}
+    assert fake_ssh.connects == []
+
+
+def test_a_program_that_takes_anything_gets_the_redirect(c, board, fake_ssh):
+    r = c.post(f"/pibup/upload?host={HOST}", {"file": SimpleUploadedFile("x.bit", b"x")}, headers={"accept": "*/*"})
+    assert r.status_code == 302
+
+
+def test_an_upload_to_a_board_that_just_went_says_what_the_board_is_doing(c, board, fake_ssh):
+    type(board).objects.filter(pk=board.pk).update(online=False)
+    r = upload(c)
+    html = r.content.decode()
+    assert r.status_code == 404 and "Nothing was uploaded" in html and "about two minutes" in html
 
 
 def test_connect_cannot_wait_forever_on_a_dead_board(c, board, fake_ssh):
@@ -360,6 +415,12 @@ def test_get_renders_the_bare_form(c, board):
     html = r.content.decode()
     assert 'action="/pibup/upload?host=pi-sw2-p42"' in html
     assert 'name="file"' in html
+    assert "At most 64 MB" in html and "does not load the file into the FPGA" in html
+
+
+def test_the_tiny_tapeout_names_form_says_that_names_limit(board, settings):
+    html = Client(HTTP_HOST=settings.TTSITE_HOST).get(f"/pibup/upload?host={HOST}").content.decode()
+    assert "At most 1 MB" in html and "/fpgas/" not in html and "/fleet/" not in html
 
 
 # -- ?host= is a link, not a promise ----------------------------------------
@@ -402,7 +463,7 @@ def test_the_success_page_names_the_board(c, board):
     r = c.get("/pibup/success?host=pi-sw2-p42")
 
     assert r.status_code == 200
-    assert "uploaded to pi-sw2-p42" in r.content.decode()
+    assert "File uploaded to pi-sw2-p42" in r.content.decode()
 
 
 def test_a_port_on_two_switches_is_not_guessed_at(c, board, fake_ssh):
