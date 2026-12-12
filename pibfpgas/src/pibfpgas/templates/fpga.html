@@ -129,7 +129,7 @@
       <p>{% if card.ids %}Board {{ card.ids }}, on{% else %}On{% endif %} host {{ pi.hostname }}</p>
       <p id="boot-check">Passed its <a href="{{ card.boot_check_docs }}">boot check</a> {{ card.checked }}, and has been running since. It is checked each time its Raspberry Pi starts.
         {% if card.tests %}What was tested: {% for name, docs in card.tests %}{% if docs %}<a href="{{ docs }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
-        <a href="/fleet/{{ pi.check.serial }}/">The full results</a></p>
+        <a href="/fleet/{{ pi.check.serial }}/{{ pi.check.query }}">The full results</a></p>
     </td>
     <td>
 {% if card.takes_uploads %}

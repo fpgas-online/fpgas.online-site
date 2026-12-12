@@ -32,6 +32,8 @@ from fleet.services import MISSING, latest_netboots, latest_unregistered_acks
 from fleet.timeago import ago
 from ttsite.middleware import serves_ttsite
 
+from fleet import ports
+
 from .. import fpga, inventory_check, localtime, panel, states
 from ..states import FAILED, PASSED
 
@@ -209,9 +211,10 @@ def errors_class(n):
     return ERRORS_CLASS if n else ""
 
 
-def _fleet_url(request, serial):
+def _fleet_url(request, machine):
     try:
-        return reverse("fleet-detail", args=[serial], urlconf=getattr(request, "urlconf", None))
+        return reverse("fleet-detail", args=[machine.serial], urlconf=getattr(request, "urlconf", None)) \
+            + ports.query(machine.verified_port)
     except NoReverseMatch:  # no fleet pages on this host
         return ""
 
@@ -242,7 +245,9 @@ def _machine(request, host, observed):
     return {
         "serial": fields.serial,
         "setup_port": host.setup_port,  # never offered; its state_title says "setup port" (fleet.services.on_setup_port)
-        "url": _fleet_url(request, fields.serial),
+        # whose row it is, for the script of that Pi's own page: two ports can have reported one serial
+        **({"verified_port": host.machine.verified_port} if ports.port_prefix_on() else {}),
+        "url": _fleet_url(request, host.machine),
         "label": fpga.pi_label(host.machine),
         # the model in the /fleet/ short form; a host with no label says what keeps it from one (fail loud)
         "model": fields.short or fields.note,
@@ -686,7 +691,7 @@ def _row(request, port, hosts, spec=None, can_power=False, vlan_names=None, netd
             (f"the name it announces: {name}" if name != neighbour_name else "the name it announces") if name else "",
             # a neighbour that announces a chassis and no name still has its chassis said (nothing hidden, #148)
             f"chassis {port.lldp_chassis}" if getattr(port, "lldp_chassis", None) else "") if t),
-        "lldp_url": _fleet_url(request, announced.serial) if announced else "",
+        "lldp_url": _fleet_url(request, announced) if announced else "",
         "lldp_port": lldp_port(port),
         "rx": rate(port.rx_bps),
         "tx": rate(port.tx_bps),

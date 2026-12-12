@@ -27,4 +27,4 @@
 {% if reload_seconds %}<p>This page looks again every {{ reload_seconds }} seconds and opens the board as soon as it is ready.</p>
 {% elif waiting %}<p><a href="/fpgas/{{ hostname }}.html">See whether the board is ready</a></p>{% endif %}
 {% endblock %}
-{% block ways %}<a href="/fleet/{{ serial }}/">Details of its Raspberry Pi</a> &middot; {% endblock %}
+{% block ways %}<a href="/fleet/{{ serial }}/{{ query }}">Details of its Raspberry Pi</a> &middot; {% endblock %}

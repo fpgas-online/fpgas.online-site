@@ -100,6 +100,7 @@ def away(request, hostname, uploading=False):
                 "name": name or hostname,
                 "hostname": hostname,
                 "serial": machine["serial"],
+                "query": machine["query"],
                 "last_seen": said_ago_time(machine["last_seen"]) if state in (RESTARTING, GONE) else "",
                 "since": said_ago_time(since) if state == STUCK else "",
                 "reload_seconds": RELOAD_SECONDS if state in WAITING and not uploading else None,

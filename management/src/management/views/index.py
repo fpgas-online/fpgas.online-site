@@ -27,8 +27,10 @@ from django.shortcuts import render
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from fleet.models import BootEvent
-from fleet.services import ATTENTION, CONDITIONS, MISSING, OPERATIONAL, SETUP_PORT_REASON, UNKNOWN, on_setup_port
+from fleet.services import ATTENTION, CONDITIONS, MISSING, OPERATIONAL, SETUP_PORT_REASON, UNKNOWN, _of, on_setup_port
 from fleet.timeago import ago_time, duration
+
+from fleet import ports
 
 from .. import e2e, fpga, inventory_check, localtime, states
 from . import switches as switch_page
@@ -90,6 +92,12 @@ def _url(request, name, *args):
         return reverse(name, args=args, urlconf=getattr(request, "urlconf", None))
     except NoReverseMatch:
         return ""
+
+
+def _machine_url(request, name, machine):
+    """_url() of a page about one machine: its serial, and its port where the gateway names it (fleet.ports.query)."""
+    url = _url(request, name, machine.serial)
+    return url and url + ports.query(machine.verified_port)
 
 
 def _short(text):
@@ -173,7 +181,7 @@ def _boards(request, now):
             why = "" if host.condition == OPERATIONAL else _board_reason(host, now)
         except ValueError as exc:
             item = f"{fpga.pi_label(host.machine)} on {fpga.port_text(host.machine)}"
-            rows.append(_row(ERROR, FAILING, "Raspberry Pis", item, str(exc), _url(request, "fleet-detail", host.machine.serial),
+            rows.append(_row(ERROR, FAILING, "Raspberry Pis", item, str(exc), _machine_url(request, "fleet-detail", host.machine),
                              str(exc), host.machine.last_seen))
             continue
         counted[host.condition].append(f"{fpga.pi_label(host.machine)}" + (f": {why}" if why else ""))
@@ -270,7 +278,7 @@ def _newest_checks():
     two queries however many machines there are. A machine on the setup / config port is left out: its own result is
     not the site's (it reads failed, reason "setup port", in the Boards rows), and the row says whether the fleet's
     checks are running."""
-    newest = BootEvent.objects.filter(stage="fpga-verified").values("machine_id").annotate(last=Max("id")) \
+    newest = _of(BootEvent.objects.filter(stage="fpga-verified"), None).values("machine_id").annotate(last=Max("id")) \
         .values_list("last", flat=True)
     return [(event.machine, event) for event in
             BootEvent.objects.filter(id__in=list(newest)).select_related("machine").order_by("id")
@@ -296,7 +304,7 @@ def _boot_checks(request, now):
     # The value is the result, a value; which Pi it was is its title, and its link the Pi's page.
     return [_row(FINE if result == "pass" else CHECK_FAILED, OK if result == "pass" else FAILING, "Boot checks",
                  "newest check", states.PASSED if result == "pass" else states.FAILED,
-                 _url(request, "fleet-detail", machine.serial), f"{RESULT_WORDS.get(result, f'gave {result}')}: {name}",
+                 _machine_url(request, "fleet-detail", machine), f"{RESULT_WORDS.get(result, f'gave {result}')}: {name}",
                  event.ts)]
 
 
