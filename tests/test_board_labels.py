@@ -121,19 +121,19 @@ def test_two_boards_on_one_pi_are_both_named(c):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("port", [9, 21])
-def test_a_tiny_tapeout_board_has_its_page_on_any_port_and_the_old_address_leads_to_the_list(c, port):
-    """Issue #188: /fpgas/tt.html showed the Tiny Tapeout board on port 21 and no other."""
-    verified_pi(f"pi-sw1-p{port}", ("tt", "tt-fpga"))
-    answer = c.get("/fpgas/tt.html")
-    assert (answer.status_code, answer["Location"]) == (302, "/fpgas/")
-    assert f'href="pi-sw1-p{port}.html"' in c.get("/fpgas/").content.decode()
-    assert c.get(f"/fpgas/pi-sw1-p{port}.html").status_code == 200
+def test_a_tiny_tapeout_board_has_its_page_on_any_port_and_the_old_address_leads_to_the_list(c):
+    """#188: /fpgas/tt.html was one page for the board on port 21, and a 404 for a board anywhere else."""
+    verified_pi("pi-sw1-p7", ("tt", "tt-fpga", {"chip": "fpga", "usb_serial": "4df39a7a6856f86f"}))
+    old = c.get("/fpgas/tt.html")
+    assert (old.status_code, old["Location"]) == (302, "/fpgas/")
+    assert 'href="pi-sw1-p7.html"' in c.get("/fpgas/").content.decode()
+    page = c.get("/fpgas/pi-sw1-p7.html").content.decode()
+    assert '<h1 data-hostname="pi-sw1-p7">TT FPGA 4df39a7a6856f86f</h1>' in page
 
 
 @pytest.mark.django_db
-def test_no_button_opens_the_demo_boards_python_prompt(c):
-    """Nothing of ours may change a file on a Tiny Tapeout demo board, so its page has no
+def test_a_tiny_tapeout_boards_page_offers_no_button_that_opens_the_demo_boards_python_prompt(c):
+    """Nothing of ours may change a file on a Tiny Tapeout demo board, so the page has no
     button that types `mpremote` (the board's Python prompt) into the terminal."""
     verified_pi("pi-sw1-p21", ("tt", "tt-fpga"))
     html = c.get("/fpgas/pi-sw1-p21.html").content.decode()

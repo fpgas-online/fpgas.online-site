@@ -30,8 +30,8 @@ def test_the_fleet_front_page_is_the_pi_dashboard(c):
     assert 'data-label="Port" data-sort="999999" title=""></td>' in html and "on no port; named sw2 p47" in html
     assert ('<td class="mgmt-c-notes mgmt-note" data-label="Notes"><div>no revision code</div>'
             '<div>on no port; named sw2 p47</div></td>') in html
-    # registered, no status beat yet: not offered; its board as the registration names it
-    assert "<div>acorn-cle-215+</div>" in html and "needs attention" in html
+    # registered, no status beat yet: not offered; its board by type, the registration's word on hover
+    assert '<div title="acorn-cle-215+">Acorn</div>' in html and "needs attention" in html
 
 
 @pytest.mark.django_db
