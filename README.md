@@ -22,7 +22,7 @@ The site also power cycles a port by itself, in one case: [A power cycle by the 
 
 ## Fleet consumer and the switch dashboard
 
-`manage.py fleet_consumer` (a systemd service on the gateway) subscribes two topic patterns on the site's MQTT broker (`FLEET_MQTT`) and feeds every message through `fleet.consumer.dispatch`; anything that is not exactly the agreed shape is logged and ignored:
+`manage.py fleet_consumer` (a systemd service on the gateway) subscribes the Pis' and the gateway's topics on the site's MQTT broker (`FLEET_MQTT`) and feeds every message through `fleet.consumer.dispatch`; anything that is not exactly the agreed shape is logged and ignored:
 
 | Topic | From | Stored as |
 |-------|------|-----------|
