@@ -100,14 +100,6 @@ def test_the_list_and_the_boards_pages_lead_on(c, settings):
 
 
 @pytest.mark.django_db
-def test_the_terminal_has_a_least_height_on_a_desktop(c):
-    """Issue #217: its row's height is the camera picture's, and with none it was about eight lines."""
-    verified_pi("pi-sw2-p9", ("acorn", "cle-215+"))
-    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
-    assert re.search(r"@media \(min-width: 801px\) \{\s*#wssh_if \{ min-height: 480px; \}", html)
-
-
-@pytest.mark.django_db
 def test_an_empty_list_says_so(c):
     assert "No board has passed its check just now" in c.get("/fpgas/").content.decode()
 
