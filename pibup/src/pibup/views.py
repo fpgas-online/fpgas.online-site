@@ -115,6 +115,8 @@ def not_offered(request, host):
     """The 404 answer for a board that is not offered: to an upload that nothing
     was uploaded, and to a visitor what the board is doing (pibfpgas.away)."""
     uploading = request.method == "POST"
+    if uploading:
+        log.info("%s: not offered, so nothing was uploaded", host)
     if wants_json(request):
         return JsonResponse({"error": f"The board cannot be used just now, so nothing was uploaded. {RETRY_HINT}"},
                             status=404)
