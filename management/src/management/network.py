@@ -22,7 +22,7 @@ null is "no value"): the documents come from the Pis, and nothing here guesses. 
 at every read that meets it; that repeats, which is acceptable because the record stays bad until a new one arrives
 and the log is the only place the Pi's bad document is named besides the page that shows it.
 
-The gateway's half: fleet.services.latest_gateway_ack(machine), the newest lease GatewayRecord of the machine with an
+The gateway's half: fleet.services.latest_gateway_ack(machine), the newest IPv4 lease GatewayRecord of the machine with an
 acked_at (an ISO 8601 string with an offset). last_ack is the newer of the Pi's own lease.acked_at and that, compared as UTC
 datetimes, and last_ack_source says "pi" or "gateway" (null when neither exists); expires is of the same ack. A machine
 known only from the gateway gets the entry with the record's fields null. A gateway acked_at that is not ISO 8601 with
@@ -37,7 +37,7 @@ from django.db.models import OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from django.utils.dateparse import parse_datetime
 from fleet.models import BootEvent, GatewayRecord, Machine
-from fleet.services import latest_gateway_ack
+from fleet.services import gateway_acks, latest_gateway_ack
 
 log = logging.getLogger(__name__)
 STAGE = "network-state"
@@ -269,10 +269,8 @@ def of(machine):
 
 
 def _gateway_acks():
-    """The gateway's newest ack record of a machine as a Subquery, ordered as fleet.services.latest_gateway_ack
-    orders it (the newest lease record with an acked_at, by at then id)."""
-    return Subquery(GatewayRecord.objects.filter(machine=OuterRef("pk"), kind="lease", doc__acked_at__isnull=False)
-                    .exclude(doc__acked_at=None).order_by("-at", "-id").values("pk")[:1])
+    """The record fleet.services.latest_gateway_ack picks for a machine, as a Subquery."""
+    return Subquery(gateway_acks().filter(machine=OuterRef("pk")).values("pk")[:1])
 
 
 def newest():

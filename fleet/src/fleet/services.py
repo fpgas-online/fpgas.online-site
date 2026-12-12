@@ -66,6 +66,26 @@ def register_document(doc, retained=False):
     return machine, changed
 
 
+# why a Pi's boot began (fpgas.online-setup-pi, onpi/restart-reason): a power-on reset (its power came on, or its reset
+# line was pulled), a restart that kept the power (a reboot or a watchdog), or the chip's value says neither. The
+# word it sends, and the words a page shows for it
+START_REASONS = {"power-on-reset": "power-on reset", "restart": "restarted, power kept", "unknown": "unknown"}
+_RSTS = re.compile(r"0x[0-9a-fA-F]{1,8}")
+
+
+def start_reason(serial, sent):
+    """A start as a status sends it, or as it is stored: {"reason", "rsts"}, None for none (an older Pi root sends no
+    such key, a board that cannot tell sends null) and for one that cannot be read, which is logged."""
+    if sent is None:
+        return None
+    if isinstance(sent, dict):
+        reason, rsts = sent.get("reason"), sent.get("rsts")
+        if isinstance(reason, str) and reason in START_REASONS and isinstance(rsts, str) and _RSTS.fullmatch(rsts):
+            return {"reason": reason, "rsts": rsts}
+    log.warning("%s: unreadable start %.100r ignored", serial, sent)
+    return None
+
+
 def status(serial, payload, retained=False):
     """Apply a status-topic payload (60 s beat, LWT, or shutdown notice).
 
@@ -79,12 +99,13 @@ def status(serial, payload, retained=False):
         log.warning("status for unknown machine %s dropped", serial)
         return None
     machine.online = bool(payload.get("online"))
-    fields = ["online", "last_boot_id", "last_uptime_s"]
+    fields = ["online", "last_boot_id", "last_uptime_s", "last_start"]
     if not retained:
         machine.last_seen = timezone.now()
         fields.append("last_seen")
     if "boot_id" in payload:
         machine.last_boot_id = payload["boot_id"]
+        machine.last_start = start_reason(serial, payload.get("start"))  # of this boot, so never the one before's
     if "uptime_s" in payload:
         machine.last_uptime_s = payload["uptime_s"]
         # a live beat: it left the Pi uptime_s after its boot began, and arrived just now (an uptime that is not a
@@ -690,9 +711,15 @@ def latest_gateway_lease(machine):
     return machine.gateway_records.filter(kind="lease").order_by("-at", "-id").first()
 
 
+def gateway_acks():
+    """Every lease record that is a DHCPACK from the gateway for an IPv4 address (doc["acked_at"] set: a new lease or
+    a renewal, not a del, a release, or dnsmasq's re-read at its own start), the newest first. IPv4 only, because its
+    times are shown beside the Pi's IPv4 lease (site #193)."""
+    return (GatewayRecord.objects.filter(kind="lease", doc__family=4, doc__acked_at__isnull=False)
+            .exclude(doc__acked_at=None).order_by("-at", "-id"))
+
+
 def latest_gateway_ack(machine):
-    """The newest lease record that is a DHCPACK from the gateway to `machine` (doc["acked_at"] set: a new lease or a
-    renewal, not a del, a release, or dnsmasq's re-read at its own start), or None. Its doc["acked_at"] is the
-    gateway's half of the registry's network.last_ack."""
-    return (machine.gateway_records.filter(kind="lease", doc__acked_at__isnull=False)
-            .exclude(doc__acked_at=None).order_by("-at", "-id").first())
+    """The newest of `machine`'s gateway_acks(), or None. Its doc["acked_at"] is the gateway's half of the registry's
+    network.last_ack."""
+    return gateway_acks().filter(machine=machine).first()

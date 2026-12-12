@@ -22,8 +22,8 @@ WELLAND = "welland.fpgas.online"
 TOP = ("site", "generated_at", "serial", "page", "machine", "boards", "boot_checks", "labels", "network",
        "network_error", "switch_port", "switch_port_error", "registrations", "events", "console", "console_error", "console_not_set_up")
 MACHINE = ("hostname", "label", "model", "model_full", "memory", "port", "port_note", "condition", "offered",
-           "offered_reason", "board_page", "first_seen", "last_seen", "checked", "uptime_s", "boot_id", "setup_port",
-           "cameras")
+           "offered_reason", "board_page", "first_seen", "last_seen", "checked", "uptime_s", "boot_id", "start",
+           "setup_port", "cameras")
 ISO = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?\+00:00$")
 MARKS = ("✓", "✗", "⟳", "⊘", "●")
 
