@@ -18,7 +18,7 @@ This is the web frontend that lets users interact with remote FPGA boards. It pr
 
 [The URLs](docs/webapp/urls.md#which-switch-ports-can-be-switched) says which ports the PoE endpoints (`/snmp/`) act on and how long a port is held. The rule is code: `pibfpgas/poe.py`, named by `SNMP_SWITCH_PORT_POLICY` in `pib/settings.py`. The hold times are `SNMP_SWITCH_ON_AFTER_OFF` and `SNMP_SWITCH_OFF_AFTER_ON`, which fpgas.online-poe reads.
 
-The site power cycles a port by itself in one case (`fleet/recovery.py`): when an Acorn's boot check says that its FPGA did not restart with its Pi (the `power-cycle` test). It does so once, and again only after that test has passed; attempts the switch did not confirm end after three. The fleet consumer does it, each one is a `SitePowerCycle` row, and the Pi's page under `/fleet/` says what was done.
+The site also power cycles a port by itself, in one case: [A power cycle by the site itself](docs/webapp/parts.md#a-power-cycle-by-the-site-itself). Each one is a `SitePowerCycle` row; attempts the switch did not confirm end after three.
 
 ## Fleet consumer and the switch dashboard
 
