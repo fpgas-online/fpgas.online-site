@@ -64,9 +64,9 @@ def test_the_pi_is_power_cycled_once_and_then_left_failed(cycled, caplog):
     m = machine("a1", "pi-sw2-p42")
     boots(m, KEPT)
     assert cycled == [(2, 42, recovery.WHY)] and results(m) == ["done"]
-    assert "cycled it already" not in caplog.text
+    assert "what it can about it already" not in caplog.text
     boots(m, KEPT)  # the power cycle did not help
-    assert "has power cycled it already" in caplog.text
+    assert "has done what it can about it already" in caplog.text
     boots(m, BROKEN, KEPT, NOT_RUN, KEPT, {"result": "missing"}, KEPT)  # nothing here says the card restarted
     assert len(cycled) == 1
 
@@ -92,35 +92,53 @@ def test_another_pi_has_its_own_record(cycled):
     assert [port for _, port, _ in cycled] == [42, 43]
 
 
-def test_a_failed_attempt_does_not_use_up_the_one(monkeypatch, cycled, caplog):
-    works = poe.cycle_port
-    m = machine("a1", "pi-sw2-p42")
-
-    def refuse(*port):
-        raise RuntimeError("SNMP 192.0.2.1: no answer")
-
-    monkeypatch.setattr(poe, "cycle_port", refuse)
-    boots(m, KEPT)
-    assert results(m) == ["failed"] and "SNMP 192.0.2.1: no answer" in caplog.text
-    monkeypatch.setattr(poe, "cycle_port", works)
-    boots(m, KEPT, KEPT)
-    assert results(m) == ["failed", "done"] and len(cycled) == 1
-
-
-def test_attempts_that_the_switch_does_not_confirm_have_an_end(monkeypatch, cycled):
-    """The switch may have cut the power and only its answer gone missing: that must not go on for ever."""
-    m = machine("a1", "pi-sw2-p42")
+def fails(monkeypatch, error):
     asked = []
 
-    def unconfirmed(*port):
+    def cycle_port(*port):
         asked.append(port)
-        raise poe.CycleFailed("could not be switched off (no answer)")
+        raise error
 
-    monkeypatch.setattr(poe, "cycle_port", unconfirmed)
+    monkeypatch.setattr(poe, "cycle_port", cycle_port)
+    return asked
+
+
+@pytest.mark.parametrize("error", [
+    poe.CycleHeld("port 42", 30), switches.PoeConfigError("no switch settings"), switches.PoeNotABoardPort("a trunk"),
+])
+def test_an_attempt_that_sent_nothing_does_not_count(monkeypatch, cycled, caplog, error):
+    works = poe.cycle_port
+    m = machine("a1", "pi-sw2-p42")
+    fails(monkeypatch, error)
+    boots(m, *[KEPT] * 4)
+    assert results(m) == ["not-sent"] * 4 and "nothing was sent" in caplog.text
+    recovery.finish_interrupted()  # and leaves nothing to finish
+    monkeypatch.setattr(poe, "cycle_port", works)
+    boots(m, KEPT, KEPT)
+    assert results(m)[4:] == ["done"] and len(cycled) == 1
+
+
+def test_attempts_that_the_switch_does_not_confirm_have_an_end(monkeypatch, cycled, caplog):
+    """The switch may have cut the power and only its answer gone missing: that must not go on for ever."""
+    m = machine("a1", "pi-sw2-p42")
+    asked = fails(monkeypatch, poe.CycleFailed("no answer"))
     boots(m, *[KEPT] * 6)
-    assert results(m) == ["failed"] * 3 and len(asked) == 3
+    assert results(m) == ["started"] * 3 and len(asked) == 3 and "no answer" in caplog.text
     boots(m, PASSED, KEPT)  # the card restarted: what went before is over
     assert len(asked) == 4
+
+
+def test_the_port_of_a_failed_one_is_switched_on_once_the_switch_answers(monkeypatch, cycled):
+    first, second = machine("a1", "pi-sw2-p42"), machine("a2", "pi-sw2-p43")
+    fails(monkeypatch, poe.CycleFailed("the switch did not confirm switching it back on"))
+    boots(first, KEPT)
+    boots(second, KEPT)
+    port = Port(RuntimeError("no answer"), "on")  # the first one's trouble does not keep the second waiting
+    monkeypatch.setattr(switches, "requested_port", port.asked.append)
+    monkeypatch.setattr(switches, "open_port", lambda ref: port)
+    recovery.finish_interrupted()
+    assert results(first) == ["started"] and results(second) == ["failed"]
+    assert port.asked == [{"switch": 2, "port": 42}, {"switch": 2, "port": 43}] and port.sent == [True, True]
 
 
 class Port:
@@ -172,6 +190,9 @@ def test_the_port_of_one_cut_short_is_switched_on_while_the_consumer_runs(monkey
     recovery.finish_interrupted()  # as the consumer starts
     fleet_consumer.on_message(None, None, Message)
     assert port.sent == [True] and results(cut_short) == ["started"]  # the next try has its time
+    now[0] += 59
+    fleet_consumer.on_message(None, None, Message)
+    assert port.sent == [True]
     for expected in ("started", "failed", "failed"):
         now[0] += 60
         fleet_consumer.on_message(None, None, Message)
@@ -197,11 +218,23 @@ def test_the_consumer_looks_for_one_cut_short_as_it_starts(monkeypatch, cut_shor
     assert results(cut_short) == ["failed"]
 
 
-def test_an_old_one_is_closed_and_its_port_left_as_it_is(cut_short, caplog):
-    port = cut_short.answers()
-    cut_short.site_power_cycles.update(at=timezone.now() - datetime.timedelta(hours=25))
+@pytest.mark.parametrize("hours, result, sent", [(23, "failed", [True]), (25, "abandoned", [])])
+def test_after_a_day_it_is_closed_and_its_port_left_as_it_is(cut_short, hours, result, sent):
+    port = cut_short.answers("on")
+    cut_short.site_power_cycles.update(at=timezone.now() - datetime.timedelta(hours=hours))
     recovery.finish_interrupted()
-    assert results(cut_short) == ["failed"] and port.sent == [] and "left as it is" in caplog.text
+    assert results(cut_short) == [result] and port.sent == sent
+
+
+def test_trouble_with_an_unfinished_one_does_not_stop_the_messages(monkeypatch, caplog):
+    def broken():
+        raise RuntimeError("the database is locked")
+
+    seen = []
+    monkeypatch.setattr(recovery, "finish_interrupted", broken)
+    monkeypatch.setattr(consumer, "dispatch", lambda *args, **kwargs: seen.append(args))
+    fleet_consumer.on_message(None, None, Message)
+    assert len(seen) == 1 and "the database is locked" in caplog.text
 
 
 def test_what_the_broker_brings_is_never_taken_for_the_sites_own_record(settings, cycled):
@@ -247,6 +280,12 @@ def test_a_second_board_is_read_too(cycled):
     assert len(cycled) == 1
 
 
+def test_of_two_acorns_the_one_that_failed_decides(cycled):
+    two = {**KEPT, "board1": "acorn cle-101 pass", "board1_tests": PASSED["board0_tests"]}
+    report(machine("a1", "pi-sw2-p42"), two)
+    assert len(cycled) == 1
+
+
 def test_a_replayed_report_and_one_of_an_earlier_boot_start_nothing(cycled):
     m = machine("a1", "pi-sw2-p42")
     report(m, KEPT, retained=True)
@@ -276,7 +315,8 @@ def test_a_pi_that_has_said_no_boot_id_is_not_power_cycled(cycled):
     assert cycled == []
 
 
-@pytest.mark.parametrize("hostname", ["", "somewhere", "pi9", "pi-sw0-p3", "pi-sw2-p42x"])
+@pytest.mark.parametrize("hostname", ["", "somewhere", "pi9", "pi-sw0-p3", "pi-sw2-p42x", "pi-sw99999-p42",
+                                      "pi-sw2-p99999"])
 def test_a_name_that_is_no_switch_port_is_said_and_cycles_nothing(cycled, hostname, caplog):
     report(machine("a1", hostname), KEPT)
     assert cycled == [] and "no port of a switch" in caplog.text
@@ -300,24 +340,26 @@ def test_the_site_refuses_to_run_beside_a_poe_package_without_cycle_port(monkeyp
     assert [e.id for e in poe_package_can_cycle_a_port(None)] == ["pibfpgas.E002"]
 
 
-@pytest.mark.parametrize("result, words", [
-    ("done", "The site power cycled this Pi at "),
-    ("started", "The site began to power cycle this Pi at "),
-    ("failed", "The site tried to power cycle this Pi at "),
+@pytest.mark.parametrize("result, words, then, port_may_be_off", [
+    ("done", "The site power cycled this Pi at ", "It does so once: if the same check fails again, somebody has", False),
+    ("started", "The site began to power cycle this Pi at ", "the site tries once a minute", True),
+    ("failed", "The site tried to power cycle this Pi at ", "The port was switched on afterwards", False),
+    ("abandoned", "The site tried to power cycle this Pi at ", "did not answer for a day", True),
+    ("not-sent", "The site was about to power cycle this Pi at ", "sent nothing to the switch", False),
 ])
-def test_the_hosts_page_says_what_the_site_did(settings, result, words):
+def test_the_hosts_page_says_what_the_site_did(settings, result, words, then, port_may_be_off):
     settings.DOMAIN_NAME = WELLAND
     m = machine("a1", "pi-sw2-p42")
     client = Client(HTTP_HOST=WELLAND)
     assert "site-power-cycle" not in client.get("/fleet/a1/").content.decode()
     assert client.get("/fleet/a1/machine.json").json()["machine"]["site_power_cycle"] is None
     event = BootEvent.objects.create(machine=m, boot_id="b1", stage="fpga-verified", ts=timezone.now(), detail=KEPT)
-    for one in ("failed", result):  # the newest counts
+    for one in ("done" if result != "done" else "failed", result):  # the newest counts
         SitePowerCycle.objects.create(machine=m, event=event, switch=2, port=42, reason=recovery.WHY, result=one,
                                       at=timezone.now())
     html = client.get("/fleet/a1/").content.decode()
     said = html[html.index('<p id="site-power-cycle">'):].split("</p>")[0]
     assert words in said and recovery.WHY.replace("'", "&#x27;") in said
-    assert ("The port may be off" in said) == (result == "failed")
+    assert then in said and ("The port may be off" in said) == port_may_be_off
     sent = client.get("/fleet/a1/machine.json").json()["machine"]["site_power_cycle"]
     assert (sent["result"], sent["reason"]) == (result, recovery.WHY)

@@ -660,8 +660,8 @@ def machine_json(request, serial):
                  visitor page, "online": bool (its last status), "first_seen", "last_seen" | null, "checked" | null,
                  "uptime_s" | null (null once it stops checking in), "boot_id" | null, "setup_port": bool,
                  "cameras": [as the registration lists them] | null,
-                 "site_power_cycle": null | {"at", "result": "started" | "done" | "failed", "reason"}: the newest
-                 power cycle of its port that the site did by itself (fleet.recovery)},
+                 "site_power_cycle": null | {"at", "result": "started" | "done" | "failed" | "abandoned" | "not-sent",
+                 "reason"}: the newest power cycle of its port that the site did by itself (fleet.SitePowerCycle)},
      "boards": [{"type", "variant" | null, "id" | null, "label" | null, "result" | null, "reason" | null,
                  "tests": {check: {"result", "reason", "reported_name"}}, "docs" | null}],         this boot's boards
      "boot_checks": [{"boot_id", "this_boot": bool, "at", "running": bool, "result" | null, "reason" | null,

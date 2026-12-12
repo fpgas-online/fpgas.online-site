@@ -64,15 +64,17 @@ class SitePowerCycle(models.Model):
     """A power cycle of a machine's switch port that the site did by itself (fleet.recovery, #204). Not a BootEvent:
     those are what the Pis say, and the broker takes them from anyone on the Pis' network."""
 
-    # STARTED until the switch has answered; FAILED when it did not confirm both halves, or the consumer was stopped
-    STARTED, DONE, FAILED = RESULTS = ("started", "done", "failed")
+    # STARTED: the port may be off, and the consumer switches it on until the switch confirms that. Then it is FAILED:
+    # whether the Pi lost its power is not known. ABANDONED: no answer in a day, the port may still be off. NOT_SENT:
+    # nothing went to the switch.
+    STARTED, DONE, FAILED, ABANDONED, NOT_SENT = RESULTS = ("started", "done", "failed", "abandoned", "not-sent")
 
     machine = models.ForeignKey(Machine, on_delete=models.CASCADE, related_name="site_power_cycles")
     event = models.ForeignKey(BootEvent, on_delete=models.CASCADE, related_name="+")  # the report that asked for it
     switch = models.PositiveIntegerField()
     port = models.PositiveIntegerField()
     reason = models.CharField(max_length=200)
-    result = models.CharField(max_length=8, choices=[(r, r) for r in RESULTS], default=STARTED)
+    result = models.CharField(max_length=10, choices=[(r, r) for r in RESULTS], default=STARTED)
     at = models.DateTimeField()
 
     class Meta:

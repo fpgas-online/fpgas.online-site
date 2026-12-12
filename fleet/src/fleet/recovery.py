@@ -27,7 +27,7 @@ WHY = "the Acorn's FPGA did not restart with its Pi"
 
 # One that the switch did not confirm may have cut the power all the same, so those have an end too.
 MAX_ATTEMPTS = 3
-# How often to try to switch on a port that an interrupted power cycle may have left off, and the age at which it is
+# How often to try to switch on a port that an unfinished power cycle may have left off, and the age at which it is
 # left as it is: by then somebody may have switched it off on purpose.
 RETRY_SECONDS, TOO_OLD = 60, datetime.timedelta(days=1)
 
@@ -55,7 +55,7 @@ def used_up(machine):
     """Whether the site has done for `machine` what it does: one power cycle, or MAX_ATTEMPTS that the switch did not
     confirm, and the test has not passed since."""
     attempts = 0
-    for record in machine.site_power_cycles.order_by("-id"):
+    for record in machine.site_power_cycles.exclude(result=SitePowerCycle.NOT_SENT).order_by("-id"):
         since = machine.events.filter(stage="fpga-verified", id__gt=record.event_id)
         if any(card_restarted(detail) for detail in since.values_list("detail", flat=True)):
             return False
@@ -77,22 +77,26 @@ def power_cycle_once(event):
         return None
     who = f"{machine.serial} ({machine.hostname})"
     if used_up(machine):
-        log.error("%s: %s, and the site has power cycled it already: the board stays failed", who, WHY)
+        log.error("%s: %s, and the site has done what it can about it already: the board stays failed", who, WHY)
         return None
     m = _HOSTNAME.fullmatch((machine.hostname or "").split(".")[0])
     if m is None:
         log.error("%s: %s, but its name is no port of a switch this site can power cycle", who, WHY)
         return None
 
-    from snmp_switch.views import cycle_port  # the fpgas-online-poe package (pibfpgas.checks E002)
+    from snmp_switch.switches import PoeConfigError, PoeNotABoardPort  # the fpgas-online-poe package
+    from snmp_switch.views import CycleHeld, cycle_port  # (pibfpgas.checks E002)
 
     record = SitePowerCycle.objects.create(machine=machine, event=event, switch=int(m["switch"]), port=int(m["port"]),
                                            reason=WHY, at=timezone.now())
     try:
         cycle_port(record.switch, record.port, WHY)
-    except Exception:  # the switch's answer must not stop the consumer; the page says that it failed
+    except (CycleHeld, PoeConfigError, PoeNotABoardPort):
+        log.exception("%s: %s, and nothing was sent to its switch", who, WHY)
+        return _finish(record, SitePowerCycle.NOT_SENT)
+    except Exception:  # the switch's answer must not stop the consumer. The port may be off: finish_interrupted()
         log.exception("%s: %s, and the power cycle failed", who, WHY)
-        return _finish(record, SitePowerCycle.FAILED)
+        return record
     return _finish(record, SitePowerCycle.DONE)
 
 
@@ -100,9 +104,9 @@ _next_try = 0.0  # time.monotonic()
 
 
 def finish_interrupted():
-    """A power cycle that a stop of the consumer cut short may have left its port off: switch that port on. It counts
-    as a failed attempt. For the consumer's start and for every message after it, as the switch may not answer at
-    once; it does its work once every RETRY_SECONDS."""
+    """A power cycle that failed, or that a stop of the consumer cut short, may have left its port off: switch that
+    port on. For the consumer's start and for every message after it, as the switch may not answer at once; it does
+    its work once every RETRY_SECONDS."""
     global _next_try
     if time.monotonic() < _next_try:
         return
@@ -112,10 +116,10 @@ def finish_interrupted():
     for record in SitePowerCycle.objects.filter(result=SitePowerCycle.STARTED).select_related("machine"):
         what = f"{record.machine.serial} (switch {record.switch} port {record.port})"
         if timezone.now() - record.at > TOO_OLD:
-            log.error("%s: the power cycle of %s was cut short long ago; its port is left as it is", what, record.at)
-            _finish(record, SitePowerCycle.FAILED)
+            log.error("%s: the power cycle of %s was never finished; its port is left as it is", what, record.at)
+            _finish(record, SitePowerCycle.ABANDONED)
             continue
-        log.error("%s: the power cycle of %s was cut short; switching the port on", what, record.at)
+        log.error("%s: the power cycle of %s was not finished; switching the port on", what, record.at)
         try:
             state = open_port(requested_port({"switch": record.switch, "port": record.port})).set(True)
             if state == "off":
