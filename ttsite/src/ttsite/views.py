@@ -93,8 +93,7 @@ def board(request, slug):
         commander_version=commander_version,
         commander_dir=commander_dir,
         shuttle_url=f"https://tinytapeout.com/chips/{b.shuttle}/" if b.shuttle else "",
-        # the Pi's status log group is its hostname: its own pistat curls
-        # (/pistat/stat/%l/) and the fleet bridge both send there
+        # the Pi's status log group is its hostname: the fleet bridge sends there
         pistat_groups=[b.hostname] if b.live else [],
         can_power_cycle=b.can_power_cycle,
         # the VGA library panel: off while the setting is empty (the routes answer 404 then too)
