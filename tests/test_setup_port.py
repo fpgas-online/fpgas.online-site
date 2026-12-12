@@ -10,6 +10,8 @@ import re
 
 import pytest
 from django.test import Client
+from django.utils import timezone
+from fleet.models import BootEvent, Machine
 from fleet.services import ATTENTION, OPERATIONAL, on_setup_port, setup_port_state
 from management.views.index import _board_reason
 
@@ -144,9 +146,16 @@ def test_tinytapeout_says_setup_port_for_a_board_on_it():
     c = Client(HTTP_HOST="tinytapeout.fpgas.online")
     assert "not offered: setup port" in c.get("/").content.decode()
     html = c.get(f"/board/tt-{serial}/").content.decode()
-    assert "its Raspberry Pi is on the setup / config port" in html
+    assert "its Raspberry Pi is on the setup / config port" in html and "Somebody at the site has to move it." in html
     assert 'id="tt-commander"' not in html and 'id="tt-upload"' not in html  # no visitor controls
     assert "<dt>Boot check</dt><dd>failed: setup port, <time" in html and "until its Raspberry Pi's boot check" not in html
+    # a restart leaves it on that port: the same words while its next check runs
+    m = Machine.objects.get(hostname="pi-sw2-p1")
+    m.last_boot_id = "next"
+    m.save()
+    BootEvent.objects.create(machine=m, boot_id="next", stage="fpga-verifying", ts=timezone.now(), detail={})
+    again = c.get(f"/board/tt-{serial}/").content.decode()
+    assert "Somebody at the site has to move it." in again and "not ready" not in again
 
 
 @pytest.mark.django_db
