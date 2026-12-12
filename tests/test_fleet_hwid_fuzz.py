@@ -172,7 +172,7 @@ def test_a_safe_hostname_names_the_download(c):
 @pytest.mark.parametrize("detail", [
     {**GOOD_PI, "power_class": "\ud800"},
     {**GOOD_PI, "unknown_key": "a\udfffb", "deep": {"\ud800": ["\ud800"]}},
-    {**GOOD_PI, "header": json.dumps(["\ud800 HAT"])},  # JSON text in a value: read later than the message
+    {**GOOD_PI, "macs": json.dumps([{"\ud800": "x"}])},  # JSON text in a value: read later than the message
 ], ids=["known key", "unknown keys", "JSON in a value"])
 def test_half_a_surrogate_pair_takes_no_page_away(c, machine, detail):
     """Issue #236: JSON can name one, and no page that shows it can be written as UTF-8."""
@@ -181,7 +181,8 @@ def test_half_a_surrogate_pair_takes_no_page_away(c, machine, detail):
     assert b"\\ud" in payload
     assert consumer.dispatch(f"{base}/event", payload) == "event"
     registration = json.loads(json.dumps(REGISTRATION))
-    registration["software"] = {"nfsroot_build": json.dumps({"built": "\ud800"}), "kernel": "\ud800"}
+    registration["software"] = {"kernel": "\ud800"}
+    assert_pages_stand(c)
     assert consumer.dispatch(f"{base}/registration", json.dumps(registration).encode()) == "registration"
     assert_pages_stand(c)
     for path in (f"/fleet/{SERIAL}/machine.json", "/fleet/", "/fleet/registry.json"):

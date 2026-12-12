@@ -123,6 +123,13 @@ def test_gateway_records_are_stored_and_matched_by_mac_then_hostname():
 
 
 @pytest.mark.django_db
+def test_half_a_surrogate_pair_in_a_gateway_record_is_replaced():
+    """Issue #236: no page that shows one can be written as UTF-8."""
+    assert send("lease", {**LEASE, "interface": "\ud800"}) == "gw/lease"
+    assert GatewayRecord.objects.get().doc["interface"] == "\ufffd"
+
+
+@pytest.mark.django_db
 def test_gateway_record_of_an_unknown_machine_is_kept_unmatched():
     assert send("port", PORT) == "gw/port"
     assert GatewayRecord.objects.get().machine is None
