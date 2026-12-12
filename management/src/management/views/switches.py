@@ -247,7 +247,7 @@ def _machine(request, host, observed):
         # the model in the /fleet/ short form; a host with no label says what keeps it from one (fail loud)
         "model": fields.short or fields.note,
         "model_title": fields.label if not fields.why else fields.why,
-        "memory": fields.memory or "–",
+        "memory": fields.memory_text or "–",
         "memory_mb": memory_mb,
         "memory_title": memory_title,
         # the board's type alone, as /fleet/'s Board column ("Acorn"; "Acorn + TT FPGA" for two); its variant on hover

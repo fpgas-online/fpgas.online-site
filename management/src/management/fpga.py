@@ -43,6 +43,7 @@ SNAPSHOT_TT = "TT board"
 SNAPSHOT_KINDS = {"tt-demo-board": SNAPSHOT_TT, "arty-a7": "Arty A7", "xilinx-pcie": "PCIe card",
                   "acorn-cle-215+": "Acorn", "netv2": "NeTV2", "fomu": "Fomu", "acorn": "Acorn"}
 NO_BOARD = "no board"
+NOT_READ = "not read"  # null in a registration: the Pi could not read it (setup-pi's collect.py), so it is not "none"
 TT_UNIDENTIFIED = "TT board, not identified"  # the check could not tell which: the Boot check cell says why
 # rpi-hwid's names for a board by its Device DNA (rpi_hwid.names): the name on its label. An Arty's name depends on
 # the order the registry took the serials, so it is not made here; it is shown by its serial.
@@ -87,6 +88,12 @@ def board_label(board):
     return " ".join(part for part in board_parts(board) if part)
 
 
+def not_read(doc):
+    """["software.packages", ...]: the fields of a registration that are null, which its Pi could not read."""
+    return [f"{section}.{name}" for section, fields in sorted(doc.items()) if isinstance(fields, dict)
+            for name, value in sorted(fields.items()) if value is None] if isinstance(doc, dict) else []
+
+
 def registered_model(machine):
     """The model string the host's registration sent, as it sent it (cut), or ""."""
     doc = machine.latest_snapshot.document if machine.latest_snapshot else {}
@@ -115,6 +122,12 @@ class PiFields:
     why: str = ""
     note: str = ""
     kind: str = "rpi"  # rpi-hwid's kind of host: "rpi" for a Raspberry Pi, else what identify() says ("h3" ...)
+    memory_unread: bool = False  # `memory` is "" because the Pi could not read it
+
+    @property
+    def memory_text(self):
+        """The memory for a page: "2 GB", "not read", or "" where the registration gave none."""
+        return self.memory or (NOT_READ if self.memory_unread else "")
 
     @property
     def short(self):
@@ -149,6 +162,10 @@ def _memory(facts):
     return nominal_memory(kb) if isinstance(kb, int) and not isinstance(kb, bool) and kb > 0 else None
 
 
+def _unread(facts, name):
+    return name in facts and facts[name] is None
+
+
 def _other_board(facts, model, serial):
     """PiFields of a host whose registered model rpi-hwid identifies as a board that is not a Raspberry Pi, else
     None."""
@@ -161,7 +178,8 @@ def _other_board(facts, model, serial):
         return None
     if ident is None or ident.kind == "rpi":
         return None
-    return PiFields(ident.short, memory or "", serial, kind=ident.kind)
+    return PiFields(ident.short, memory or "", serial, kind=ident.kind,
+                    memory_unread=_unread(facts, "mem_total_kb"))
 
 
 def pi_fields(machine):
@@ -187,6 +205,8 @@ def pi_fields(machine):
                 return other
             return PiFields("", "", serial, f"revision {_text(code, 20)!r} not readable", "revision unreadable")
         return PiFields(f"Pi {rev.model}", rev.memory, serial)
+    if _unread(facts, "model"):
+        return PiFields("", "", serial, "model not read", "model not read")
     if model is None:
         return PiFields("", "", serial, "no model registered", "no model registered")
     if not isinstance(model, str) or not model.strip():
@@ -195,10 +215,13 @@ def pi_fields(machine):
     try:
         ident = identify(Summary(model=model.strip(), serial=serial, revision="", memory=memory))
     except (ValueError, KeyError):  # a Raspberry Pi by its model, with no revision code to decode
+        if _unread(facts, "revision_code"):
+            return PiFields("", "", serial, "revision code not read", "revision code not read")
         return PiFields("", "", serial, "no revision code registered", "no revision code")
     if ident is None:
         return PiFields("", "", serial, f"model {_text(model.strip(), 40)!r} not known to rpi-hwid", "model unknown")
-    return PiFields(ident.short, memory or "", serial, kind=ident.kind)
+    return PiFields(ident.short, memory or "", serial, kind=ident.kind,
+                    memory_unread=_unread(facts, "mem_total_kb"))
 
 
 def pi_label_parts(machine):
@@ -309,6 +332,13 @@ def _snapshot_kinds(doc):
     return [k for k in kinds if isinstance(k, str) and k]
 
 
+def _boards_unread(doc):
+    """Whether a registration's boards may lack one its Pi could not read: the list itself, or the Tiny Tapeout board,
+    which the bridge on the Pi names once the boot check is done (tt_board_present, null until then)."""
+    fpga_doc = doc.get("fpga") if isinstance(doc, dict) else None
+    return isinstance(fpga_doc, dict) and (_unread(fpga_doc, "boards") or _unread(fpga_doc, "tt_board_present"))
+
+
 @dataclass
 class Host:
     machine: Machine
@@ -320,6 +350,7 @@ class Host:
     checked_in: bool = False
     pi: Pi | None = None
     registered_kinds: list = field(default_factory=list)  # the board kinds its registration names, as it named them
+    boards_unread: bool = False  # no board reported, and its registration may lack one (_boards_unread)
     asking_at: object = None  # the gateway's last ACK, for one that asks and does not check in (asking_for_address)
     setup_port: bool = False  # registered on the setup / config port (fleet.services.on_setup_port): never offered
 
@@ -430,17 +461,20 @@ def hosts(now=None, serials=None):
         state, detail, ts = checks.get(m.serial, ("", {}, None))
         state = setup_port_state(state, m.hostname)
         boards = report_boards(detail)
-        kinds = []
+        kinds, unread = [], False
         if boards:
             board_type = " + ".join(dict.fromkeys(b["title"] for b in boards))
         else:
-            kinds = _snapshot_kinds(m.latest_snapshot.document if m.latest_snapshot else {})
-            board_type = " + ".join(dict.fromkeys(SNAPSHOT_KINDS.get(k, OTHER) for k in kinds if k)) or NO_BOARD
+            doc = m.latest_snapshot.document if m.latest_snapshot else {}
+            kinds, unread = _snapshot_kinds(doc), _boards_unread(doc)
+            board_type = " + ".join(dict.fromkeys(SNAPSHOT_KINDS.get(k, OTHER) for k in kinds if k)) \
+                or (NOT_READ if unread else NO_BOARD)
         has_checked_in = m.serial in live
         asking_at = None if has_checked_in else asking.get(m.serial)
         rows.append(Host(machine=m, state=state, asking_at=asking_at,
                          condition=condition(state, has_checked_in, m.last_seen, now, asking_at is not None),
                          checked=ts, boards=boards, board_type=board_type, checked_in=has_checked_in,
+                         boards_unread=unread,
                          registered_kinds=list(dict.fromkeys(_text(k, 40) for k in kinds if k)),
                          pi=Pi.from_hostname(m.hostname.split(".")[0]) if m.hostname else None,
                          setup_port=on_setup_port(m.hostname)))

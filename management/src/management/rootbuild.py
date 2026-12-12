@@ -3,8 +3,8 @@
 The image build writes /etc/fpgas-online/nfsroot-build.json into the root, {"built": ISO 8601 time with its offset,
 "commit": the fpgas.online-infra commit, "image": its tag in the registry, which a root may leave out}; the Pi sends
 the file's text with its registration, as software.nfsroot_build (fpgas.online-setup-pi, fleet-scripts/collect.py),
-"" for a root without the file. It names the image the root was unpacked from; what the gateway changes in the root
-after that is not in it."""
+"" for a root without the file, null for a file the Pi could not read. It names the image the root was unpacked from;
+what the gateway changes in the root after that is not in it."""
 
 import json
 import re
@@ -22,6 +22,10 @@ class RootBuild:
     built: datetime  # UTC
     commit: str
     image: str  # "" when the root does not say
+
+
+class NotRead(ValueError):
+    """The Pi could not read its root record."""
 
 
 def _bad(what, value):
@@ -51,8 +55,10 @@ def of(machine):
     be read."""
     doc = machine.latest_snapshot.document if machine.latest_snapshot else None
     software = doc.get("software") if isinstance(doc, dict) else None
-    sent = software.get("nfsroot_build") if isinstance(software, dict) else None
-    if sent in (None, ""):
+    sent = software.get("nfsroot_build", "") if isinstance(software, dict) else ""
+    if sent is None:
+        raise NotRead("root record: not read by the Pi")
+    if sent == "":
         return None
     try:
         record = json.loads(sent)

@@ -454,7 +454,7 @@ def _page(request, facts):
         "label": fpga.pi_label(entry), "model": fields.short, "model_title": "; ".join(
             t for t in (fields.model if fields.model != fields.short else "",
                         f"registered as {facts.registered}" if facts.registered else "") if t),
-        "memory": fields.memory,
+        "memory": fields.memory_text,
         # the port the gateway saw it on, with the time, as on /fleet/ (the review of 15 Oct: the page said "the port
         # its host name says", a remembered name under the same word)
         "port": facts.port, "port_title": facts.port_title, "port_note": facts.port_note,
@@ -481,7 +481,7 @@ def _page(request, facts):
         "registrations": [(snap.fingerprint, snap.pk == entry.latest_snapshot_id, _when(snap.first_seen),
                            int(snap.first_seen.timestamp()),
                            _when(snap.last_confirmed), int(snap.last_confirmed.timestamp()),
-                           jsonview.render(snap.document)) for snap in facts.snapshots],
+                           jsonview.render(snap.document), ", ".join(fpga.not_read(snap.document))) for snap in facts.snapshots],
         "root": root, "root_note": root_note,
         "registration_title": REGISTRATION_TITLE, "boot_title": BOOT_TITLE,
         "start_title": START_TITLE, "start": start and {"text": START_REASONS[start["reason"]], "rsts": start["rsts"]},
