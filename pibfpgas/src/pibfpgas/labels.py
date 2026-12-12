@@ -22,7 +22,9 @@ def label(board):
     tests = tuple(name for name, _ in board["tests"])
     if board["name"] != board["title"]:  # rpi-hwid has a name for it
         return BoardLabel(board["name"], board["type"], board["label_id"], tests)
-    return BoardLabel(board["label"], "" if board["type"] == board["title"] else board["type"], "", tests)
+    if board["label_id"]:  # its type and the id its check read: "TT FPGA 4df39a7a6856f86f"
+        return BoardLabel(board["label"], "" if board["type"] == board["title"] else board["type"], "", tests)
+    return BoardLabel(board["type"], "", "", tests)
 
 
 def labels(pi):

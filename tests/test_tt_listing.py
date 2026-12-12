@@ -36,6 +36,11 @@ def _verified(m, boards, result="pass", boot_id="b2"):
 # -- what the fpga-verified event says a Pi carries -----------------------------------------------------------
 
 
+def card(html, hostname):
+    """The text of one board's card on the list, from its host name to the next card."""
+    return html.split(f'<div class="board" data-hostname="{hostname}">')[1].split('<div class="board"')[0]
+
+
 @pytest.mark.django_db
 def test_verified_boards_come_from_the_verified_event_of_this_boot():
     m = machine("now")
@@ -136,7 +141,7 @@ def test_an_asic_only_pi_is_offered_but_not_listed_and_has_no_page(c):
     assert [pi.hostname for pi in offered()] == ["pi-sw2-p6", "pi-sw2-p33"]  # ping and upload still work
     assert [pi.hostname for pi in listed()] == ["pi-sw2-p33"]
     html = c.get("/fpgas/").content.decode()
-    assert "pi-sw2-p33</h1>TT FPGA</td>" in html and "pi-sw2-p6" not in html
+    assert "<h1>TT FPGA</h1>" in card(html, "pi-sw2-p33") and "pi-sw2-p6" not in html
     assert c.get("/fpgas/pi-sw2-p33.html").status_code == 200
     assert c.get("/fpgas/pi-sw2-p6.html").status_code == 404
 
@@ -145,7 +150,7 @@ def test_an_asic_only_pi_is_offered_but_not_listed_and_has_no_page(c):
 def test_a_pi_with_an_asic_and_another_board_is_listed_without_the_asic(c):
     verified_pi("pi-sw2-p9", ("arty", "a7-35"), ("tt", "tt-asic", {"shuttle": "tt05"}))
     html = c.get("/fpgas/").content.decode()
-    assert "pi-sw2-p9</h1>Arty A7 (a7-35)</td>" in html and "TT ASIC" not in html
+    assert "<h1>Arty A7 A7-35</h1>" in card(html, "pi-sw2-p9") and "TT ASIC" not in html
     assert "TT ASIC" not in c.get("/fpgas/pi-sw2-p9.html").content.decode()
 
 
@@ -160,7 +165,7 @@ def test_the_name_survives_lost_progress_events(c):
     """A broker timeout stops fpga-board-found; fpga-verified is still sent and carries the boards."""
     m = machine("lost", "pi-sw2-p46")
     _verified(m, [("acorn", "cle-215+")])
-    assert "pi-sw2-p46</h1>Acorn (cle-215+)</td>" in c.get("/fpgas/").content.decode()
+    assert "Acorn CLE-215+" in card(c.get("/fpgas/").content.decode(), "pi-sw2-p46")
 
 
 
@@ -174,8 +179,11 @@ def test_the_acorn_hosts_read_as_before_from_their_real_events(c):
         BootEvent.objects.create(machine=m, boot_id="b2", stage="fpga-verified", ts=m.last_seen, detail=REAL[host])
     assert [(pi.hostname, pi.boards) for pi in listed()] == [("pi-sw2-p46", "Acorn (cle-215+)"),
                                                              ("pi-sw2-p47", "Acorn (cle-215+)")]
-    assert "pi-sw2-p46</h1>Acorn (cle-215+)</td>" in c.get("/fpgas/").content.decode()
-    assert "Accessing pi-sw2-p47 &mdash; Acorn (cle-215+)</h1>" in c.get("/fpgas/pi-sw2-p47.html").content.decode()
+    shown = card(c.get("/fpgas/").content.decode(), "pi-sw2-p46")
+    assert "<h1>acorn-willow</h1>" in shown and '<p class="type">Acorn CLE-215+</p>' in shown
+    page = c.get("/fpgas/pi-sw2-p46.html").content.decode()
+    assert '<h1 data-hostname="pi-sw2-p46">acorn-willow &mdash; Acorn CLE-215+</h1>' in page
+    assert "Board 0x0054b48664b04854, on host pi-sw2-p46" in page
 
 
 @pytest.mark.django_db
@@ -191,8 +199,10 @@ def test_real_passing_tiny_tapeout_fpga_hosts_are_listed_as_tt_fpga_with_their_i
     assert {(b["identity"]["mcu"], b["identity"]["chip"], b["identity"]["sdk"]) for (b,) in boards.values()} == {
         ("RP2350", "fpga", "3.1.0")}  # fmt: skip
     html = c.get("/fpgas/").content.decode()
-    assert html.count("</h1>TT FPGA</td>") == 3
-    assert "Accessing pi-sw9-p1 &mdash; TT FPGA</h1>" in c.get("/fpgas/pi-sw9-p1.html").content.decode()
+    for i, (_, detail) in enumerate(sorted(REAL_TT.items())):
+        name = f"TT FPGA {detail['board0_identity_usb_serial']}"
+        assert f"<h1>{name}</h1>" in card(html, f"pi-sw9-p{i + 1}")
+        assert f">{name}</h1>" in c.get(f"/fpgas/pi-sw9-p{i + 1}.html").content.decode()
 
 
 @pytest.mark.django_db
@@ -233,7 +243,7 @@ def test_a_pass_from_the_older_fpgas_verify_without_a_kind_is_listed(c):
     BootEvent.objects.create(machine=m, boot_id="b2", stage="fpga-verified", ts=m.last_seen,
                              detail={"result": "pass", "mode": "auto",
                                      **verified_detail([("tt", "tt-fpga")], kind=False)})
-    assert "pi-sw2-p33</h1>TT FPGA</td>" in c.get("/fpgas/").content.decode()
+    assert "<h1>TT FPGA</h1>" in card(c.get("/fpgas/").content.decode(), "pi-sw2-p33")
 
 
 @pytest.mark.django_db
