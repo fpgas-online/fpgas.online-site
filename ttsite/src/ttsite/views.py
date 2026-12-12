@@ -362,7 +362,7 @@ def api_library(request, slug):
 @require_POST
 def api_library_load(request, slug, name):
     """Load one VGA library design: push its bytes to the Pi when it lacks them, then enable it (spec section 3,
-    the load route's steps 1 to 9). The body is ignored; every value comes from the index."""
+    the load route's steps). The body is ignored; every value comes from the index."""
     deadline = now() + LOAD_DEADLINE_SECONDS
     if not settings.TTSITE_LIBRARY_BASE_URL:
         return _library_off()

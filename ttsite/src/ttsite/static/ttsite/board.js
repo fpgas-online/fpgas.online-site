@@ -236,6 +236,7 @@ function mount() {
     const readJson = async (r) => { try { return await r.json(); } catch { return null; } };
     // no answer in time, or none that can be read: the Pi may have done what it was asked
     const noAnswer = (r) => r.status === 502 || r.status === 504;
+    const unreadable = ', and the list of designs could not be read either. Load this page again to see what the board has.';
     const errMsg = (b, r) => (b ? fmtErr(b) : 'HTTP ' + r.status + ' ' + r.statusText);
     // only render Docs/Source links whose URL we trust enough to point a click at
     const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//i.test(u.trim()) ? u.trim() : null);
@@ -281,13 +282,15 @@ function mount() {
       });
       panel.loadIndex();
     }
+    // Resolves to whether the lists show what the board has now; if not, they are empty and the message says why.
     async function loadDesigns() {
       try {
         const r = await fetch(api + '/designs', { cache: 'no-store' });
         const b = await readJson(r);
-        if (!r.ok) { clearLists(); showMsg(errMsg(b, r), true); return; }
+        if (!r.ok) { clearLists(); showMsg(errMsg(b, r), true); return false; }
         render(b);
-      } catch (e) { clearLists(); showMsg('Could not reach the Pi: ' + e, true); }
+        return true;
+      } catch (e) { clearLists(); showMsg('Could not reach the Pi: ' + e, true); return false; }
     }
     function render(b) {
       lastDesigns = b;
@@ -344,9 +347,10 @@ function mount() {
     }
     // Run a design. Resolves to "" when it runs, else to why it does not, which the page then shows.
     async function enable(name, clockHz, failed = (why) => why) {
-      const refused = async (why) => {
-        await loadDesigns();  // the lists are as they are now, also after a refusal; first, as it has a message of its own
-        showMsg(failed(why), true);
+      const refused = async (why, perhaps = '') => {
+        // the lists are as they are now, also after a refusal; first, as it has a message of its own
+        const listed = await loadDesigns();
+        showMsg(failed(why + (listed ? perhaps : unreadable)), true);
         return why;
       };
       showMsg('Loading ' + name + '…', false);
@@ -365,7 +369,7 @@ function mount() {
         }
         const b = await readJson(r);
         const unsure = noAnswer(r) ? '. It may be loaded all the same: the list shows what runs.' : '';
-        if (!r.ok) return await refused(errMsg(b, r) + unsure);
+        if (!r.ok) return await refused(errMsg(b, r), unsure);
         showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false, true);
         appendLog('design ' + name + ' loaded');
         await loadDesigns();
@@ -404,12 +408,19 @@ function mount() {
       // re-enabling them is a no-op, so the fresh 'Running' button stays disabled
       const releaseUpload = holdRuns();
       if (panel) panel.busy(true);
-      const arrived = '. The file may have arrived all the same: it is in the list of uploads then.';
-      const failed = async (why) => { await loadDesigns(); showMsg(why, true); };  // in this order, as in enable()
+      // an upload replaces an older one of its name, and the list does not tell the two apart
+      const again = ((lastDesigns && lastDesigns.designs) || []).some((design) => design.name === form.elements.name.value);
+      const arrived = again
+        ? '. The board may have this file or the older one of the same name: upload it again to be sure.'
+        : '. The file may have arrived all the same: it is in the list of uploads then.';
+      const failed = async (why, perhaps = '') => {  // in this order, as in enable()
+        const listed = await loadDesigns();
+        showMsg(why + (listed ? perhaps : unreadable), true);
+      };
       try {
         const r = await fetch(api + '/bitstream', { method: 'POST', headers: { 'X-CSRFToken': csrf() }, body: fd });
         const b = await readJson(r);
-        if (!r.ok) { await failed(errMsg(b, r) + (noAnswer(r) ? arrived : '')); return; }
+        if (!r.ok) { await failed(errMsg(b, r), noAnswer(r) ? arrived : ''); return; }
         const evicted = b.evicted || [];
         showMsg('Uploaded ' + b.name + ' (' + b.size + ' bytes)' + (evicted.length ? '; evicted ' + evicted.join(', ') : ''), false);
         appendLog('uploaded ' + b.name);
@@ -418,7 +429,7 @@ function mount() {
         const why = await enable(b.name, clockHz, (reason) => `Uploaded ${b.name}, but it could not be loaded: ${reason}`);
         if (!why) form.reset();
       } catch (e) {
-        await failed('Upload failed: ' + e + arrived);
+        await failed('Upload failed: ' + e, arrived);
       } finally {
         releaseUpload();
         if (panel) panel.busy(false);

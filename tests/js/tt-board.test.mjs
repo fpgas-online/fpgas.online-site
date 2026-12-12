@@ -242,7 +242,11 @@ async function designsPage(designs, fields = {}, refusal = null, window = {}, st
   }
   const fetch = async (url, options) => {
     if (url === "/status.json") return { json: async () => status };
-    if (url.endsWith("/designs")) { sent.push("designs"); return { ok: true, json: async () => designs }; }
+    if (url.endsWith("/designs")) {
+      sent.push("designs");
+      const gone = { ok: false, status: 502, json: async () => ({ error: "Pi unreachable", detail: "" }) };
+      return designs.goneAfter && sent.length > 1 ? gone : { ok: true, json: async () => designs };
+    }
     sent.push([url, options.body instanceof FormData ? options.body.keys : JSON.parse(options.body)]);
     if (refusal && url.endsWith("/enable")) return refusal();
     if (noUpload && url.endsWith("/bitstream")) return noUpload();
@@ -352,6 +356,22 @@ test("an upload the Pi keeps and the board does not load is listed, and the form
   const run = await designsPage(ONE, {}, refused);
   await run.el("tt-gallery-list").all("button")[0].onclick();
   assert.equal(run.el("tt-gallery-msg").textContent, "another task is running", "a Run is no upload");
+});
+
+test("no list is named as the place to look when it cannot be read either, or when it cannot tell", async () => {
+  const late = () => ({ ok: false, status: 502, json: async () => ({ error: "Pi unreachable", detail: "" }) });
+  const unreadable = ", and the list of designs could not be read either. Load this page again to see what the board has.";
+  const gone = { designs: [], enabled: null, goneAfter: true };
+  const upload = await designsPage(gone, {}, null, {}, null, late);
+  await upload.submit();
+  assert.equal(upload.el("tt-gallery-msg").textContent, "Pi unreachable" + unreadable);
+  const run = await designsPage(gone, {}, late);
+  await run.submit();
+  assert.equal(run.el("tt-gallery-msg").textContent, "Uploaded mine, but it could not be loaded: Pi unreachable" + unreadable);
+  const twice = await designsPage({ designs: [{ name: "mine", source: "upload" }], enabled: null }, {}, null, {}, null, late);
+  await twice.submit();
+  assert.equal(twice.el("tt-gallery-msg").textContent,
+    "Pi unreachable. The board may have this file or the older one of the same name: upload it again to be sure.");
 });
 
 test("after an upload that failed the lists are read again: the file may be on the Pi", async () => {
