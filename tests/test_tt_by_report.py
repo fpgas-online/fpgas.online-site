@@ -12,6 +12,7 @@ nothing; a board moved to another port keeps its page; a board the check could n
 import datetime
 
 import pytest
+from django.contrib.staticfiles import finders
 from django.test import Client
 from django.utils import timezone
 from fleet.models import BootEvent, Machine
@@ -357,10 +358,10 @@ def test_reported_text_is_cut_short_escaped_and_kept_out_of_links(c, commander):
 
 @pytest.mark.django_db
 def test_a_catalogue_slug_cannot_hide_a_board(c):
-    """A row made by hand at a board's own address (the loader refuses one) does not get a second page."""
+    """A row made by hand at a board's own address (the loader refuses one) is that board's row."""
     Board.objects.create(slug=f"tt-{FPGA4}", kind="asic", title="made by hand")
     verified_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA))
-    assert [p.slug for p in boards.pages()] == [f"tt-{FPGA4}"]
+    assert [(p.slug, p.title, p.has_commander) for p in boards.pages()] == [(f"tt-{FPGA4}", "made by hand", True)]
 
 
 @pytest.mark.django_db
@@ -573,8 +574,9 @@ def test_the_pages_load_the_no_picture_script_and_every_player_has_the_id_it_nee
     verified_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA))
     for path in ("/", f"/board/tt-{FPGA4}/"):
         html = c.get(path).content.decode()
-        assert "js/no-picture.js" in html
+        assert '/static/js/no-picture.js"' in html and finders.find("js/no-picture.js")
         assert all(' id="' in tag.split(">")[0] for tag in html.split("<video")[1:])
+    assert 'id="tt-video"' in html and 'id="refresh-tt-video"' in html  # the button the script listens to
 
 
 @pytest.mark.django_db
@@ -585,3 +587,30 @@ def test_the_boards_a_visitor_can_use_come_first(c):
     verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
     tiles = section(c.get("/").content.decode(), "asic")
     assert tiles.index(CHIP6) < tiles.index(CHIP6B) < tiles.index("Tiny Tapeout 3.5")
+
+
+@pytest.mark.django_db
+def test_every_row_of_a_chip_leads_to_the_boards_that_carry_it(c):
+    chip_row()
+    chip_row(slug="tt06-again", title="Tiny Tapeout 6 again")
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    assert section(c.get("/").content.decode(), "asic").count("<article") == 1
+    for address in ("tt06", "tt06-again"):
+        assert "Boards here with this chip" in c.get(f"/board/{address}/").content.decode()
+
+
+@pytest.mark.django_db
+def test_a_chip_rows_pcb_is_not_said_of_a_board_that_did_not_name_its_own(c):
+    chip_row()
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    html = c.get(f"/board/tt-{CHIP6}/").content.decode()
+    assert "a row&#x27;s word" not in html and "<dt>PCB</dt>" not in html
+
+
+@pytest.mark.django_db
+def test_a_board_that_is_not_offered_says_when_its_check_ran(c):
+    chip_row()
+    checked_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"), "fail")
+    tiles = section(c.get("/").content.decode(), "asic")
+    assert tiles.count("<article") == 1 and "not offered: boot check fail" in tiles and "Boot check ran <time" in tiles
+    assert "Boards here with this chip" in c.get("/board/tt06/").content.decode()

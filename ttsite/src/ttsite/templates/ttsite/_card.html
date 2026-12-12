@@ -6,6 +6,7 @@
     {% if b.has_commander %}<p class="tt-help">Boot check passed {{ b.live.at|said_ago_time }}</p>
     <a class="tt-btn" href="/board/{{ b.slug }}/">Use this board</a>
     {% else %}<p class="tt-soon">{{ b.card_status }}</p>
+    {% if b.live.current %}<p class="tt-help">Boot check ran {{ b.live.at|said_ago_time }}</p>{% endif %}
     <a href="/board/{{ b.slug }}/">Read about it &rarr;</a>{% endif %}
   {% else %}
     <p class="tt-soon">not connected</p>
