@@ -218,8 +218,11 @@ def test_the_consumer_looks_for_one_cut_short_as_it_starts(monkeypatch, cut_shor
     port = cut_short.answers("on")
 
     class Broker:
-        def __init__(self, *args):
+        def __init__(self, *args, **kwargs):
             assert port.sent == [True]  # before any message
+
+        def reconnect_delay_set(self, **kwargs):
+            pass
 
         def connect(self, *args):
             pass
