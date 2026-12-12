@@ -45,8 +45,8 @@ table.button td { border: 1px solid black; text-align: center; padding: 10px; }
       <tr>
         <td><a href="https://docs.fpgas.online/en/latest/user/boards/index.html">How to use a board</a></td>
         <td><a href="https://docs.fpgas.online/en/latest/admin/how-it-works.html">Behind the scenes</a></td>
-        <td><a href="mailto:me@mith.ro,carl@NextDayVideo.com?subject=Helping%20with%20fpgas.online" target="_blank">Help out!</a></td>
-      </tr>
+{% if contact_emails %}        <td><a href="mailto:{{ contact_emails|join:"," }}?subject=Helping%20with%20fpgas.online" target="_blank">Help out!</a></td>
+{% endif %}      </tr>
     </table>
     <p>Every board below passed its <a href="{{ boot_check_docs }}">boot check</a>: its Raspberry Pi tests it each time it starts.</p>
   </div>

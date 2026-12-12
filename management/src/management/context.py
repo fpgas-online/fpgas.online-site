@@ -1,5 +1,7 @@
-"""The theme a management page renders in: the site's own, by the host the request came to."""
+"""What every template can use: the theme a management page renders in (the site's own, by the host the request came to),
+the management pages' navigation, and the words for where the site is."""
 
+from django.conf import settings
 from django.urls import NoReverseMatch, reverse
 from ttsite.middleware import serves_ttsite
 
@@ -11,6 +13,11 @@ def theme(request):
     """`management_theme`: the base template management/base.html extends. tinytapeout.fpgas.online's own look
     on that host, the fleet pages' look on every other (welland.fpgas.online, ps1.fpgas.online, ...)."""
     return {"management_theme": TT_THEME if serves_ttsite(request) else WELLAND_THEME}
+
+
+def place(request):
+    """`site_place` and `site_place_short`: where the site is (pib/settings.py). "" leaves the phrase out of a page."""
+    return {"site_place": settings.SITE_PLACE, "site_place_short": settings.SITE_PLACE_SHORT}
 
 
 # The management section's pages, in the navigation's order, each by the first of its url names this host has: the
