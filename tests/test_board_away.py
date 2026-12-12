@@ -119,6 +119,22 @@ def test_a_pi_whose_link_keeps_coming_up_is_not_waited_for_for_ever(c):
     assert "switched off or has a fault" in page(c)
 
 
+RESET = (
+    '<button id="away-reset" type="button" data-port="46" data-switch="2" data-page="/fpgas/pi-sw2-p46.html" '
+    'data-state="%s" data-again="30">Reset</button>'
+)
+
+
+def test_a_board_that_does_not_come_back_by_itself_has_a_reset(c, settings):
+    m = acorn(online=False, last_seen=ago(days=1))
+    html = page(c)
+    assert RESET % away.GONE in html and "js/away.js" in html
+    Machine.objects.filter(pk=m.pk).update(last_seen=ago(minutes=3))
+    assert "away-reset" not in page(c), "it is restarting: a second power cut only makes that longer"
+    settings.SETUP_PORT = 46
+    assert "away-reset" not in page(c), "the setup port is not a visitor's"
+
+
 def test_a_pi_on_the_setup_port_is_not_said_to_have_failed(c, settings):
     settings.SETUP_PORT = 46
     acorn()
