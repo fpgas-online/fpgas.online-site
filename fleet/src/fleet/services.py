@@ -21,6 +21,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from .models import BootEvent, GatewayRecord, Machine
+from .timeago import FUTURE_SLACK
 
 log = logging.getLogger(__name__)
 
@@ -531,6 +532,8 @@ def parse_gateway_record(kind, doc):
         if not isinstance(doc.get("address"), str):
             raise ValueError("address is not a string")
         ipaddress.ip_address(doc["address"])  # ValueError when it is not one
+        if at > timezone.now() + FUTURE_SLACK:  # it would be its port's newest until then (netboot_file)
+            raise ValueError(f"at {doc['at']!r} is in the future")
         return doc, at
     if doc.get("event") not in LEASE_EVENTS:
         raise ValueError(f"event {doc.get('event')!r} is not one of {LEASE_EVENTS}")

@@ -559,7 +559,8 @@ def test_each_port_has_its_own_row():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("bad", [{"file": None}, {"file": ""}, {"file": "a/b"}, {"file": "<b>"}, {"switch": None},
-                                 {"port": "9"}, {"at": "yesterday"}, {"bytes": {"a": 1}}, {"bytes": -1},
+                                 {"port": "9"}, {"at": "yesterday"},
+                                 {"at": "2999-01-01T00:00:00+00:00"}, {"bytes": {"a": 1}}, {"bytes": -1},
                                  {"address": None}, {"address": 5}, {"address": "x" * 1000}])
 def test_a_netboot_record_that_is_not_right_is_dropped(bad):
     assert send("netboot", {**NETBOOT, **bad}) == "ignored" and not GatewayRecord.objects.exists()
