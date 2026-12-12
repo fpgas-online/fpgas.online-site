@@ -234,9 +234,9 @@ def test_a_board_that_does_not_answer_gets_a_readable_page(c, board, fake_ssh, b
 
     assert r.status_code == 502
     html = r.content.decode()
-    assert "pi-sw2-p42 did not answer" in html
+    assert "The board did not answer" in html
     assert "nothing was uploaded" in html
-    assert "two minutes" in html
+    assert "about five minutes, its check included" in html
     assert "Reset" in html
     assert "try again" in html
     # and the form is still there to try again with
@@ -251,11 +251,11 @@ def test_a_board_that_refuses_the_login_is_not_called_unreachable(c, board, fake
 
     assert r.status_code == 502
     html = r.content.decode()
-    assert "pi-sw2-p42 answered, but refused our login" in html
+    assert "The board answered, but refused our login" in html
     assert "nothing was uploaded" in html
     assert "did not answer" not in html
     # waiting out a reboot will not fix a rejected login
-    assert "two minutes" not in html
+    assert "five minutes" not in html
     assert "Reset" not in html
     # nothing of the password, plain or as the setting holds it
     assert PI_PASSWORD not in html
@@ -297,7 +297,7 @@ def test_a_transfer_that_dies_partway_says_the_copy_is_incomplete(c, board, fake
 
     assert r.status_code == 502
     html = r.content.decode()
-    assert "pi-sw2-p42 answered" in html
+    assert "The board answered" in html
     assert "incomplete" in html
     assert f"{64 * 1024} of {len(BITSTREAM)} bytes" in html
     assert "try again" in html
@@ -314,7 +314,7 @@ def test_a_connection_that_drops_mid_transfer_says_the_copy_is_incomplete(c, boa
 
     assert r.status_code == 502
     html = r.content.decode()
-    assert "pi-sw2-p42 answered" in html
+    assert "The board answered" in html
     assert "incomplete" in html
     assert f"{64 * 1024} of {len(BITSTREAM)} bytes" in html
     assert fake_ssh.closed == 1
@@ -337,7 +337,7 @@ def test_a_missing_uploads_directory_says_nothing_landed(c, board, fake_ssh):
 
     assert r.status_code == 502
     html = r.content.decode()
-    assert "pi-sw2-p42 answered" in html
+    assert "The board answered" in html
     assert "nothing was written" in html
     assert "incomplete" not in html
 
