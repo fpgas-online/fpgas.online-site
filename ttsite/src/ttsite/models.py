@@ -10,8 +10,8 @@ A row with no USB serial is about a board that is not here yet, or a chip.
 `kind` and `shuttle` file such a row on the index. An `asic` row with a
 shuttle is words about that chip: each reported board that says it carries
 the chip is shown with them (boards.py). Neither field is asked for what a
-reported board is: a row filed as `kianv` whose serial a Pi reports is shown
-as what the board said it is.
+reported board is: a row filed as `kianv` whose serial a Pi reports has the
+page of what the board said it is, and its card stands under KianV.
 """
 
 from django.db import models

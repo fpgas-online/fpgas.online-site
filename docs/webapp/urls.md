@@ -65,12 +65,12 @@ the catalogue names the board, its page redirects to the first form.
 
 | URL | Served by | What it does |
 |---|---|---|
-| `/` | `ttsite` | The boards, grouped by kind; in each group, the boards a visitor can use come first |
+| `/` | `ttsite` | The boards, grouped by kind; in each group, the boards a visitor can use come first, and the newest chip first among them. A line at the top names the chips and the FPGA boards that can be used now, the newest chip first. KianV boards have cards only when one is connected |
 | `/board/SLUG/` | `ttsite` | The board's page |
 | `/board/SLUG/status.json` | `ttsite` | Whether the daemon on the board's Pi answers, and what it reports; kept for five seconds |
 | `/docs/` | `ttsite` | Links to documentation |
 | `/api/board/SLUG/designs` | `ttsite` | The designs on an FPGA board, from the daemon |
-| `/api/board/SLUG/designs/NAME/enable` | `ttsite` | POST: runs a design; the body may set its clock, `clock_hz` |
+| `/api/board/SLUG/designs/NAME/enable` | `ttsite` | POST: runs a design; the body may set its clock, `clock_hz`, in Hz. Without it the board's SDK sets the clock: 100 Hz, or the design's own where the SDK's `config.ini` has a section of its name |
 | `/api/board/SLUG/bitstream` | `ttsite` | POST: uploads a bitstream, at most 256 KiB |
 | `/api/board/SLUG/library` | `ttsite` | The designs of the VGA library |
 | `/api/board/SLUG/library/NAME/load` | `ttsite` | POST: copies a library design to the Pi if it lacks it, and runs it |

@@ -1,4 +1,4 @@
-// Behaviour tests for ttsite's board.js: the Ping button, the status pill, the status log's connection, the shell's tab. Run with `node --test`; the page is a small fake.
+// Behaviour tests for ttsite's board.js: the Ping button, the status pill, the status log, the power button, the shell's tab, the designs and the upload. Run with `node --test`; the page is a small fake.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,9 @@ function page(answer) {
   const elements = {
     "ttsite-board": { dataset: {} },
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-last": { textContent: "" },
     "tt-ping": { dataset: { host: "pi-sw2-p35" }, disabled: false },
+    "refresh-tt-video": {},
   };
   const asked = [];
   const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null };
@@ -22,24 +24,41 @@ function page(answer) {
     return answer();
   };
   vm.runInNewContext(SOURCE, { document, fetch, window: {}, location: {}, console, setInterval() {}, setTimeout() {}, confirm: () => true });
-  return { asked, button: elements["tt-ping"], log: () => elements["tt-log"].value };
+  return { asked, elements, reset: () => elements["refresh-tt-video"].onclick(), button: elements["tt-ping"], log: () => elements["tt-log"].value, last: () => elements["tt-last"].textContent };
 }
 
 test("Ping asks for the board's Pi once at a time and says so in the log", async () => {
-  const p = page(() => ({ ok: true }));
+  const p = page(() => ({ ok: true, json: async () => ({ stdouts: [] }) }));
   await p.button.onclick();
   assert.deepEqual(p.asked, [["/pistat/ping/pi-sw2-p35", "POST", true]], "the button is off while it runs");
   assert.equal(p.button.disabled, false);
   assert.match(p.log(), /UTC: ping requested\n$/);
 });
 
+test("beside the buttons a ping is one sentence: the Pi answered, or it did not", async () => {
+  const pinged = async (...stdouts) => {
+    const p = page(() => ({ ok: true, json: async () => ({ stdouts }) }));
+    const done = p.button.onclick();
+    assert.equal(p.last(), "Asking the board's Raspberry Pi…");
+    await done;
+    return p.last();
+  };
+  const head = "PING 10.21.2.35 (10.21.2.35) 56(84) bytes of data.";
+  assert.equal(await pinged(head, "64 bytes from 10.21.2.35: icmp_seq=1 ttl=64 time=0.4 ms", "", "3 packets transmitted, 3 received, 0% packet loss"),
+    "The board's Raspberry Pi answered.");
+  assert.equal(await pinged(head, "From 10.21.2.1 icmp_seq=1 Destination Host Unreachable", "3 packets transmitted, 0 received, +3 errors, 100% packet loss"),
+    "The board's Raspberry Pi did not answer.");
+});
+
 test("a refusal and a dead connection are said in the log, and the button comes back", async () => {
   const refused = page(() => ({ ok: false, status: 404 }));
   await refused.button.onclick();
   assert.match(refused.log(), /ping refused \(HTTP 404\)/);
+  assert.match(refused.last(), /^Not asked: the site does not offer this board/);
   const dead = page(() => { throw new Error("no network"); });
   await dead.button.onclick();
   assert.match(dead.log(), /ping: failed: Error: no network/);
+  assert.match(dead.last(), /^The ping failed/);
   assert.equal(refused.button.disabled || dead.button.disabled, false);
 });
 
@@ -48,6 +67,7 @@ function livePage(statuses) {
   const elements = {
     "ttsite-board": { dataset: { statusUrl: "/board/tt06/status.json", pistatGroups: "pi-sw1-p6" } },
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-last": { textContent: "" },
     "tt-status": { className: "tt-pill tt-pill--unknown", textContent: "status…", title: "" },
   };
   const timers = [], sockets = [];
@@ -96,6 +116,7 @@ function shellPage() {
   const elements = {
     "ttsite-board": { dataset: { pistatGroups: "pi-sw2-p35" } },
     "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-last": { textContent: "" },
     "tt-commander-panel": { hidden: false },
     "tt-shell-panel": { hidden: true, dataset: { src: "https://site/wssh/?hostname=10.21.2.35" } },
     "tt-shell": { frames: [], replaceChildren(frame) { this.frames.push(frame); } },
@@ -143,7 +164,190 @@ test("after a restart of the Pi an open shell connects again, and one never open
   assert.equal(p.frames.length, 2);
   assert.equal(p.frames[1].onload, undefined, "a restart of the Pi does not take the focus");
   p.says("not an object, and then not JSON");
+  assert.equal(p.elements["tt-last"].textContent, "", "the log's lines are everybody's; beside the buttons are only answers to them");
   p.raw("<html>502</html>");
   assert.match(p.elements["tt-log"].value, /UTC: <html>502<\/html>\n$/);
   assert.match(p.elements["tt-log"].value, /ssh is up\n.*visitor: ssh-up\n/);
+});
+
+// the page of a board whose Pi is on a switch port, with the power button; `answer` is the site's to /snmp/toggle
+async function powerCycled(answer) {
+  const elements = {
+    "ttsite-board": { dataset: { port: "35", switch: "2" } },
+    "tt-log": { value: "", scrollTop: 0, scrollHeight: 0 },
+    "tt-last": { textContent: "" },
+    "tt-power": {},
+  };
+  const document = { readyState: "complete", cookie: "", addEventListener() {}, getElementById: (id) => elements[id] || null };
+  vm.runInNewContext(SOURCE, { document, fetch: async () => answer, window: {}, location: {}, console, setInterval() {}, setTimeout() {}, confirm: () => true });
+  await elements["tt-power"].onclick();
+  return { log: elements["tt-log"].value, last: elements["tt-last"].textContent };
+}
+
+test("a power cycle says that the board is away for a while, in the log and beside the button", async () => {
+  const p = await powerCycled({ ok: true });
+  // "power-cycle: done" is what the user docs say the log shows (fpgas.online-docs user/boards/reset.md)
+  assert.match(p.log, /UTC: power-cycle: done\. The power was cut and restored\. The board is checked again and should be back in about two minutes: reload this page then\.\n$/);
+  assert.match(p.last, /^The power was cut and restored\. .*about two minutes: reload this page then\.$/);
+});
+
+test("a refused power cycle says why beside the button", async () => {
+  const p = await powerCycled({ ok: false, status: 429, json: async () => ({ error: "switched a moment ago" }) });
+  assert.equal(p.last, "The power-cycle did not work: switched a moment ago");
+  assert.match(p.log, /UTC: power-cycle refused \(HTTP 429\): switched a moment ago\n$/);
+  const page502 = await powerCycled({ ok: false, status: 502, json: async () => { throw new Error("not JSON"); } });
+  assert.equal(page502.last, "The power-cycle did not work: HTTP 502");
+});
+
+// --- the designs and the upload
+
+// as much of an element as board.js uses for the designs
+class El {
+  constructor(tag) { Object.assign(this, { tag, children: [], className: "", hidden: false, disabled: false, text: "" }); }
+  append(...nodes) { this.children.push(...nodes); }
+  appendChild(node) { this.children.push(node); }
+  set innerHTML(html) { assert.equal(html, "", "the page builds its lists from elements"); this.children = []; }
+  set textContent(text) { this.text = text; }
+  get textContent() { return this.text + this.children.map((child) => child.textContent).join(" "); }
+  all(tag) { return this.children.flatMap((child) => [...(child.tag === tag ? [child] : []), ...child.all(tag)]); }
+  querySelectorAll(tag) { return this.all(tag); }
+}
+
+// an FPGA board's page; `designs` is the site's answer to /designs, `fields` what stands in the upload form,
+// `refusal` the site's answer to a load, if it refuses it
+async function designsPage(designs, fields = {}, refusal = null, window = {}, status = null) {
+  const elements = Object.fromEntries(
+    ["tt-gallery-list", "tt-upload-list", "tt-gallery-msg", "tt-running"].map((id) => [id, new El(id)]));
+  const form = { elements: { name: { value: "mine" }, file: { files: [{ size: 104090 }] }, clock_hz: { value: "" }, ...fields }, resets: 0, reset() { this.resets++; } };
+  Object.assign(elements, {
+    "ttsite-board": { dataset: status ? { statusUrl: "/status.json" } : {} }, "tt-status": {}, "tt-log": { value: "" }, "tt-last": {},
+    "tt-gallery": { dataset: { apiBase: "/api/board/fpga-1" } }, "tt-upload": form,
+  });
+  const sent = [];
+  const document = {
+    readyState: "complete", cookie: "", addEventListener() {}, createElement: (tag) => new El(tag), getElementById: (id) => elements[id] || null,
+  };
+  class FormData {
+    constructor(from) { this.keys = ["csrfmiddlewaretoken", ...Object.keys(from.elements)]; }
+    delete(key) { this.keys = this.keys.filter((k) => k !== key); }
+  }
+  const fetch = async (url, options) => {
+    if (url === "/status.json") return { json: async () => status };
+    if (url.endsWith("/designs")) { sent.push("designs"); return { ok: true, json: async () => designs }; }
+    sent.push([url, options.body instanceof FormData ? options.body.keys : JSON.parse(options.body)]);
+    if (refusal && url.endsWith("/enable")) return refusal();
+    return { ok: true, json: async () => ({ name: "mine", size: 104090, evicted: [] }) };
+  };
+  vm.runInNewContext(SOURCE, { document, fetch, FormData, window, location: {}, console, setInterval() {}, setTimeout() {} });
+  await settled();
+  sent.length = 0;
+  return { sent, form, el: (id) => elements[id], submit: () => form.onsubmit({ preventDefault() {} }) };
+}
+
+const ONE = { enabled: null, designs: [{ name: "tt_um_a", title: "Counter", source: "demo", clock_hz: 10 }] };
+
+test("the clock of an upload goes with its load, and only when one was given", async () => {
+  const p = await designsPage(ONE, { clock_hz: { value: "12000000" } });
+  await p.submit();
+  assert.deepEqual(p.sent, [
+    ["/api/board/fpga-1/bitstream", ["name", "file"]],
+    ["/api/board/fpga-1/designs/mine/enable", { clock_hz: 12000000 }],
+    "designs",
+  ]);
+  assert.equal(p.form.resets, 1);
+  assert.equal(p.el("tt-gallery-msg").textContent, "mine is running, with a clock of 12000000 Hz");
+  const none = await designsPage(ONE);
+  await none.submit();
+  assert.deepEqual(none.sent[1], ["/api/board/fpga-1/designs/mine/enable", {}], "the board clocks it at 100 Hz, as the page says");
+  assert.equal(none.el("tt-gallery-msg").textContent, "mine is running");
+});
+
+const LISTED = [
+  { name: "tt_um_a", title: "Counter", source: "demo", author: "us", description: "counts", clock_hz: 10 },
+  { name: "tt_um_crc32", title: "", source: "upload", author: "", description: "", clock_hz: null },
+  { name: "ttsky26a_x", title: "", source: "library", author: "", description: "", clock_hz: null },
+];
+const titles = (list) => list.children.map((li) => li.all("h4").map((h) => h.text)[0] || li.text);
+
+test("visitors' uploads stand apart from the ready-made designs", async () => {
+  const p = await designsPage({ enabled: "tt_um_crc32", designs: LISTED });
+  assert.deepEqual(titles(p.el("tt-gallery-list")), ["Counter"]);
+  assert.deepEqual(titles(p.el("tt-upload-list")), ["tt_um_crc32"]);
+  const [upload] = p.el("tt-upload-list").children;
+  assert.equal(upload.all("button")[0].text, "Running");
+  assert.equal(upload.all("p")[0].hidden, true, "an upload has no description");
+  assert.equal(p.el("tt-running").hidden, true, "the list itself shows what runs");
+  const none = await designsPage({ enabled: "tt_um_a", designs: LISTED.slice(0, 1) });
+  assert.deepEqual(titles(none.el("tt-upload-list")), ["No uploads on this board now."]);
+});
+
+test("what runs and is in no list is said", async () => {
+  const shown = async (enabled) => {
+    const { hidden, text } = (await designsPage({ enabled, designs: LISTED })).el("tt-running");
+    return [hidden, text];
+  };
+  const [hidden, idle] = await shown("idle_display");
+  assert.equal(hidden, false);
+  assert.match(idle, /^Running now: the idle display, a moving pattern/);
+  assert.deepEqual(await shown("tt_um_gone"), [false, "Running now: tt_um_gone, which is not in the lists below."]);
+  assert.deepEqual(await shown(null), [false, "Press Run on a design to start it."]);
+  assert.equal((await shown("ttsky26a_x"))[0], true, "a running library design has its card");
+});
+
+test("after a restart the boot check's pattern runs under no design's name, and the Pi's status says so", async () => {
+  const line = async (enabled, status) => (await designsPage({ enabled, designs: LISTED }, {}, null, {}, status)).el("tt-running").text;
+  const idle = (state) => ({ reachable: true, board: { present: true }, idle_display: { state } });
+  assert.match(await line(null, idle("loaded")), /^Running now: the idle display/);
+  for (const status of [idle("in use"), idle("left: the SDK is not running"), { reachable: true }, { reachable: false }]) {
+    assert.equal(await line(null, status), "Press Run on a design to start it.");
+  }
+  assert.match(await line("tt_um_gone", idle("loaded")), /tt_um_gone/, "a name the Pi gives is the newer word");
+});
+
+test("Reset video says what it did", () => {
+  const p = page(() => null);
+  let loads = 0;
+  const reset = (video) => { p.elements["tt-video"] = video; p.reset(); return p.last(); };
+  assert.equal(reset({ player: { load() { loads++; } } }), "The video player was reset.");
+  assert.equal(loads, 1);
+  assert.match(reset(null), /has not started/);
+});
+
+test("a load holds the Run buttons of both lists", async () => {
+  const p = await designsPage({ enabled: null, designs: LISTED });
+  const buttons = ["tt-gallery-list", "tt-upload-list"].map((id) => p.el(id).all("button")[0]);
+  const load = buttons[0].onclick();
+  assert.deepEqual(buttons.map((button) => button.disabled), [true, true]);
+  await load;
+  assert.deepEqual(p.sent, [["/api/board/fpga-1/designs/tt_um_a/enable", { clock_hz: 10 }], "designs"]);
+});
+
+test("an upload the Pi keeps and the board does not load is listed, and the form keeps what was typed", async () => {
+  const refused = () => ({ ok: false, status: 409, json: async () => ({ error: "another task is running", detail: "" }) });
+  const dead = () => { throw new Error("no network"); };
+  const late = () => ({ ok: false, status: 504, json: async () => ({ error: "the load ran out of time; try again", detail: "" }) });
+  for (const [refusal, why] of [
+    [refused, "another task is running"],
+    [dead, "Could not reach the Pi: Error: no network"],
+    [late, "the load ran out of time; try again. It may be loaded all the same: the list shows what runs."],
+  ]) {
+    const p = await designsPage(ONE, {}, refusal);
+    await p.submit();
+    assert.equal(p.sent.at(-1), "designs", "the lists are read again");
+    assert.equal(p.el("tt-gallery-msg").textContent, "Uploaded mine, but it could not be loaded: " + why);
+    assert.match(p.el("tt-gallery-msg").className, /error/);
+    assert.equal(p.form.resets, 0);
+  }
+  const run = await designsPage(ONE, {}, refused);
+  await run.el("tt-gallery-list").all("button")[0].onclick();
+  assert.equal(run.el("tt-gallery-msg").textContent, "another task is running", "a Run is no upload");
+});
+
+test("an upload that runs is not called a failure when the Commander cannot read its list again", async () => {
+  const ttCommander = { refreshDesigns: async () => { throw new Error("HTTP 504"); } };
+  const p = await designsPage(ONE, {}, null, { ttCommander });
+  await p.submit();
+  assert.equal(p.el("tt-gallery-msg").textContent, "mine is running");
+  assert.equal(p.form.resets, 1);
+  assert.match(p.el("tt-log").value, /HTTP 504/);
 });

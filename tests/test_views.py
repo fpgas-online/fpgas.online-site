@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -40,15 +41,37 @@ def boards(db):
 def test_index_lists_sections(c, boards):
     html = c.get("/").content.decode()
     assert "Tiny Tapeout 6" in html and "KianV uLinux SoC" in html and "TT FPGA emulation board 1" in html
-    # tt03 and kianv-1 are rows no Pi reports; tt06, tt07 and fpga-1 are live
-    assert html.count("not connected") == 2
+    # tt03 is a row no Pi reports; tt06, tt07 and fpga-1 are live
+    assert html.count("not connected") == 1
     assert "/board/tt06/" in html
+
+
+def test_index_names_the_kianv_rows_in_a_line_while_none_is_connected(c, boards):
+    """Issue #216: the section was eight cards, all "not connected"."""
+    html = c.get("/").content.decode()
+    section = html.split('<section id="kianv">')[1].split("</section>")[0]
+    assert "<article" not in section and "No board set up for it is connected yet" in section
+    assert '<a href="/board/kianv-1/">KianV uLinux SoC</a>' in section
+
+
+def test_index_has_a_card_for_a_connected_kianv_board(c, boards):
+    Board.objects.create(slug="kianv-2", usb_serial="0c0c0c0c0c0c0c0c", kind="kianv", title="KianV, connected")
+    verified_pi("pi-sw2-p9", tt("0c0c0c0c0c0c0c0c", "asic", shuttle="ttsky25b"))
+    html = c.get("/").content.decode()
+    section = html.split('<section id="kianv">')[1].split("</section>")[0]
+    assert section.count("<article") == 1 == html.count('<article id="card-kianv-2"') and "Use this board" in section
+    assert "No board set up for it" not in section and '<a href="/board/kianv-1/">KianV uLinux SoC</a>' in section
+
+
+def test_a_kianv_page_promises_nothing(c, boards):
+    with_memory = Board.objects.create(slug="kianv-3", kind="kianv", title="K", pmods=[{"name": "QSPI", "url": ""}])
+    html = c.get(f"/board/{with_memory.slug}/").content.decode()
+    assert "can boot Linux" in html and "later phase" not in html
+    assert "boot Linux" not in c.get("/board/kianv-1/").content.decode()
 
 
 def test_index_cards_of_boards_no_pi_reports_link_to_their_page(c, boards):
     html = c.get("/").content.decode()
-    # kianv-1 is a row no Pi reports: it still has a page worth reading
-    assert '<a href="/board/kianv-1/">Read about it' in html
     # tt03 is a catalogue row: chip page AND board page
     assert '<a href="/board/tt03/">Read about it' in html
     assert "tinytapeout.com/chips/tt03/" in html
@@ -67,7 +90,7 @@ def test_index_asic_card_without_shuttle_has_no_chip_link(c, boards, db):
 def test_nav_active_state_and_scrollspy_hooks(c, boards):
     html = c.get("/").content.decode()
     assert 'class="is-active" aria-current="page">Boards</a>' in html
-    assert 'data-section="asic"' in html and 'data-section="fpga"' in html and 'data-section="kianv"' in html
+    assert 'data-section="asic"' in html and 'data-section="fpga"' in html
     docs = c.get("/docs/").content.decode()
     assert 'class="is-active" aria-current="page">Docs</a>' in docs
     assert 'aria-current="page">Boards</a>' not in docs
@@ -181,16 +204,25 @@ def test_page_of_a_board_no_pi_reports_has_no_status_polling(c, boards):
     assert 'id="tt-status"' not in html
 
 
-def test_docs_page(c):
+def test_docs_page(c):  # no `db`: the page and the menu read nothing from the database
     html = c.get("/docs/").content.decode()
     assert "tinytapeout.com/guides/get-started-demoboard" in html
     assert "tt-micropython-firmware" in html
 
 
+def test_the_docs_notes_are_true_on_the_docs_page(c):
+    """Issue #216: they were written for a board's page, and its terminal tab is the Linux shell now."""
+    html = c.get("/docs/").content.decode()
+    for words in ("this page embeds", "terminal tab", "you are driving"):
+        assert words not in html
+    assert "the Commander&#x27;s REPL tab is its Python prompt" in html
+
+
 def test_chrome_nav_and_footer(c, boards):
     html = c.get("/").content.decode()
-    for item in ["Boards", "ASIC", "KianV", "FPGA", "Docs", "tinytapeout.com"]:
-        assert item in html
+    menu = html.split('<nav class="tt-nav"')[1].split("</nav>")[0]
+    assert [item.strip() for item in re.findall(r">([^<]+)</a>", menu)] == [
+        "Boards", "ASIC", "FPGA", "Docs", "tinytapeout.com &#8599;"]
     assert "not operated by Tiny Tapeout Ltd" in html
     assert "ttsite/ttlogo_400.png" in html
     css = Path(__file__).resolve().parents[1] / "ttsite" / "src" / "ttsite" / "static" / "ttsite" / "ttsite.css"
@@ -242,8 +274,6 @@ def test_board_page_video_js_has_sri(c, boards):
 def test_index_orders_fpga_section_before_kianv(c, boards):
     html = c.get("/").content.decode()
     assert html.index('id="fpga"') < html.index('id="kianv"')
-    nav = html[: html.index("<main")]
-    assert nav.index('href="/#fpga"') < nav.index('href="/#kianv"')
 
 
 def test_api_designs_proxies(c, boards, monkeypatch):
@@ -360,6 +390,40 @@ def test_fpga_board_page_has_gallery_and_upload_form(c, boards):
     assert 'data-api-base="/api/board/fpga-1"' in html
     assert 'name="csrfmiddlewaretoken"' in html
     assert "tinytapeout-fpga-demos" in html
+
+
+def test_the_upload_form_takes_a_clock_the_board_can_make_and_says_what_it_runs_at_without(c, boards):
+    """Issue #216: a design that needs a clock looked dead, and nothing said that the SDK had set 100 Hz."""
+    form = c.get("/board/fpga-1/").content.decode().split('id="tt-upload"')[1].split("</form>")[0]
+    assert '<input name="clock_hz" type="number" min="1" max="125000000" step="1"' in form
+    assert "Left empty, the board clocks your design at 100 Hz" in form and "is at 100 Hz again" in form
+
+
+def test_the_upload_says_what_the_file_is_and_leads_to_how_to_make_one(c, boards):
+    """Issue #216: the line named commands without the wrapper and the pin list, so a design built by it did nothing."""
+    text = c.get("/board/fpga-1/").content.decode().split('id="tt-upload-help">')[1].split("</p>")[0]
+    assert 'href="https://docs.fpgas.online/en/latest/user/boards/tt-fpga/own-bitstream.html"' in text
+    assert "How to run your own design" in text and "iCE40UP5K" in text and "256 KiB" in text and "sixteen" in text
+    assert "nextpnr" not in text and "FabricFox" not in text and "harness" not in text
+    assert "How to run your own design" in c.get("/docs/").content.decode()
+
+
+def test_the_gallery_has_a_heading_for_the_ready_made_designs_and_one_for_uploads(c, boards, settings):
+    settings.TTSITE_LIBRARY_BASE_URL = "https://archive.example/vga/"
+    html = c.get("/board/fpga-1/").content.decode()
+    places = [html.index(part) for part in (
+        "<h2>Designs on this board</h2>", 'id="tt-running"', "<h3>Ready-made designs</h3>", 'id="tt-gallery-list"',
+        "<h3>Visitors' uploads</h3>", "They go when its Raspberry Pi restarts", 'id="tt-upload-list"',
+        "<h3>VGA library</h3>", "<h3>Upload your own bitstream</h3>")]
+    assert places == sorted(places)
+
+
+def test_the_library_says_whose_designs_it_has(c, boards, settings):
+    """Issue #216: nothing said what "the VGA archive" is or where its designs come from."""
+    settings.TTSITE_LIBRARY_BASE_URL = "https://archive.example/vga/"
+    text = c.get("/board/fpga-1/").content.decode().split("<h3>VGA library</h3>")[1].split("</p>")[0]
+    assert "projects people sent to Tiny Tapeout" in text and "from a simulation" in text and "cannot be seen on this site" in text
+    assert 'href="https://archive.example/vga/"' in text
 
 
 def test_asic_board_page_has_no_gallery(c, boards):
