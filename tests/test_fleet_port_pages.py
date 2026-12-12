@@ -77,7 +77,8 @@ def test_the_row_from_before_the_stamps_is_history_and_no_conflict(on, settings)
                                last_seen=fleet.NOW)
     page = text(ACORN)
     assert "Conflict" not in page and page.count("<td>history</td>") == page.count("<td>current</td>") == 1
-    assert "pi-sw1-p10" in get(ACORN + "rpi-hwid.json").content.decode()  # one current row: it is meant
+    assert get(ACORN + "rpi-hwid.json").status_code == 200  # one current row: it is meant
+    assert get(ACORN + "machine.json").json()["verified_port"] == "pi-sw1-p10"
     assert [m["verified_port"] for m in get("/fleet/registry.json").json()["machines"]
             if m["serial"] == fleet.ACORN] == ["pi-sw1-p10"]
     assert get(ACORN + "?port=").status_code == 200  # the history can be read

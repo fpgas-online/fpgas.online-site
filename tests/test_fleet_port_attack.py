@@ -201,3 +201,70 @@ def test_it_cannot_take_boards_of_pis_that_have_not_registered_with_a_stamp_yet(
                 assert consumer.dispatch(register + kind, json.dumps(doc).encode()) == kind
         board = reported()[fleet.USB_FPGA]
         assert (board.pi.hostname, board.current) == ("pi-sw2-p23", True)
+
+
+# --- how a Pi lets go of a Tiny Tapeout board (fleet.services.holder) ---------------------------------------------------
+
+HOLDER, TAKER = ("pi-sw2-p1", "00000000000000a1"), ("pi-sw2-p2", "00000000000000a2")
+USB, OTHER = "aa00000000000001", "aa00000000000002"
+
+
+def check(pi, ago, boot, *boards):
+    """One start of that Pi and its boot check, `ago` minutes before NOW, which found these boards."""
+    port, serial = pi
+    with fleet.clock(ago):
+        for kind, doc in (("registration", registration(serial, host=port)),
+                          ("status", {"online": True, "boot_id": boot, "uptime_s": 9}),
+                          ("event", {"stage": "fpga-verified", "boot_id": boot, "detail": {
+                              "result": "pass", **verified_detail([fleet.tt(usb) for usb in boards])}
+                              if boards else {"result": "missing"}})):
+            topic = f"port/{port}/fpgas/welland/pi/{serial}/{kind}"
+            assert consumer.dispatch(topic, json.dumps(doc).encode()) == kind
+
+
+def holder_of(usb):
+    with fleet.clock():
+        return reported()[usb].pi.hostname
+
+
+@pytest.fixture
+def two(db, settings):
+    settings.FLEET_MQTT = {**settings.FLEET_MQTT, "port_prefix": True}
+    check(HOLDER, 900, "h1", USB)
+    check(TAKER, 800, "t1", USB)
+
+
+def test_a_board_stays_until_its_pi_finds_none(two):
+    check(HOLDER, 10, "h2", USB)
+    check(TAKER, 5, "t2", USB)
+    assert holder_of(USB) == HOLDER[0]
+    check(HOLDER, 4, "h3")
+    assert holder_of(USB) == TAKER[0]
+    with fleet.clock(3.5):  # it starts again, and its check has not ended
+        for kind, doc in (("status", {"online": True, "boot_id": "h4", "uptime_s": 1}),
+                          ("event", {"stage": "fpga-verifying", "boot_id": "h4", "detail": {}})):
+            consumer.dispatch(f"port/{HOLDER[0]}/fpgas/welland/pi/{HOLDER[1]}/{kind}", json.dumps(doc).encode())
+    assert holder_of(USB) == TAKER[0]
+    check(HOLDER, 3, "h5", USB)  # whoever is on it now calls the board back
+    assert holder_of(USB) == TAKER[0]
+    check(TAKER, 2, "t3")
+    assert holder_of(USB) == HOLDER[0]
+
+
+def test_a_board_stays_until_its_pi_finds_another_and_then_starts_anew(two):
+    check(TAKER, 5, "t2", USB)
+    check(HOLDER, 4, "h2", OTHER)
+    assert (holder_of(USB), holder_of(OTHER)) == (TAKER[0], HOLDER[0])
+    check(HOLDER, 3, "h3", USB)  # the new claim is younger than the other's
+    assert holder_of(USB) == TAKER[0]
+
+
+def test_a_board_stays_until_its_pi_is_silent_for_six_hours(two):
+    check(TAKER, 5, "t2", USB)
+    assert holder_of(USB) == TAKER[0]  # the holder was last heard 15 hours ago
+
+
+def test_a_pi_silent_for_less_keeps_its_board(two):
+    check(HOLDER, 300, "h2", USB)
+    check(TAKER, 5, "t2", USB)
+    assert holder_of(USB) == HOLDER[0]
