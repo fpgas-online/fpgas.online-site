@@ -59,6 +59,9 @@ DAEMON_API_TIMEOUT = 30.0
 DAEMON_UPLOAD_TIMEOUT = 45.0  # nginx's default proxy_read_timeout is 60 s
 DAEMON_CONNECT_TIMEOUT = 3.05  # fast-fail on a dead connect; four times the TCP SYN retransmit interval
 MAX_BITSTREAM_BYTES = 256 * 1024
+# The clock an upload may ask for. The daemon takes up to 200 MHz, and the board's SDK (3.1.0, clock_project_PWM) makes
+# no more than half of its 250 MHz limit for the RP2350: above that it logs an error, and the load "works" at 100 Hz.
+UPLOAD_CLOCK_HZ_MIN, UPLOAD_CLOCK_HZ_MAX = 1, 125_000_000
 
 
 def _base(board):

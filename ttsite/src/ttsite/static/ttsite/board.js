@@ -268,7 +268,7 @@ function mount() {
       running.textContent = b.enabled === IDLE_NAME
         ? "Running now: the idle display, a moving pattern that the board's Raspberry Pi loads while nobody uses the board. Run a design to replace it."
         : b.enabled ? 'Running now: ' + b.enabled + ', which is not in the lists below.'
-          : 'The board does not say which design is running.';
+          : 'Press Run on a design to start it.';  // a board whose SDK is not running names none
     }
     function draw(into, items, enabled, none) {
       if (!items.length) {
@@ -302,24 +302,39 @@ function mount() {
         into.appendChild(li);
       });
     }
-    async function enable(name, clockHz) {
+    // Run a design. Resolves to "" when it runs, else to why it does not, which the page then shows.
+    async function enable(name, clockHz, failed = (why) => why) {
+      const refused = async (why) => {
+        await loadDesigns();  // the lists are as they are now, also after a refusal; first, as it has a message of its own
+        showMsg(failed(why), true);
+        return why;
+      };
       showMsg('Loading ' + name + '…', false);
       const releaseButtons = holdRuns();
       if (panel) panel.busy(true);
       try {
-        const r = await fetch(api + '/designs/' + encodeURIComponent(name) + '/enable', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
-          body: JSON.stringify(clockHz ? { clock_hz: clockHz } : {}),
-        });
+        let r;
+        try {
+          r = await fetch(api + '/designs/' + encodeURIComponent(name) + '/enable', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+            body: JSON.stringify(clockHz ? { clock_hz: clockHz } : {}),
+          });
+        } catch (e) {
+          return await refused('Could not reach the Pi: ' + e);
+        }
         const b = await readJson(r);
-        if (!r.ok) { showMsg(errMsg(b, r), true); return; }
+        if (!r.ok) return await refused(errMsg(b, r));
         showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false);
         appendLog('design ' + name + ' loaded');
         await loadDesigns();
-        await (window.ttCommander && window.ttCommander.refreshDesigns ? window.ttCommander.refreshDesigns() : Promise.resolve());
-      } catch (e) {
-        showMsg('Could not reach the Pi: ' + e, true);
+        // its own list of the designs: the design runs whether or not that can be read again
+        try {
+          if (window.ttCommander && window.ttCommander.refreshDesigns) await window.ttCommander.refreshDesigns();
+        } catch (e) {
+          appendLog("the Commander's list of designs was not read again: " + e);
+        }
+        return '';
       } finally {
         // if loadDesigns() re-rendered, these are stale/detached nodes and this is a no-op;
         // the fresh render already disabled the (new) currently-running design's button
@@ -338,8 +353,9 @@ function mount() {
       }
       const fd = new FormData(form);
       fd.delete('csrfmiddlewaretoken');
-      // the clock goes with the load, not with the file: the Pi keeps none for an upload. The field's own limits
-      // (a whole number the Pi accepts) are checked by the browser before this runs.
+      // the clock goes with the load, not with the file: the Pi keeps none for an upload, and a load without one is
+      // clocked at 100 Hz by the board's SDK (its BitStream's default; a name with a section in the SDK's config.ini
+      // gets that). The field's own limits (daemon.UPLOAD_CLOCK_HZ_MAX) are checked by the browser before this runs.
       fd.delete('clock_hz');
       const clockHz = form.elements.clock_hz.value ? Number(form.elements.clock_hz.value) : null;
       showMsg('Uploading…', false);
@@ -354,8 +370,10 @@ function mount() {
         const evicted = b.evicted || [];
         showMsg('Uploaded ' + b.name + ' (' + b.size + ' bytes)' + (evicted.length ? '; evicted ' + evicted.join(', ') : ''), false);
         appendLog('uploaded ' + b.name);
-        form.reset();
-        await enable(b.name, clockHz); // enable() reloads the gallery itself; no need to loadDesigns() first
+        // the file is on the Pi from here on: enable() reloads the lists whether or not the board takes it, and the
+        // form keeps what was typed until the board has
+        const why = await enable(b.name, clockHz, (reason) => `Uploaded ${b.name}, but it could not be loaded: ${reason}`);
+        if (!why) form.reset();
       } catch (e) {
         showMsg('Upload failed: ' + e, true);
       } finally {

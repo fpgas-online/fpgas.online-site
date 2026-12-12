@@ -394,12 +394,11 @@ def test_fpga_board_page_has_gallery_and_upload_form(c, boards):
     assert "tinytapeout-fpga-demos" in html
 
 
-def test_the_upload_form_takes_a_clock_the_pi_accepts(c, boards):
-    """Issue #216: a design that needs a clock looked dead, and nothing said that none was set."""
+def test_the_upload_form_takes_a_clock_the_board_can_make_and_says_what_it_runs_at_without(c, boards):
+    """Issue #216: a design that needs a clock looked dead, and nothing said that the SDK had set 100 Hz."""
     form = c.get("/board/fpga-1/").content.decode().split('id="tt-upload"')[1].split("</form>")[0]
-    assert (library.CLOCK_HZ_MIN, library.CLOCK_HZ_MAX) == (1, 200_000_000)  # fpgas.online-tt src/fpgas_tt/server.py
-    assert '<input name="clock_hz" type="number" min="1" max="200000000" step="1"' in form
-    assert "Left empty, the clock stays as the last design left it." in form
+    assert '<input name="clock_hz" type="number" min="1" max="125000000" step="1"' in form
+    assert "Left empty, the board clocks your design at 100 Hz" in form and "is at 100 Hz again" in form
 
 
 def test_the_upload_says_what_the_file_is_and_leads_to_how_to_make_one(c, boards):
