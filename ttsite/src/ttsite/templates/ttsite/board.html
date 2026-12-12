@@ -37,7 +37,8 @@
       <div id="tt-commander-panel">{% if commander_version %}<div id="tt-commander"></div>
       {% else %}<p class="tt-notice">Commander bundle not deployed on this server yet (TTSITE_COMMANDER{% if board.commander == "legacy" %}_LEGACY{% endif %}_VERSION is empty).</p>{% endif %}</div>
       <div id="tt-shell-panel" data-src="{{ shell_url }}" hidden>
-        <p class="tt-help">A terminal on the Raspberry Pi that hosts the board. The board's serial port belongs to a service on it: to talk to the board itself use the Commander. <button type="button" id="tt-shell-reconnect" class="tt-btn">Reconnect</button></p>
+        <p class="tt-help">A terminal on the Raspberry Pi that hosts the board. Do not open the board's serial port here: its bytes would mix with the Commander's, for everybody connected.{% if can_power_cycle %} A board that has stopped answering comes back with "Power-cycle board" above; restarting the Pi from here does not reset it.{% endif %}</p>
+        <p class="tt-help"><button type="button" id="tt-shell-restart" class="tt-btn" title="Ends this terminal's session and opens a new one">Restart the shell</button></p>
         <div id="tt-shell" class="tt-shell"></div>
       </div>{% endif %}
     </section>

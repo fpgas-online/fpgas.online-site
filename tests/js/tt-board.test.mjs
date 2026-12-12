@@ -99,7 +99,7 @@ function shellPage() {
     "tt-commander-panel": { hidden: false },
     "tt-shell-panel": { hidden: true, dataset: { src: "https://site/wssh/?hostname=10.21.2.35" } },
     "tt-shell": { frames: [], replaceChildren(frame) { this.frames.push(frame); } },
-    "tt-show-commander": button(), "tt-show-shell": button(), "tt-shell-reconnect": {},
+    "tt-show-commander": button(), "tt-show-shell": button(), "tt-shell-restart": {},
   };
   const sockets = [];
   class WebSocket { constructor() { sockets.push(this); } }
@@ -108,7 +108,7 @@ function shellPage() {
     getElementById: (id) => elements[id] || null,
   };
   vm.runInNewContext(SOURCE, { document, WebSocket, window: {}, location: { protocol: "https:", host: "tt" }, console, setInterval() {}, setTimeout() {} });
-  return { elements, frames: elements["tt-shell"].frames, says: (data) => sockets[0].onmessage({ data: JSON.stringify(data) }) };
+  return { elements, frames: elements["tt-shell"].frames, raw: (data) => sockets[0].onmessage({ data }), says: (data) => sockets[0].onmessage({ data: JSON.stringify(data) }) };
 }
 
 test("the shell starts when its tab is first opened, and the other tab leaves it running", () => {
@@ -122,8 +122,14 @@ test("the shell starts when its tab is first opened, and the other tab leaves it
   assert.deepEqual([e["tt-shell-panel"].hidden, e["tt-commander-panel"].hidden], [true, false]);
   e["tt-show-shell"].onclick();
   assert.equal(frames.length, 1);
-  e["tt-shell-reconnect"].onclick();
+  e["tt-shell-restart"].onclick({ type: "click" });
   assert.equal(frames.length, 2);
+  for (const frame of frames) {
+    let focused = false;
+    frame.focus = () => { focused = true; };
+    frame.onload();
+    assert.ok(focused, "who opened it can type at once");
+  }
 });
 
 test("after a restart of the Pi an open shell connects again, and one never opened stays closed", () => {
@@ -135,5 +141,9 @@ test("after a restart of the Pi an open shell connects again, and one never open
   assert.equal(p.frames.length, 1, "a visitor's line carries no stage");
   p.says({ message: "ssh is up", status: "ssh-up" });
   assert.equal(p.frames.length, 2);
+  assert.equal(p.frames[1].onload, undefined, "a restart of the Pi does not take the focus");
+  p.says("not an object, and then not JSON");
+  p.raw("<html>502</html>");
+  assert.match(p.elements["tt-log"].value, /UTC: <html>502<\/html>\n$/);
   assert.match(p.elements["tt-log"].value, /ssh is up\n.*visitor: ssh-up\n/);
 });

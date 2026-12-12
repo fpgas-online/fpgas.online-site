@@ -60,7 +60,7 @@ def test_an_offered_board_shows_its_camera_and_ssh_commands(c, chip, designs):
 def test_an_offered_board_has_a_linux_shell_beside_the_commander_which_is_shown_first(c, settings, chip, version):
     """Issue #16. The frame is made by board.js when its tab is opened: a page view starts no ssh session."""
     settings.TTSITE_COMMANDER_VERSION = version
-    settings.PI_PW = "cGEmcyt3Pz8="  # base64 of pa&s+w??: "=" may not end the value, nor "&" start another
+    settings.PI_PW = "cGEmcyt3Pz8="  # base64 of pa&s+w??, with a "=" to write as %3D
     checked_pi("pi-sw2-p35", ("tt", "tt-fpga", {**REAL_FPGA, "chip": chip}), "pass")
     html = c.get(f"/board/tt-{FPGA4}/").content.decode()
     assert 'id="tt-show-commander" class="tt-tab" aria-pressed="true">Commander<' in html
@@ -68,6 +68,7 @@ def test_an_offered_board_has_a_linux_shell_beside_the_commander_which_is_shown_
     assert ('data-src="https://welland.fpgas.online/wssh/?hostname=10.21.2.35&amp;username=pi&amp;title=pi-sw2-p35&amp;'
             'password=cGEmcyt3Pz8%3D" hidden>') in html
     assert "<iframe" not in html
+    assert "Do not open the board's serial port here" in html and 'comes back with "Power-cycle board"' in html
     assert ('id="tt-commander"' in html) is bool(version)
 
 
