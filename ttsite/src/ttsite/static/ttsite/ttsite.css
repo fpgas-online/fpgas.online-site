@@ -135,7 +135,7 @@ a { color: var(--tt-primary); }
   gap: 0.8rem;
 }
 /* the answer to the last press of one of these buttons. Its height is fixed, with or without words: two lines beside
-   the buttons, three on a phone, as much as the page's own sentences need. A longer reason scrolls inside, so nothing
+   the buttons, three on a phone or a tablet held upright, as much as the page's own sentences need. A longer reason scrolls inside, so nothing
    below ever moves. */
 .tt-last {
   flex: 1 1 18rem;
@@ -146,7 +146,7 @@ a { color: var(--tt-primary); }
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
-@media (max-width: 700px) {
+@media (max-width: 850px) {
   .tt-last { height: 4.5em; }
 }
 

@@ -325,7 +325,12 @@ test("a load holds the Run buttons of both lists", async () => {
 test("an upload the Pi keeps and the board does not load is listed, and the form keeps what was typed", async () => {
   const refused = () => ({ ok: false, status: 409, json: async () => ({ error: "another task is running", detail: "" }) });
   const dead = () => { throw new Error("no network"); };
-  for (const [refusal, why] of [[refused, "another task is running"], [dead, "Could not reach the Pi: Error: no network"]]) {
+  const late = () => ({ ok: false, status: 504, json: async () => ({ error: "the load ran out of time; try again", detail: "" }) });
+  for (const [refusal, why] of [
+    [refused, "another task is running"],
+    [dead, "Could not reach the Pi: Error: no network"],
+    [late, "the load ran out of time; try again. It may be loaded all the same: the list shows what runs."],
+  ]) {
     const p = await designsPage(ONE, {}, refusal);
     await p.submit();
     assert.equal(p.sent.at(-1), "designs", "the lists are read again");

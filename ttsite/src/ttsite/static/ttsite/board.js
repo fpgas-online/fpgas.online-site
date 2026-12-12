@@ -350,7 +350,9 @@ function mount() {
           return await refused('Could not reach the Pi: ' + e);
         }
         const b = await readJson(r);
-        if (!r.ok) return await refused(errMsg(b, r));
+        // no answer in time, or none that can be read: the Pi may have done it
+        const unsure = r.status === 502 || r.status === 504 ? '. It may be loaded all the same: the list shows what runs.' : '';
+        if (!r.ok) return await refused(errMsg(b, r) + unsure);
         showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false);
         appendLog('design ' + name + ' loaded');
         await loadDesigns();
