@@ -229,8 +229,7 @@ class Page:
     blurb = property(lambda self: self._words("blurb"))
     description = property(lambda self: self._words("description"))
     # these two are one board's, so a chip row's words do not stand in for what this board said
-    pcb = property(lambda self: (self.row.pcb if self.row else "") or self.facts.get("demoboard", "")
-                   or self._words("pcb"))
+    pcb = property(lambda self: (self.row.pcb if self.row else "") or self.facts.get("demoboard", ""))
     pmods = property(lambda self: self.row.pmods if self.row else [])
     links = property(lambda self: self._words("links", []))
     sort_order = property(lambda self: self._words("sort_order", 1000))
@@ -345,30 +344,39 @@ class Page:
         return self.live is not None
 
 
+def _serial_of_row(row):
+    """The USB serial of the board a row is about, or "". ttsite_loadboards refuses a row whose slug is a board's own
+    address, `tt-<usb serial>`; one made by hand is about that board."""
+    own = row.slug.removeprefix(UNLISTED_PREFIX) if row.slug.startswith(UNLISTED_PREFIX) else ""
+    return row.usb_serial or (own if SERIAL.fullmatch(own) else "")
+
+
+def _is_chip_row(row):
+    return row.kind == ASIC and bool(row.shuttle) and not _serial_of_row(row)
+
+
 def pages(usb_serials=None):
     """Every page, in the catalogue's order with the boards no row names after them. `usb_serials`: of the boards some
     Pi reported, only those (reported); the catalogue's rows are all there, as their slugs decide the others'."""
     live = reported(usb_serials)
     rows = list(Board.objects.all())
-    taken = {row.slug for row in rows}
     chips = {}
     for row in rows:
-        if row.kind == ASIC and row.shuttle and not row.usb_serial:
+        if _is_chip_row(row):
             chips.setdefault(row.shuttle, row)
-    listed = {row.slug: Page(live=live.pop(row.usb_serial, None) if row.usb_serial else None, row=row) for row in rows}
-    # ttsite_loadboards refuses a row whose slug is a board's own address; one made by hand does not hide a board
+    # a row that names its board by usb_serial comes before one made by hand at the board's address
+    listed = [Page(live=live.pop(_serial_of_row(row), None), row=row)
+              for row in sorted(rows, key=lambda row: not row.usb_serial)]
     unlisted = []
     for board in live.values():
-        if UNLISTED_PREFIX + board.usb_serial in taken:
-            continue
         found = Page(live=board, row=None)
         if board.kind == ASIC and found.shuttle in chips:
             found = replace(found, chip_row=chips[found.shuttle])
         unlisted.append(found)
-    boards = sorted([*listed.values(), *unlisted], key=lambda page: (page.sort_order, page.slug))
+    boards = sorted([*listed, *unlisted], key=lambda page: (page.sort_order, page.slug))
     # a chip's carriers: every board that said it has that chip, also one with a row of its own
     return [replace(p, carriers=tuple(q for q in boards if q.live and q.kind == ASIC and q.shuttle == p.row.shuttle))
-            if p.row and chips.get(p.row.shuttle) == p.row else p for p in boards]
+            if p.row and _is_chip_row(p.row) else p for p in boards]
 
 
 def page(slug):

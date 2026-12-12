@@ -96,7 +96,7 @@ function mount() {
       }
     };
   }
-  const vreset = document.getElementById('tt-video-reset');
+  const vreset = document.getElementById('refresh-tt-video');
   if (vreset) {
     vreset.onclick = () => {
       const v = document.getElementById('tt-video');
