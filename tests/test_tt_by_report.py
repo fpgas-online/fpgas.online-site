@@ -16,7 +16,7 @@ import pytest
 from django.contrib.staticfiles import finders
 from django.test import Client
 from django.utils import timezone
-from fleet.models import BootEvent, Machine
+from fleet.models import BootEvent, GatewayRecord, Machine
 from fleet.services import RESTART_WITHIN
 from ttsite.models import Board
 
@@ -560,6 +560,14 @@ def test_a_board_whose_pi_is_silent_says_what_may_bring_it_back(c, commander):
     Machine.objects.filter(pk=m.pk).update(last_seen=timezone.now() - datetime.timedelta(days=56))
     why = boards.page(f"tt-{FPGA4}").why_no_controls
     assert why == f"This board is not ready: its Raspberry Pi has stopped reporting, 1\xa0month ago. {boards.SILENT}"
+    # its power was cut and restored: the switch says so before the Pi can (#238)
+    GatewayRecord.objects.create(site="welland", kind="port", machine=m, doc={"link": "up"},
+                                 at=timezone.now() - datetime.timedelta(minutes=1))
+    page = boards.page(f"tt-{FPGA4}")
+    assert page.waiting == "restarting"
+    assert page.why_no_controls == (
+        "This board is not ready: its Raspberry Pi was last heard from 1\xa0month ago. Its network connection came up "
+        f"1\xa0minute ago, so it is starting: {boards.RESTARTING}")
 
 
 @pytest.mark.django_db

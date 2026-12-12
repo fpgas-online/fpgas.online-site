@@ -6,7 +6,7 @@ import datetime
 import pytest
 from django.test import Client
 from django.utils import timezone
-from fleet.models import Machine
+from fleet.models import GatewayRecord, Machine
 from fleet.services import RESTART_WITHIN
 
 from pibfpgas import away
@@ -77,6 +77,30 @@ def test_a_pi_silent_for_longer_than_a_restart_is_not_said_to_be_restarting(c):
     acorn(last_seen=timezone.now() - RESTART_WITHIN - datetime.timedelta(minutes=1))
     html = page(c)
     assert "switched off or has a fault" in html and "two minutes" not in html and "http-equiv" not in html
+
+
+def link(m, name, **span):
+    GatewayRecord.objects.create(site="welland", kind="port", switch=2, port=46, hostname=HOST, machine=m,
+                                 at=ago(**span), doc={"link": name})
+
+
+def test_a_pi_silent_for_a_day_is_waited_for_once_its_power_was_cut_and_restored(c):
+    """Issue #238: until it checks in again only the switch says that it starts."""
+    m = acorn(online=False, last_seen=ago(days=1))
+    link(m, "up", days=2)  # from before it was last heard
+    link(m, "down", minutes=2)
+    assert "switched off or has a fault" in page(c)
+    link(m, "up", minutes=1)
+    html = page(c)
+    assert "Its network connection came up" in html and ">1 min ago</time>, so it is starting: that takes" in html
+    assert "If somebody pressed" not in html and RELOAD in html
+
+
+def test_a_pi_whose_link_keeps_coming_up_is_not_waited_for_for_ever(c):
+    m = acorn(online=False, last_seen=ago(days=1))
+    for minutes in (1, 9, 17, 25):
+        link(m, "bounced", minutes=minutes)
+    assert "switched off or has a fault" in page(c)
 
 
 def test_a_pi_on_the_setup_port_is_not_said_to_have_failed(c, settings):

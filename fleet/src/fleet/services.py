@@ -431,6 +431,16 @@ def busy_since(pi):
     return max((time for time in times if time is not None), default=None)
 
 
+def link_up_since(pi, last_seen, now):
+    """When the switch port of the Pi of that machine id came up, when that says that a Pi silent since `last_seen` is
+    starting: the port came up (its power was cut and restored, usually) within RESTART_WITHIN. None otherwise, and for
+    a Pi whose port came up in the time before that as well: it has had its time to start, or restarts for ever."""
+    ups = (GatewayRecord.objects.filter(machine=pi, kind="port", doc__link__in=("up", "bounced"))
+           .filter(at__gt=max(last_seen, now - 2 * RESTART_WITHIN), at__lte=now).order_by("at"))
+    first = ups.first()
+    return first.at if first is not None and now - first.at <= RESTART_WITHIN else None
+
+
 def verified_boards():
     """{machine id: boards} of the machines whose `fpga-verified` event of this
     boot reported boards (fpga_reports)."""

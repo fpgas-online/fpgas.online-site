@@ -6,7 +6,7 @@
 <h1>{{ name }} {% if state == "restarting" %}is not answering just now{% elif state == "starting" %}is starting{% elif state == "checking" %}is being checked{% elif state == "elsewhere" %}is on the Tiny Tapeout site{% else %}cannot be used now{% endif %}</h1>
 {% if uploading %}<p class="upload-error" role="alert"><strong>Upload failed.</strong> Nothing was uploaded.</p>{% endif %}
 {% if state == "restarting" %}
-<p>Its Raspberry Pi was last heard from {{ last_seen }}. If somebody pressed Reset, it is restarting: that takes about two minutes, and then the board is checked before it can be used again.</p>
+<p>Its Raspberry Pi was last heard from {{ last_seen }}. {% if link_up %}Its network connection came up {{ link_up }}, so it is starting{% else %}If somebody pressed Reset, it is restarting{% endif %}: that takes about two minutes, and then the board is checked before it can be used again.</p>
 {% elif state == "starting" %}
 <p>Its Raspberry Pi has started. Next it checks the board, and the board can be used when that check passes.</p>
 {% elif state == "checking" %}

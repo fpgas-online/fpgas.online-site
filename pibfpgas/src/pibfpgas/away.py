@@ -11,6 +11,7 @@ from fleet.services import (
     RELOAD_SECONDS,
     RESTART_WITHIN,
     busy_since,
+    link_up_since,
     machine_hosts,
     on_setup_port,
     reporting_machines,
@@ -37,16 +38,17 @@ ELSEWHERE = "elsewhere"  # its board is on the Tiny Tapeout site, never on this 
 WAITING = (RESTARTING, STARTING, CHECKING)
 
 
-def away_state(machine, since, tt_url, now=None):
+def away_state(machine, since, tt_url, now=None, link_up=None):
     """The state of one of fleet.services.reporting_machines() that no board page is made for. `since`: busy_since() of
-    it; `tt_url`: its board's page on the Tiny Tapeout site, or ""."""
+    it; `tt_url`: its board's page on the Tiny Tapeout site, or ""; `link_up`:
+    link_up_since() of it."""
     now = now or timezone.now()
     if on_setup_port(machine["hostname"]):
         return SETUP
     if tt_url and not any(shown_here(board) for board in machine["last_boards"]):
         return ELSEWHERE
     if not machine["checked_in"]:
-        return RESTARTING if now - machine["last_seen"] <= RESTART_WITHIN else GONE
+        return RESTARTING if link_up is not None or now - machine["last_seen"] <= RESTART_WITHIN else GONE
     if machine["state"] == "pass":
         # A check that passed offers its Pi, and pibfpgas.pis.listed leaves out only one with nothing to show. Anything
         # else: the check ended between the question whether the board is offered and this one, so the next load has it
@@ -84,7 +86,9 @@ def away(request, hostname, uploading=False):
     machine = machines[0]
     name, tt_url = board_names(machine)
     since = busy_since(pi)
-    state = away_state(machine, since, tt_url)
+    now = timezone.now()
+    link_up = None if machine["checked_in"] else link_up_since(pi, machine["last_seen"], now)
+    state = away_state(machine, since, tt_url, now, link_up)
     return render(request, "visitor/away.html",
             {
                 "state": state,
@@ -93,6 +97,7 @@ def away(request, hostname, uploading=False):
                 "hostname": hostname,
                 "serial": machine["serial"],
                 "last_seen": said_ago_time(machine["last_seen"]) if state in (RESTARTING, GONE) else "",
+                "link_up": said_ago_time(link_up) if link_up is not None else "",
                 "since": said_ago_time(since) if state == STUCK else "",
                 "reload_seconds": RELOAD_SECONDS if state in WAITING and not uploading else None,
                 "tt_url": tt_url,
