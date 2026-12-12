@@ -14,8 +14,6 @@ This is the web frontend that lets users interact with remote FPGA boards. It pr
 - [The URLs](docs/webapp/urls.md): what each URL does, what serves it, and what its answers mean.
 - [What a deploy does](docs/webapp/deploy.md): what is installed and written on the gateway, and what restarts.
 
-`pibdemos/` is in the package, but no setting and no URL uses it ([#49](https://github.com/fpgas-online/fpgas.online-site/issues/49), [#111](https://github.com/fpgas-online/fpgas.online-site/issues/111)).
-
 ## Which switch ports can be switched
 
 [The URLs](docs/webapp/urls.md#which-switch-ports-can-be-switched) says which ports the PoE endpoints (`/snmp/`) act on and how long a port is held. The rule is code: `pibfpgas/poe.py`, named by `SNMP_SWITCH_PORT_POLICY` in `pib/settings.py`. The hold times are `SNMP_SWITCH_ON_AFTER_OFF` and `SNMP_SWITCH_OFF_AFTER_ON`, which fpgas.online-poe reads.
@@ -59,7 +57,7 @@ uv run python manage.py ttsite_loadboards /etc/fpgas-online/tt-boards.yaml --pru
 
 `--prune` deletes rows whose slug is absent from the file; it refuses to run against an empty `tt_boards` list unless `--allow-empty` is also given. A file from before the catalogue was by USB serial (with `switch`, `port`, `enabled` and `commander`) still loads; those keys are not read.
 
-The `TTSITE_COMMANDER_VERSION` setting (also in `pib/settings.py`, overridable in `local_settings.py`) pins the embedded [Commander fork](https://github.com/fpgas-online/tt-commander-app) bundle version under `STATIC_URL`; when it is empty the board pages show a "bundle not deployed" notice instead of the Commander embed. `TTSITE_COMMANDER_LEGACY_VERSION` pins the older bundle in the same way, for a board that reports an SDK older than 2.
+The `TTSITE_COMMANDER_VERSION` setting (also in `pib/settings.py`, overridable in `local_settings.py`) pins the embedded [Commander fork](https://github.com/fpgas-online/tt-commander-app) bundle version under `STATIC_URL`; when it is empty the board pages show a "bundle not deployed" notice instead of the Commander embed. `TTSITE_COMMANDER_LEGACY_VERSION` pins the older bundle in the same way, for a board that reports an SDK older than 2; no catalogue key chooses the bundle.
 
 An FPGA emulation board's page also has a design gallery, an "Upload your own bitstream" form and, where `TTSITE_LIBRARY_BASE_URL` is set, the VGA library. They call the `/api/board/` URLs, which pass most requests on to the `fpgas-tt` daemon on the Pi (port 8765): [the URLs and their answers](docs/webapp/urls.md#tinytapeoutfpgasonline).
 
@@ -105,7 +103,6 @@ pibup/src/pibup/              File upload
 ttsite/src/ttsite/            Tiny Tapeout site
 fleet/src/fleet/              Registry of Pis, MQTT consumer, label files
 management/src/management/    Management pages and the Pis' pages
-pibdemos/src/pibdemos/        Not used (see above)
 docs/webapp.md, docs/webapp/  The web application's pages on docs.fpgas.online
 manage.py                     Django management script
 pyproject.toml                Package configuration

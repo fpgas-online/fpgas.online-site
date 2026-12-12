@@ -33,7 +33,7 @@ def test_ttsite_installed_and_defaults():
 # the broken configuration too.
 # ---------------------------------------------------------------------------
 
-APP_LOGGER_NAMES = ["pibfpgas", "pistat", "pibdemos", "pibup", "ttsite", "snmp_switch"]
+APP_LOGGER_NAMES = ["pibfpgas", "pistat", "pibup", "ttsite", "snmp_switch"]
 
 
 def _boom(request):

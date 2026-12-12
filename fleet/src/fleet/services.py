@@ -153,13 +153,6 @@ def fpga_states():
     return states
 
 
-def verified_serials():
-    """The serials of the machines whose FPGA check passed in the boot they
-    are running now, and that are not being checked again."""
-    return {serial for serial, state in fpga_states().items()
-            if state == "pass"}
-
-
 def machine_hosts(names=None):
     """{hostname: serial} of the machine most recently seen with each
     registered hostname (the short name: pi-sw<s>-p<p> at a VLAN-per-port

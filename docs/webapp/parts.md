@@ -42,7 +42,7 @@ terminal.
 | App | What it does | What it stores |
 |---|---|---|
 | `pibfpgas` | The board list and the board pages under `/fpgas/`. It also decides which switch ports can be switched. | nothing |
-| `pistat` | The status box of a board page: it takes a line from a Pi or a page and sends it to the open pages. | nothing |
+| `pistat` | The status box of a board page. It sends a Pi's boot stages, the answers to a ping and the visitors' lines to the open pages. | nothing |
 | `pibup` | The upload form. It copies the file to the Pi over ssh, into `Uploads`. | nothing |
 | `ttsite` | The whole Tiny Tapeout site, and the calls it passes to the `fpgas-tt` daemon on a Pi. | the Tiny Tapeout catalogue |
 | `fleet` | The registry of Pis: what each one registered, and what its boot check reported. It also serves the label files. | the Pis, their boot events, and the gateway's port and lease records |
@@ -146,8 +146,8 @@ While a Pi boots, its status box shows how far it got. A stage that does not com
 | `piview: online` | The Pi has checked in. It does so again as long as it runs |
 | `piview: network-online` | Its network is up |
 | `piview: time-synced` | Its clock is set |
-| `piview: ssh-up` | Its ssh server has started, so the terminal can connect |
-| `piview: cam-streaming` | Nothing about the camera: every Pi sends this line, also one with no camera |
+| `piview: ssh-up` | Its ssh server has started. The terminal of every open page connects again |
+| `piview: cam-streaming` | The page loads the slower view again. The line says nothing about the camera: a Pi with no camera sends it too |
 | `piview: tt-daemon-up` | The `fpgas-tt` daemon for Tiny Tapeout boards has started |
 | `piview: network-state` | The state of its network link has changed. The Pi's page under `/fleet/` has the details |
 | `piview: fpga-verifying` | The check of its FPGA board has started |

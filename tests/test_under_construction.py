@@ -5,8 +5,10 @@ both welland.fpgas.online and tinytapeout.fpgas.online are served by the same
 Django process, and ps1.fpgas.online is served by the same *code*.
 """
 
+import json
+
 import pytest
-from django.http import HttpResponse, StreamingHttpResponse
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.test import Client
 from pibfpgas.middleware import UnderConstructionMiddleware
 
@@ -92,12 +94,13 @@ def test_top_level_navigations_get_the_banner(c):
     assert BANNER_TEXT in r.content.decode()
 
 
-@pytest.mark.django_db
-def test_json_responses_are_left_alone(c):
-    r = c.get("/pistat/stat/pi9/booted")
+def test_json_responses_are_left_alone(rf, settings):
+    settings.UNDER_CONSTRUCTION = True
+    body = {"html": "<html><body>hi</body></html>"}
 
-    assert r["Content-Type"] == "application/json"
-    assert BANNER_TEXT not in r.content.decode()
+    r = UnderConstructionMiddleware(lambda request: JsonResponse(body))(rf.get("/"))
+
+    assert json.loads(r.content) == body
 
 
 def test_streaming_responses_are_left_alone(rf, settings):

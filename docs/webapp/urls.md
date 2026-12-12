@@ -27,10 +27,9 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 | `/` | nginx | Redirects to `/fpgas`, which redirects to `/fpgas/` |
 | `/fpgas/` | `pibfpgas` | The list of the offered boards |
 | `/fpgas/HOST.html` | `pibfpgas` | The board's page; 404 when the list does not show that Pi |
-| `/fpgas/tt.html` | `pibfpgas` | A page for a Tiny Tapeout board on port 21, and no other port; 404 when there is none |
+| `/fpgas/tt.html` | `pibfpgas` | Redirects to `/fpgas/` |
 | `/pibup/upload?host=HOST` | `pibup` | The upload form; a POST copies the file, at most 64 MB, into `Uploads` on the Pi |
 | `/pibup/success?host=HOST` | `pibup` | The page shown after an upload |
-| `/pistat/stat/HOST/STATUS` | `pistat` | Writes a line into the status box of every open page of that board; anyone can send one, and no name is refused |
 | `/pistat/ping/HOST` | `pistat` | Pings the Pi three times and writes each reply into the status box; 404 for a Pi that is not offered |
 | `/snmp/status` | `snmp_switch` | Reads whether the port's power is on |
 | `/snmp/toggle` | `snmp_switch` | Switches the port's power off and on again |
@@ -38,7 +37,7 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 | `/snmp/link` | `snmp_switch` | Enables or disables the port's link |
 | `/fleet/` | `management` | The registered Pis, each with its board and its boot check |
 | `/fleet/registry.json` | `management` | The same Pis, for programs |
-| `/fleet/SERIAL/` | `management` | One Pi's page |
+| `/fleet/SERIAL/` | `management` | One Pi's page; 404 for a serial number that has not registered |
 | `/fleet/SERIAL/machine.json` | `management` | The same Pi, for programs |
 | `/fleet/SERIAL/rpi-hwid.json` | `fleet` | The input for the Pi's labels, as a download |
 | `/fleet/SERIAL/label.png?id=ID`, `/fleet/SERIAL/label.pdf?id=ID` | `fleet` | One of the Pi's labels, as an image or as the PDF to print |
@@ -46,7 +45,7 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 | `/management/fpgas/` | `management` | Redirects to `/fleet/` |
 | `/management/switches/` | `management` | Every switch and every port |
 | `/management/switches.json` | `management` | The same ports, for programs |
-| `/ws/pistat/HOST/` | daphne, `pistat` | WebSocket: the lines of the status box, both ways |
+| `/ws/pistat/HOST/` | daphne, `pistat` | WebSocket: the lines of the status box. A visitor's line goes to every open page of that board, with "visitor:" before it, cut to 200 characters |
 | `/ws/switches/` | daphne, `pistat` | WebSocket: the link changes of the switch ports |
 | `/wssh/` | webssh | The terminal of the board page |
 | `/live/HOST.m3u8` | nginx | The camera's HLS stream |
@@ -76,11 +75,11 @@ the catalogue names the board, its page redirects to the first form.
 | `/ws/board/SLUG/serial` | `ttsite`, then nginx | WebSocket to the board's serial port: Django names the Pi, and nginx connects to the daemon on it |
 | `/management/`, `/management/switches/`, `/management/switches.json` | `management` | As under the site's own name |
 | `/management/fpgas/` | `management` | The registered Pis; this name has no `/fleet/` |
-| `/pistat/stat/HOST/STATUS`, `/pistat/ping/HOST` | `pistat` | As under the site's own name |
+| `/pistat/ping/HOST` | `pistat` | As under the site's own name |
 | `/pibup/upload?host=HOST`, `/pibup/success?host=HOST` | `pibup` | As under the site's own name, but an upload is at most 1 MB |
 | `/snmp/status`, `/snmp/toggle`, `/snmp/power`, `/snmp/link` | `snmp_switch` | As under the site's own name |
 | `/admin/` | Django | Django's own admin site, behind a login |
-| `/ws/pistat/HOST/` | daphne, `pistat` | WebSocket: the lines of the status box, both ways |
+| `/ws/pistat/HOST/` | daphne, `pistat` | WebSocket: the lines of the status box. A visitor's line goes to every open page of that board, with "visitor:" before it, cut to 200 characters |
 | `/ws/switches/` | nothing | 404: nginx does not pass it to daphne under this name, so the switch page here shows a change at its next refresh, within 15 seconds |
 | `/live/HOST.m3u8` | nginx | The camera's HLS stream |
 | `/cam/HOST/whep` | mediamtx | As under the site's own name |
@@ -127,7 +126,7 @@ held apart from each other.
 |---|---|
 | 400 | No `host` was given |
 | 404 | The site does not offer that Pi |
-| 502 | The Pi did not answer, refused the login, or the transfer stopped; the page says whether part of the file arrived |
+| 502 | The Pi did not answer, refused the login, or the transfer stopped; the page says whether part of the file arrived. An upload is given up when nothing moves for 10 seconds, or after 45 seconds in all |
 | 503 | The site has no usable password for the Pis |
 
 ## Answers of `/api/board/`

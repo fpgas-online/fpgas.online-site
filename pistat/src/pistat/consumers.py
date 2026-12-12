@@ -1,8 +1,9 @@
-# chat/consumers.py
+# pistat - the sockets behind each board's status log and the switch dashboard
 import json
-from pprint import pprint
 
 from channels.generic.websocket import AsyncWebsocketConsumer
+
+MAX_MESSAGE = 200  # characters of a visitor's line
 
 
 class PiStatConsumer(AsyncWebsocketConsumer):
@@ -19,27 +20,22 @@ class PiStatConsumer(AsyncWebsocketConsumer):
         # Leave group
         await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
-    # Receive message from WebSocket
-    async def receive(self, text_data):
-        print(f"{text_data=}")
-        # text_data='{"message":"b"}'
-        text_data_json = json.loads(text_data)
-        pprint(text_data_json)
-        message = text_data_json["message"]
+    async def receive(self, text_data=None, bytes_data=None):
+        """What one visitor's page sends goes to every page open on the board, said to be a visitor's: one line, cut
+        short, and never with a `status`, which is what the pages act on (dcws.js)."""
+        try:
+            message = json.loads(text_data)["message"]
+        except (TypeError, ValueError, KeyError, RecursionError):
+            return
+        if isinstance(message, str) and message.strip():
+            await self.channel_layer.group_send(
+                self.group_name,
+                {"type": "stat.message", "message": f"visitor: {' '.join(message.split())[:MAX_MESSAGE]}"})
 
-        # Send message to group
-        await self.channel_layer.group_send(
-            self.group_name, {"type": "stat.message", "message": message}
-        )
-
-    # Receive message from group
     async def stat_message(self, event):
-        pprint(event)
-        # {'message': 'x', 'type': 'stat.message'}
-        message = event["message"]
-
-        # Send message to WebSocket
-        await self.send(text_data=json.dumps({"message": message}))
+        """A line for the board's status log; `status` is the boot stage it reports, when it is one
+        (fleet.consumer)."""
+        await self.send(text_data=json.dumps({key: event[key] for key in ("message", "status") if key in event}))
 
 
 # The channel group the switch dashboard's sockets join; fleet.consumer sends each switch port's link change to it
