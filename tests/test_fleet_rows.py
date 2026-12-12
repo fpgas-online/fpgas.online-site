@@ -18,8 +18,8 @@ from tests.fleet_pis import by_serial
 
 
 @pytest.fixture
-def machines(db, settings, monkeypatch, tmp_path):
-    """The awkward fleet, its two switches read: [(serial, hostname)]."""
+def switches_read(settings, monkeypatch, tmp_path):
+    """The awkward fleet's two switches, as stand-ins, and the settings its pages need."""
     settings.SETUP_PORT, settings.MANAGEMENT_SITE_NAME = fleet.SETUP_PORT, "welland"
     settings.MANAGEMENT_TIME_ZONE = "Australia/Adelaide"
     inventory = {i: SimpleNamespace(index=i, access_ports=40, gateway_trunk_port=47, downstream_trunk_ports=(50,),
@@ -32,6 +32,11 @@ def machines(db, settings, monkeypatch, tmp_path):
     monkeypatch.setattr("ttsite.daemon.designs", lambda board: (200, {"ip": board.ip}))
     # the CSRF token of a page with a form, the same in two answers
     monkeypatch.setattr("django.middleware.csrf.get_random_string", lambda length, allowed_chars: "x" * length)
+
+
+@pytest.fixture
+def machines(db, switches_read):
+    """The awkward fleet: [(serial, hostname)]."""
     fleet.build()
     return list(Machine.objects.order_by("pk").values_list("serial", "hostname"))
 

@@ -15,7 +15,7 @@ from django.test import Client
 from snmp_switch.dashboard import PortView, SwitchView
 from ttsite.models import Board
 
-from fleet import consumer
+from fleet import consumer, ports
 from tests.fleet_pis import verified_detail
 
 NOW = datetime.datetime(2026, 12, 12, 5, 0, tzinfo=datetime.timezone.utc)
@@ -55,17 +55,21 @@ def _at(ago):
 
 
 class Broker:
-    """Sends the consumer one message at a time, `ago` minutes before NOW."""
+    """Sends the consumer one message at a time, `ago` minutes before NOW. `stamped`: a Pi's messages come with the
+    stamp of the port its registration names, and with none when that is no port's plain name (fleet.ports)."""
 
-    def __init__(self):
-        self.macs = {}
+    def __init__(self, stamped=False):
+        self.macs, self.stamped, self.stamps = {}, stamped, {}
 
     def send(self, ago, topic, doc, retained=False):
+        stamp = self.stamps.get(topic.split("/")[1], "") if topic.startswith("pi/") else ""
         with clock(ago):
-            return consumer.dispatch(f"fpgas/welland/{topic}", json.dumps(doc).encode(), retained)
+            return consumer.dispatch(f"{stamp}fpgas/welland/{topic}", json.dumps(doc).encode(), retained)
 
     def register(self, ago, serial, hostname, revision=PI5, kinds=(), **more):
         mac = self.macs.setdefault(serial, f"2c:cf:67:00:00:{len(self.macs) + 1:02x}")
+        if self.stamped and serial.isalnum() and ports.PORT.fullmatch(hostname):
+            self.stamps[serial] = f"port/{hostname}/"
         doc = {"schema": 1, "connection": {"site": "welland", "hostname": hostname},
                "machine": {"serial": serial, "macs": {"eth0": mac}, **({"revision_code": revision} if revision else {}),
                            **more.pop("machine", {})},
@@ -115,9 +119,10 @@ def network_state(ago, serial, **changes):
             **changes}
 
 
-def build():
-    """The whole fleet, its gateway records and the Tiny Tapeout catalogue."""
-    b = Broker()
+def build(stamped=False):
+    """The whole fleet, its gateway records and the Tiny Tapeout catalogue. `stamped`: as Broker's, which needs the
+    setting on."""
+    b = Broker(stamped)
     b.beat(70, ACORN)  # before it ever registered: dropped, and logged
     b.pi(ACORN, 1, 10, ("acorn", "cle-215+", DNA), peripherals={"cameras": ["ov5647"]}, report={
         "board0_tests": "pcie-link=pass jtag=pass ddr=pass", "board0_planned": "pcie-link jtag ddr uart"},
