@@ -59,7 +59,7 @@ table.button td { border: 1px solid black; text-align: center; padding: 10px; }
   <h1>{{ card.title }}</h1>
   {% if card.types %}<p class="type">{{ card.types }}</p>{% endif %}
   {% if card.note %}<p class="note">{{ card.note }}</p>{% endif %}
-  <p>Passed its boot check {{ card.checked }}, running since</p>
+  <p>Passed its boot check {{ card.checked }}, and has been running since</p>
   <a class="use" href="{{ card.pi.hostname }}.html">Use this board</a>
   <video
     id="video-player{{card.pi.port}}"

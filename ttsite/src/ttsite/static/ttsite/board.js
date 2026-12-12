@@ -119,7 +119,7 @@ function mount() {
   const power = document.getElementById('tt-power');
   if (power && d.port) {
     power.onclick = async () => {
-      if (!confirm('Power-cycle this board? Anyone else using it will be interrupted.')) return;
+      if (!confirm('Power-cycle this board? Everyone using it will be interrupted, and the files on its Raspberry Pi, uploads included, will be lost.')) return;
       appendLog('power-cycle requested');
       answer('Cutting the power…');
       try {
@@ -131,8 +131,10 @@ function mount() {
           body: JSON.stringify({ port: d.port, switch: Number(d.switch) }),
         });
         if (r.ok) {
-          // the page does not reload itself, and what it offers was decided when it was loaded
-          const done = 'The power was cut and restored. The board is checked again and should be back in about two minutes: reload this page then.';
+          // what the page offers was decided when it was loaded. Two minutes for the Pi to start and three for the
+          // check; a page loaded before they are over loads itself again until the board is back (ttsite/board.html)
+          const done = 'The power was cut and restored. The board starts and is checked, which takes about five minutes. This page loads again then.';
+          setTimeout(() => location.reload(), 5 * 60 * 1000);
           appendLog('power-cycle: done. ' + done);
           answer(done);
         } else {
@@ -219,7 +221,16 @@ function mount() {
     const IDLE_NAME = 'idle_display';  // the daemon's name for the pattern it loads itself; library.py has it too
     const clearLists = () => { list.innerHTML = ''; uploads.innerHTML = ''; running.hidden = true; };
     const msg = document.getElementById('tt-gallery-msg');
-    const showMsg = (text, isError) => { msg.hidden = !text; msg.textContent = text || ''; msg.className = 'tt-msg' + (isError ? ' tt-msg--error' : ''); };
+    // ttsite.css keeps it in view whichever button below it was pressed. `watch`: with a way to the camera, which is
+    // far above the designs and shows what the one just loaded does.
+    const showMsg = (text, isError, watch) => {
+      msg.hidden = !text;
+      msg.textContent = text || '';
+      msg.className = 'tt-msg' + (isError ? ' tt-msg--error' : '');
+      if (!watch) return;
+      const a = document.createElement('a'); a.href = '#tt-camera'; a.textContent = 'Watch the camera'; a.className = 'tt-design-link';
+      msg.appendChild(a);
+    };
     const fmtErr = (b) => (b && b.error ? b.error + (b.detail ? ' — ' + b.detail : '') : 'unexpected error');
     // nginx/Django error pages (413, 502, 504, 403, 405, ...) aren't JSON: fall back to the status line
     const readJson = async (r) => { try { return await r.json(); } catch { return null; } };
@@ -355,7 +366,7 @@ function mount() {
         const b = await readJson(r);
         const unsure = noAnswer(r) ? '. It may be loaded all the same: the list shows what runs.' : '';
         if (!r.ok) return await refused(errMsg(b, r) + unsure);
-        showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false);
+        showMsg(name + ' is running' + (clockHz ? ', with a clock of ' + clockHz + ' Hz' : ''), false, true);
         appendLog('design ' + name + ' loaded');
         await loadDesigns();
         // its own list of the designs: the design runs whether or not that can be read again

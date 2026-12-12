@@ -249,6 +249,11 @@ def is_offered(state, has_checked_in):
 
 # A Pi not heard from for longer than this is missing, not merely offline: it is not coming back by itself.
 MISSING_AFTER = datetime.timedelta(hours=6)
+# Longer than any restart, and than any boot check: a Pi is back about two minutes after a Reset, and the longest check,
+# a Tiny Tapeout board's, gets three more.
+RESTART_WITHIN = datetime.timedelta(minutes=15)
+# How often the page of a board that is restarting or being checked loads itself again.
+RELOAD_SECONDS = 30
 OPERATIONAL, ATTENTION, MISSING, UNKNOWN = "operational", "attention", "missing", "unknown"
 CONDITIONS = (OPERATIONAL, ATTENTION, MISSING, UNKNOWN)
 

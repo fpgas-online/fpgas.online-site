@@ -1,6 +1,6 @@
 {% extends "ttsite/base.html" %}{% load static ttsite_extras fleet_time %}
 {% block title %}{{ board.title }} &middot; Tiny Tapeout at fpgas.online{% endblock %}
-{% block head %}
+{% block head %}{% if live and board.waiting %}<meta http-equiv="refresh" content="{{ reload_seconds }}">{% endif %}
 {% include "ttsite/_videojs_head.html" %}
 {% if board.has_commander and commander_version %}<link rel="stylesheet" href="{{ STATIC_URL }}{{ commander_dir }}/tt-commander-embed.css">{% endif %}
 {% endblock %}
@@ -31,11 +31,12 @@
     {% include "ttsite/_usable.html" %}
   {% else %}
   <div class="tt-board-grid">
-    <section class="tt-camera"><div class="whep-live" data-whep-url="{{ board.whep_url }}" data-hls-id="tt-video"></div>
+    <section class="tt-camera" id="tt-camera"><div class="whep-live" data-whep-url="{{ board.whep_url }}" data-hls-id="tt-video"></div>
     <video id="tt-video" class="video-js vjs-fluid" controls autoplay muted playsinline preload="auto" data-setup='{"liveui": true, "sources": [{"src": "{{ board.stream_url }}", "type": "application/x-mpegURL"}]}'></video></section>
     <section class="tt-commander">
       {% if not board.has_commander %}<div class="tt-notice" id="tt-no-controls">
         <p>{{ board.why_no_controls }}</p>
+        {% if board.waiting %}<p>This page looks again every {{ reload_seconds }} seconds and has the board's controls as soon as it is ready.</p>{% endif %}
         <p><a href="/#{% if board.kind == "fpga" %}fpga{% else %}asic{% endif %}">The list of boards</a> says which ones you can use now.</p>
         {% if board.check_words %}<details id="tt-check-words"><summary>What the boot check said</summary><p>{{ board.check_words }}</p></details>{% endif %}
       </div>
@@ -54,7 +55,7 @@
   {% if board.has_gallery %}
   <section class="tt-gallery" id="tt-gallery" data-api-base="{{ board.api_base }}">
     <h2>Designs on this board</h2>
-    <p id="tt-gallery-msg" class="tt-msg" hidden></p>
+    <p id="tt-gallery-msg" class="tt-msg" role="status" hidden></p>
     <p id="tt-running" hidden></p>
     <h3>Ready-made designs</h3>
     <ul id="tt-gallery-list" class="tt-design-list"><li class="tt-design tt-design--loading">Loading designs from the Pi&hellip;</li></ul>

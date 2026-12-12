@@ -16,6 +16,7 @@ from django.contrib.staticfiles import finders
 from django.test import Client
 from django.utils import timezone
 from fleet.models import BootEvent, Machine
+from fleet.services import RESTART_WITHIN
 from ttsite.models import Board
 
 from ttsite import boards, daemon
@@ -493,6 +494,32 @@ def test_a_visitor_learns_what_is_wrong_and_what_helps(c, commander, tests, what
     words = html.split('id="tt-check-words"')[1].split("</details>")[0]
     assert "TimeoutExpired" in words and "TimeoutExpired" not in html.replace(words, "")
     assert 'href="/#fpga"' in html  # what to use instead: the boards of this kind
+
+
+@pytest.mark.django_db
+def test_a_board_that_restarts_is_waited_for_not_power_cycled_again(c, commander):
+    """Until 12 Dec 2026 the page of a board power-cycled two minutes ago said to power-cycle it, which starts the
+    wait again."""
+    m = checked_pi("pi-sw2-p3", ("tt", "tt-fpga", REAL_FPGA), "pass")
+    reload = '<meta http-equiv="refresh" content="30">'
+
+    def page():
+        return c.get(f"/board/tt-{FPGA4}/").content.decode()
+
+    assert reload not in page()  # it works: nobody's page goes from under them
+    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=timezone.now() - datetime.timedelta(minutes=4))
+    html = page()
+    assert reload in html and "This page looks again every 30 seconds" in html
+    assert "was last heard from 4\xa0minutes ago. If somebody pressed Power-cycle board, it is restarting" in html
+    assert boards.SILENT not in html
+    # longer than any restart takes: it does not come back by itself, and the button is what is left
+    Machine.objects.filter(pk=m.pk).update(last_seen=timezone.now() - RESTART_WITHIN - datetime.timedelta(minutes=1))
+    html = page()
+    assert reload not in html and boards.SILENT in html and "looks again" not in html
+    # back, and its check runs
+    Machine.objects.filter(pk=m.pk).update(online=True, last_seen=timezone.now(), last_boot_id="b-next")
+    html = page()
+    assert reload in html and boards.WAIT in html
 
 
 @pytest.mark.django_db

@@ -11,6 +11,7 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import condition, require_GET, require_POST
+from fleet.services import RELOAD_SECONDS
 
 from . import boards, daemon, library
 from .docs_links import OWN_BITSTREAM, SECTIONS
@@ -109,6 +110,7 @@ def board(request, slug):
         pistat_groups=[b.hostname] if b.live else [],
         can_power_cycle=b.can_power_cycle,
         # a page with no board leads to those that can be used
+        reload_seconds=RELOAD_SECONDS,
         usable=boards.usable(boards.pages()) if b.live is None and not b.carriers else None,
         # the Pis' login is public by design, as on the /fpgas/ pages (pibfpgas.views.render_pi)
         pw_plain=base64.b64decode(settings.PI_PW, validate=True).decode() if b.has_commander else "",
