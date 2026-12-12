@@ -106,6 +106,8 @@ def board(request, slug):
         # the Pi's status log group is its hostname: the fleet bridge sends there
         pistat_groups=[b.hostname] if b.live else [],
         can_power_cycle=b.can_power_cycle,
+        # a page with no board leads to those that can be used
+        usable=boards.usable(boards.pages()) if b.live is None and not b.carriers else None,
         # the Pis' login is public by design, as on the /fpgas/ pages (pibfpgas.views.render_pi)
         pw_plain=base64.b64decode(settings.PI_PW, validate=True).decode() if b.has_commander else "",
         shell_url=_shell_url(b) if b.has_commander else "",

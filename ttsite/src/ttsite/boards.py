@@ -290,8 +290,9 @@ class Page:
 
     @property
     def how_to(self):
-        """((text, url), ...): our documentation's pages for a visitor of this kind of board."""
-        return HOW_TO.get(self.kind, ())
+        """((text, url), ...): our documentation's pages for what a visitor can do here: on this board, or on the
+        boards this chip's page leads to. None for a board that is not connected or has no controls."""
+        return HOW_TO.get(self.kind, ()) if self.has_commander or self.carriers else ()
 
     @property
     def useful_links(self):

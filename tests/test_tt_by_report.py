@@ -749,3 +749,23 @@ def test_every_card_has_a_line_about_its_board(c):
     tiles = section(html, "asic")
     assert tiles.count("many people&#x27;s designs on one chip") == 2 and "The row&#x27;s line" in tiles
     assert "it runs the design you load into it" in section(html, "fpga")
+
+
+@pytest.mark.django_db
+def test_the_page_of_a_chip_that_is_not_connected_leads_to_those_that_can_be_used(c):
+    """It offered "Select a design on the chip and drive it"."""
+    chip_row("tt05", title="Tiny Tapeout 5")
+    chip_row()
+    verified_pi("pi-sw2-p6", tt(CHIP6, "asic", shuttle="tt06"))
+    html = c.get("/board/tt05/").content.decode()
+    assert 'id="tt-how-to"' not in html and "select-design.html" not in html
+    assert f'<a href="/#card-tt-{CHIP6}">Tiny Tapeout 6</a>' in usable_line(html, "chips")
+    for address in ("tt06", f"tt-{CHIP6}"):  # the chip's page names its boards itself, and a board is there
+        html = c.get(f"/board/{address}/").content.decode()
+        assert 'id="tt-usable-chips"' not in html and "select-design.html" in html
+
+
+@pytest.mark.django_db
+def test_a_board_with_no_controls_does_not_say_how_to_use_them(c):
+    checked_pi("pi-sw2-p13", ("tt", "tt-fpga", REAL_FPGA), "fail")
+    assert 'id="tt-how-to"' not in c.get(f"/board/tt-{FPGA4}/").content.decode()

@@ -27,7 +27,8 @@
   {% if board.carriers %}
     <p class="tt-soon-banner">Boards here with this chip: {% for b in board.carriers %}<a href="/board/{{ b.slug }}/">{{ b.title }}</a>{% if not forloop.last %}; {% endif %}{% endfor %}.</p>
   {% elif not live %}
-    <p class="tt-soon-banner">This board is <strong>not connected</strong>: no Raspberry Pi's boot check reports it. Meanwhile, read about it below.</p>
+    <p class="tt-soon-banner">This board is <strong>not connected</strong>: no Raspberry Pi's boot check reports it. You can read about it below.</p>
+    {% include "ttsite/_usable.html" %}
   {% else %}
   <div class="tt-board-grid">
     <section class="tt-camera"><div class="whep-live" data-whep-url="{{ board.whep_url }}" data-hls-id="tt-video"></div>
