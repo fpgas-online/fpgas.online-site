@@ -217,13 +217,16 @@ def test_the_port_of_one_cut_short_is_switched_on_while_the_consumer_runs(monkey
 
 def test_the_consumer_looks_for_one_cut_short_as_it_starts(monkeypatch, settings, cut_short):
     port = cut_short.answers("on")
-    settings.FLEET_MQTT = {"host": "127.0.0.1", "port": 1883, "client_id": "fpgas-site-this-gateways-own"}
+    settings.FLEET_MQTT = {"host": "127.0.0.1", "port": 1883, "username": "fpgas-gateway", "password": "the-gateways-own", "client_id": "fpgas-site-this-gateways-own"}
 
     class Broker:
         def __init__(self, *args, **kwargs):
             assert port.sent == [True]  # before any message
 
         def reconnect_delay_set(self, **kwargs):
+            pass
+
+        def username_pw_set(self, *args):
             pass
 
         def connect(self, *args):

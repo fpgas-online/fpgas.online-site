@@ -374,8 +374,9 @@ def _build_logging(level, request_level):
     }
 
 
-# The fleet consumer's broker, the gateway's own listener. local_settings.py adds "client_id", which each gateway makes
-# for itself (fpgas.online-infra, roles/site); the consumer does not start without one (issue 258).
+# The fleet consumer's broker. local_settings.py, written by fpgas.online-infra (roles/site), gives the gateway's
+# address and adds the login of the gateway's services ("username", "password") and "client_id", which each gateway
+# makes for itself; the consumer does not start without them (issue 258).
 FLEET_MQTT = {"host": "127.0.0.1", "port": 1883}
 # While this file exists the site power cycles no port by itself (fleet/recovery.py). Looked at each time, so it needs
 # no restart, and no deploy writes or removes it.
