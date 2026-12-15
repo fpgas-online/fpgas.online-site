@@ -59,7 +59,8 @@ inventory's value on every run. Any other line stays, so a setting added by hand
 | Where | Settings | When |
 |---|---|---|
 | `/srv/www/pib/pib/local_settings.py`, from `site` | `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DOMAIN_NAME`, `PI_PW`, `STATIC_ROOT`, `MANAGEMENT_TIME_ZONE`, `UNDER_CONSTRUCTION`, `SITE_PLACE`, `SITE_PLACE_SHORT`, `SITE_CONTACT_EMAILS` | always |
-| the same file, from `site` | `FLEET_MQTT` | `fleet_broker` is true |
+| the same file, from `site` | `FLEET_MQTT`: the broker's listener for the gateway's own services, and the fleet consumer's client id | `fleet_broker` is true |
+| `/etc/fpgas-online-fleet-consumer-id` | The source of `FLEET_MQTT`'s client id: made once on the gateway, readable by root only, and never changed by the role. The consumer does not start without one (issue 258) | `fleet_broker` is true |
 | the same file, from `site` | `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` | `fleet_broker` is true and `switches` is defined |
 | the same file, from `ttsite` | `TTSITE_HOST`, `TTSITE_COMMANDER_VERSION`, `TTSITE_COMMANDER_LEGACY_VERSION`, `TTSITE_LIBRARY_BASE_URL` | `tt_boards` is defined |
 | `/srv/www/pib/.secret_key` | The source of `SECRET_KEY`: made once on the gateway, and never changed by the role | always |

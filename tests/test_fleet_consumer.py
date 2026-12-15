@@ -475,7 +475,7 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
         def loop_forever(self, **kwargs):
             pass
 
-    settings.FLEET_MQTT = {"host": "127.0.0.1", "port": 1883}
+    settings.FLEET_MQTT = {"host": "127.0.0.1", "port": 1883, "client_id": "fpgas-site-this-gateways-own"}
     monkeypatch.setattr(fleet_consumer.mqtt, "Client", FakeClient)
     finished = []
     monkeypatch.setattr(fleet_consumer.recovery, "finish_interrupted", lambda: finished.append(len(made)))
@@ -483,7 +483,7 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
     assert finished == [0]  # before it listens: a port left off is switched on first (fleet.recovery)
     assert made[0].on_message is fleet_consumer.on_message
     # the broker keeps what comes while the consumer is away: not a status, of which it has the newest
-    assert made[0].kwargs == {"client_id": fleet_consumer.CLIENT_ID, "clean_session": False}
+    assert made[0].kwargs == {"client_id": "fpgas-site-this-gateways-own", "clean_session": False}
     made[0].on_connect(made[0], None, {}, 0, None)
     assert made[0].reconnect == {"max_delay": 10}
     assert ("fpgas/+/gw/+", 0) in made[0].subscribed  # so many that they would push the events out
@@ -588,3 +588,20 @@ def test_each_port_has_its_own_row():
                                  {"address": None}, {"address": 5}, {"address": "x" * 1000}])
 def test_a_netboot_record_that_is_not_right_is_dropped(bad):
     assert send("netboot", {**NETBOOT, **bad}) == "ignored" and not GatewayRecord.objects.exists()
+
+
+@pytest.mark.parametrize("cfg", [{"host": "127.0.0.1", "port": 1883}, {"host": "127.0.0.1", "port": 1883, "client_id": ""}])
+def test_the_consumer_does_not_start_without_its_own_client_id(monkeypatch, settings, cfg):
+    """A fixed id would let any client of the broker take the consumer's session (issue 258): no id, no consumer, and
+    no client is made."""
+    from django.core.management.base import CommandError
+    from fleet.management.commands import fleet_consumer
+
+    made = []
+    settings.FLEET_MQTT = cfg
+    monkeypatch.setattr(fleet_consumer.mqtt, "Client", lambda *a, **k: made.append(k))
+    monkeypatch.setattr(fleet_consumer.recovery, "finish_interrupted", lambda: None)
+    with pytest.raises(CommandError, match="client_id"):
+        fleet_consumer.Command().handle()
+    assert made == []
+    assert not hasattr(fleet_consumer, "CLIENT_ID")

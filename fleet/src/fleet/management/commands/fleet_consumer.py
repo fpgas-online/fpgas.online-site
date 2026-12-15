@@ -3,23 +3,26 @@ fpgas/+/gw/+ (the gateway's switch, DHCP and netboot records) and feeds every
 message through fleet.consumer.dispatch. Run under systemd (Restart=always);
 paho's loop_forever handles broker reconnects itself.
 
-The broker keeps this client's session (CLIENT_ID, no clean session): what
-comes while it is away, at a restart of the site or of the broker, waits for
-it. Without that the broker acknowledges a Pi's event and drops it, and the
-Pi does not send it again: the result of a board's check would be lost."""
+The broker keeps this client's session (its client id, no clean session):
+what comes while it is away, at a restart of the site or of the broker, waits
+for it. Without that the broker acknowledges a Pi's event and drops it, and
+the Pi does not send it again: the result of a board's check would be lost.
+
+The client id is FLEET_MQTT["client_id"], which each gateway makes for itself
+(fpgas.online-infra, roles/site). A second client that connects with the same
+id ends this one's connection and takes its session, so the id must not be one
+anybody can read here (issue 258): without one the consumer does not start."""
 
 import logging
 
 import paho.mqtt.client as mqtt
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from fleet import consumer, recovery
 
 log = logging.getLogger(__name__)
 
-# One per broker: a second client of this name makes the broker end the first one's connection
-CLIENT_ID = "fpgas-site-fleet-consumer"
 # (topic, QoS). QoS 1 waits at the broker while the consumer is away, in a queue of 1000 messages that drops what comes
 # when it is full. So only what is rare and said once waits there. Not a status: every Pi sends one a minute, an old one
 # would be taken for a sign of life, and the broker has each Pi's newest retained. Not the gateway's records: thousands
@@ -49,7 +52,13 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         recovery.finish_interrupted()
         cfg = settings.FLEET_MQTT
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=CLIENT_ID, clean_session=False)
+        client_id = cfg.get("client_id")
+        if not client_id:
+            raise CommandError(
+                'FLEET_MQTT has no "client_id": the gateway makes one for the site (fpgas.online-infra, roles/site); '
+                "a fixed one would let any client of the broker take this consumer's session (issue 258)"
+            )
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id, clean_session=False)
         client.reconnect_delay_set(max_delay=RECONNECT_MAX_SECONDS)
 
         def on_connect(client, userdata, flags, reason_code, properties):
