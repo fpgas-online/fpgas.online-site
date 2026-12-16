@@ -5,12 +5,19 @@ import re
 import tomllib
 from importlib.metadata import distribution
 
+import pytest
 from packaging.requirements import Requirement
 
 from scripts.gateway_requirements import FILE, made_from_the_lock
 
-GATEWAY = {"python_version": "3.13", "python_full_version": "3.13.5", "sys_platform": "linux", "platform_machine": "x86_64",
-           "implementation_name": "cpython", "platform_python_implementation": "CPython"}
+GATEWAY = {
+    "python_version": "3.13",
+    "python_full_version": "3.13.5",
+    "sys_platform": "linux",
+    "platform_machine": "x86_64",
+    "implementation_name": "cpython",
+    "platform_python_implementation": "CPython",
+}
 LINES = [line for line in FILE.read_text().splitlines() if not line.startswith("#")]
 HERE = {req.name: req for req in map(Requirement, LINES) if req.marker is None or req.marker.evaluate()}
 
@@ -43,9 +50,46 @@ def test_these_tests_run_with_the_versions_it_names():
 def test_every_package_from_the_index_has_a_wheel_for_the_gateways():
     """Both gateways are x86_64 with Python 3.13. The role compiles nothing: it stops at a package without a wheel."""
     lock = tomllib.loads((FILE.parent / "uv.lock").read_text())["package"]
-    wheels = {(p["name"], p.get("version")): [wheel["url"].rsplit("/", 1)[1] for wheel in p.get("wheels", [])] for p in lock}
-    fits = re.compile(r"-(py3-none|cp313-cp313|cp3\d+-abi3)-(any|\S*manylinux\S*x86_64\S*)\.whl$|-py2\.py3-none-any\.whl$")
+    wheels = {
+        (p["name"], p.get("version")): [wheel["url"].rsplit("/", 1)[1] for wheel in p.get("wheels", [])] for p in lock
+    }
     for req in map(Requirement, LINES):
         if not req.url and (req.marker is None or req.marker.evaluate(GATEWAY)):
             (only,) = req.specifier
-            assert any(map(fits.search, wheels[req.name, only.version])), f"{req.name} {only.version}"
+            assert any(map(runs_on_gateway, wheels[req.name, only.version])), f"{req.name} {only.version}"
+
+
+TRIXIE_GLIBC = 41  # Debian 13's glibc is 2.41
+# An abi3 wheel runs on the CPython it names and later ones: cp32 to cp313, not cp314.
+WHEEL_TAGS = re.compile(r"-(?:py3-none|py2\.py3-none|cp313-cp313|cp3(?:[2-9]|1[0-3])-abi3)-(\S+)\.whl$")
+LEGACY = {"manylinux1_x86_64", "manylinux2010_x86_64", "manylinux2014_x86_64"}
+
+
+def runs_on_gateway(wheel):
+    """Whether a wheel's tags run on a gateway: x86_64, CPython 3.13, glibc 2.41."""
+    found = WHEEL_TAGS.search(wheel)
+    if not found:
+        return False
+    for platform in found.group(1).split("."):
+        glibc = re.fullmatch(r"manylinux_2_(\d+)_x86_64", platform)
+        if platform == "any" or platform in LEGACY or (glibc and int(glibc.group(1)) <= TRIXIE_GLIBC):
+            return True
+    return False
+
+
+@pytest.mark.parametrize(
+    "wheel, runs",
+    [
+        ("a-1-py3-none-any.whl", True),
+        ("a-1-py2.py3-none-any.whl", True),
+        ("a-1-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", True),
+        ("a-1-cp39-abi3-manylinux_2_28_x86_64.whl", True),
+        ("a-1-cp314-abi3-manylinux_2_28_x86_64.whl", False),
+        ("a-1-cp313-cp313-manylinux_2_42_x86_64.whl", False),
+        ("a-1-cp313-cp313-manylinux_2_17_aarch64.whl", False),
+        ("a-1-cp313-cp313-musllinux_1_2_x86_64.whl", False),
+        ("a-1-cp312-cp312-manylinux_2_17_x86_64.whl", False),
+    ],
+)
+def test_which_wheels_run_on_a_gateway(wheel, runs):
+    assert runs_on_gateway(wheel) is runs
