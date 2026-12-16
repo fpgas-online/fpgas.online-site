@@ -8,7 +8,7 @@ review: 2027-01-12
 # How to reach a board with your own ssh client
 
 **You have a board's page open. You want a shell on its host from your own machine, or to copy files to it.** It
-works on welland.fpgas.online, ps1.fpgas.online and tinytapeout.fpgas.online.
+works on welland.fpgas.online and tinytapeout.fpgas.online. On ps1.fpgas.online, which runs the version its operator has deployed, the page may differ from what is described here.
 
 Each page also has a terminal of its own, which needs nothing of this. On tinytapeout.fpgas.online it is the
 **Linux shell** tab beside the Commander.
@@ -23,7 +23,7 @@ Whatever you write on a host is gone after its next reset.
 ## Steps
 
 1. On the board's page, find the section **Accessing directly**. It names the user, the host and the port of
-   this board. A Tiny Tapeout board's page has the `ssh` command only while it shows the Commander. Each command has a **copy** button.
+   this board. A Tiny Tapeout board's page has the `ssh` command only while it shows the Commander. Each command has a **copy** button where your browser allows it; the password is shown for you to select.
 2. Copy the `ssh` command under it and run it on your machine. It has this form, with the site's name and the port
    that the page shows:
 

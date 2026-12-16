@@ -28,6 +28,10 @@ The low-latency view, with its **rewind** button. A Tiny Tapeout FPGA board, 11 
 The slower view after **rewind**, with its **live** button.
 ```
 
+Both views run at 6 frames a second by default; an operator can change that ([the camera's documentation](https://github.com/fpgas-online/fpgas.online-cam/blob/main/docs/camera.md)).
+
+On ps1 there is only the slower stream, about 5 s behind the camera: ps1 does not run WebRTC ([the infra documentation](https://github.com/fpgas-online/fpgas.online-infra/blob/main/docs/upstream-gateway/ipv4.md)).
+
 When a host sends no picture, a box saying "No camera picture from this board right now" stands in place of the slower player. The page asks again every 15 seconds while it is open and visible,
 and the player comes back with the picture. The button **Restart the video**, under "Only this page", asks at once, and reloads the slower stream. The page also reloads the slower stream by itself when the host reports that its camera is streaming.
 

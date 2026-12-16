@@ -8,16 +8,10 @@ review: 2027-01-12
 # The board page on welland and ps1
 
 **Each part of a board's page on welland.fpgas.online and ps1.fpgas.online, and what it does.** The heading names the
-board, and the links are the board's own. The same page, from the same code, is served on both sites. The Tiny Tapeout boards on
+board, and the links are the board's own. ps1 runs the version its own operator has deployed, so a button or an answer described here may be missing there. The Tiny Tapeout boards on
 tinytapeout.fpgas.online have their own page, with the Tiny Tapeout Commander in it.
 
 There is no login and no booking: open a board's page and use it. Nothing stops another visitor having the same page open.
-
-```{figure} screenshots/welland-board-page.png
-:alt: The page of the board acorn-holly: heading and boot check, upload, buttons, camera, terminal, status log, ssh commands, links
-
-acorn-holly's page on welland, 12 Dec 2026. The buttons have been renamed and grouped since: the table below uses the names the page has now.
-```
 
 ## The parts of the page
 
@@ -31,11 +25,11 @@ acorn-holly's page on welland, 12 Dec 2026. The buttons have been renamed and gr
 | Its Raspberry Pi: Ping | Asks the host whether it answers, and writes the replies in the status log. | The answer also appears beside the button. |
 | Only this page | "Restart the video" reloads the slower camera stream, "Reconnect the terminal" opens the terminal again, and "Reconnect the status log" connects the log again. | They change nothing on the board. The terminal, the camera and the log also come back by themselves when the host's ssh server or camera comes up. |
 | How to load your own design | The links under the buttons open the steps for this type of board, on the documentation site. | On a Fomu EVT the link says that no design can be loaded yet. For a Tiny Tapeout FPGA board it goes to the Tiny Tapeout site. [Using a board](https://docs.fpgas.online/en/latest/user/boards/index.html) lists every board's steps. |
-| Demos | Four buttons that type commands into the terminal: Blink LEDs, Load MicroPython, Boot Linux and Check Wire. They run scripts from `~/Demos`. | Only on an Arty A7's page: the scripts are written for it. |
+| Demos | Four buttons that type commands into the terminal: Blink LEDs, Load MicroPython, Boot Linux and Check Wire. They run scripts from `~/Demos`; Check Wire runs from `~/ci/t1`. | Only on an Arty A7's page: the scripts are written for it. |
 | Camera | A live view of the board. | [The camera on a board](camera.md) says what it shows and how to watch it outside the page. |
 | Terminal | A shell on the board's host, logged in as `pi`, with nothing to type to get in. | Each page has a shell of its own, on the same host. Another visitor may be using the same board at that moment. |
 | Status log | Shows the power state, the host's boot messages, the ping replies and the lines other visitors send. Every clock on the page is UTC. | The text field and "Send" post a message to everyone who has this board's page open. It appears there after the word `visitor:`. "Check PoE" writes the host's power state in the log, for example `status: PoE on`; it also runs once when the page opens. |
-| Accessing directly | The `vlc` command for the camera, and the user, port and password of the host with the `ssh` and `scp` commands for your own machine, each with a copy button. | [How to reach a board with your own ssh client](own-ssh-client.md). |
+| Accessing directly | The `vlc` command for the camera, and the user, port and password of the host with the `ssh` and `scp` commands for your own machine, each command with a copy button where your browser allows it. The password is shown for you to select. | [How to reach a board with your own ssh client](own-ssh-client.md). |
 | Useful links | Links at the bottom of the page: the board's own pages, then this page, the camera, the reset and ssh pages. | They are for the board on the page. |
 
 Whatever you write on a host, uploads included, is gone after its next reset.
@@ -47,7 +41,10 @@ A board's address always answers. While the board is not offered, it says which 
 - Restarting, starting or being checked: the page loads itself again and opens the board as soon as it is ready.
 - A check that failed, or one that has not ended in a few minutes, or a host that has not been heard from for longer than a restart takes: it says so, and asks you to use another board.
 - A Tiny Tapeout board: it links to the Tiny Tapeout site.
+- A host whose check passed but found no board this site has a page for: it says so.
+- A host connected at the place where the site sets up its Raspberry Pis: nothing there is offered to visitors.
+- An address no board has: "There is no board at this address"; the address may be mistyped.
 
 ## Where ps1's page differs
 
-ps1's hosts are named by one number (`pi9`) and not by a switch and a number (`pi-sw2-p46`), and ps1 has one switch. The page, its buttons and what they do are the same.
+ps1 runs the version its operator has deployed, which may be older than the one this page describes. Expect that some buttons and answers described here are missing there. ps1's hosts are named by one number (`pi9`) and not by a switch and a number (`pi-sw2-p46`).
