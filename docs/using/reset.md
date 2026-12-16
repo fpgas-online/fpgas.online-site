@@ -1,0 +1,44 @@
+---
+type: how-to
+owner: fpgas.online-site maintainers
+reader: a visitor whose board or host no longer answers
+review: 2027-01-12
+---
+
+# How to reset a board
+
+**You have a board's page open, and the board or its host no longer answers. You want it to start again**. A reset
+cuts the host's power and restores it, so the host and the board start from scratch.
+
+## What you need
+
+- The board's page on welland.fpgas.online, ps1.fpgas.online or tinytapeout.fpgas.online.
+
+There is no login: anyone with the page open can reset the board. A reset ends the terminal of anyone else using the board.
+Everything written on the host is gone after it, uploads included. The page asks you to confirm before it cuts the power.
+
+## Steps
+
+1. On welland or ps1, press **Reset**, in the box "The board", and confirm.
+2. On tinytapeout.fpgas.online, press **Power-cycle board** instead, and confirm. The button is there only on a board whose power the site can switch.
+3. Wait about two minutes for the host to come back. The board is then checked before it can be used.
+
+## Check
+
+On welland and ps1, the status log says that the power was cut and restored, and then shows the host's boot messages. The same words appear beside the button. The terminal and the camera connect
+again by themselves; if one does not, press its button under "Only this page". On tinytapeout.fpgas.online, the status log shows
+`power-cycle: done`, and the status pill shows the board again; the page loads itself again after about five minutes. While the board is being checked, its address says that it is starting or being checked, and loads itself again until the board is ready. Press the button a second time only if the page tells you to.
+
+## If it fails
+
+| What you see | Likely cause | Fix |
+|---|---|---|
+| `reset failed (429)`, or `power-cycle refused (HTTP 429)` | the board was power-cycled a moment ago | wait, then press it again |
+| `reset failed`, or `power-cycle refused`, with another reason | the reason it gives | press it again later; if it repeats, the site cannot cycle this board |
+| "The site gave no answer that can be read: the power may or may not have been cut." | the site did not answer | look at the status log for the host's boot messages; press the button again only if there are none |
+| An upload says that the host "did not answer, so nothing was uploaded" | the host is still starting | wait a little longer, then upload again |
+
+## Next
+
+- [The board page on welland and ps1](board-page.md)
+- [Using a board](https://docs.fpgas.online/en/latest/user/boards/index.html)
