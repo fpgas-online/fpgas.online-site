@@ -1,0 +1,322 @@
+[
+ {
+  "shot": "640x540-1280-light-before",
+  "camera": [
+   415,
+   480
+  ],
+  "video": [
+   415,
+   480
+  ],
+  "terminal": [
+   823,
+   484
+  ],
+  "stream": [
+   640,
+   540
+  ],
+  "whep": true
+ },
+ {
+  "shot": "640x540-1280-light-after",
+  "camera": [
+   415,
+   350
+  ],
+  "video": [
+   415,
+   350
+  ],
+  "terminal": [
+   823,
+   484
+  ],
+  "stream": [
+   640,
+   540
+  ],
+  "whep": true
+ },
+ {
+  "shot": "640x540-1280-dark-before",
+  "camera": [
+   415,
+   480
+  ],
+  "video": [
+   415,
+   480
+  ],
+  "terminal": [
+   823,
+   484
+  ],
+  "stream": [
+   640,
+   540
+  ],
+  "whep": true
+ },
+ {
+  "shot": "640x540-1280-dark-after",
+  "camera": [
+   415,
+   350
+  ],
+  "video": [
+   415,
+   350
+  ],
+  "terminal": [
+   823,
+   484
+  ],
+  "stream": [
+   640,
+   540
+  ],
+  "whep": true
+ },
+ {
+  "shot": "640x540-390-light-before",
+  "camera": [
+   362,
+   218
+  ],
+  "video": [
+   362,
+   218
+  ],
+  "terminal": [
+   366,
+   510
+  ],
+  "stream": [
+   640,
+   540
+  ],
+  "whep": true
+ },
+ {
+  "shot": "640x540-390-light-after",
+  "camera": [
+   362,
+   305
+  ],
+  "video": [
+   362,
+   305
+  ],
+  "terminal": [
+   366,
+   510
+  ],
+  "stream": [
+   640,
+   540
+  ],
+  "whep": true
+ },
+ {
+  "shot": "640x540-390-dark-before",
+  "camera": [
+   362,
+   218
+  ],
+  "video": [
+   362,
+   218
+  ],
+  "terminal": [
+   366,
+   510
+  ],
+  "stream": [
+   640,
+   540
+  ],
+  "whep": true
+ },
+ {
+  "shot": "640x540-390-dark-after",
+  "camera": [
+   362,
+   305
+  ],
+  "video": [
+   362,
+   305
+  ],
+  "terminal": [
+   366,
+   510
+  ],
+  "stream": [
+   640,
+   540
+  ],
+  "whep": true
+ },
+ {
+  "shot": "1280x1080-1280-light-before",
+  "camera": [
+   415,
+   480
+  ],
+  "video": [
+   415,
+   480
+  ],
+  "terminal": [
+   823,
+   484
+  ],
+  "stream": [
+   1280,
+   1080
+  ],
+  "whep": true
+ },
+ {
+  "shot": "1280x1080-1280-light-after",
+  "camera": [
+   415,
+   350
+  ],
+  "video": [
+   415,
+   350
+  ],
+  "terminal": [
+   823,
+   484
+  ],
+  "stream": [
+   1280,
+   1080
+  ],
+  "whep": true
+ },
+ {
+  "shot": "1280x1080-1280-dark-before",
+  "camera": [
+   415,
+   480
+  ],
+  "video": [
+   415,
+   480
+  ],
+  "terminal": [
+   823,
+   484
+  ],
+  "stream": [
+   1280,
+   1080
+  ],
+  "whep": true
+ },
+ {
+  "shot": "1280x1080-1280-dark-after",
+  "camera": [
+   415,
+   350
+  ],
+  "video": [
+   415,
+   350
+  ],
+  "terminal": [
+   823,
+   484
+  ],
+  "stream": [
+   1280,
+   1080
+  ],
+  "whep": true
+ },
+ {
+  "shot": "1280x1080-390-light-before",
+  "camera": [
+   362,
+   218
+  ],
+  "video": [
+   362,
+   218
+  ],
+  "terminal": [
+   366,
+   510
+  ],
+  "stream": [
+   1280,
+   1080
+  ],
+  "whep": true
+ },
+ {
+  "shot": "1280x1080-390-light-after",
+  "camera": [
+   362,
+   305
+  ],
+  "video": [
+   362,
+   305
+  ],
+  "terminal": [
+   366,
+   510
+  ],
+  "stream": [
+   1280,
+   1080
+  ],
+  "whep": true
+ },
+ {
+  "shot": "1280x1080-390-dark-before",
+  "camera": [
+   362,
+   218
+  ],
+  "video": [
+   362,
+   218
+  ],
+  "terminal": [
+   366,
+   510
+  ],
+  "stream": [
+   1280,
+   1080
+  ],
+  "whep": true
+ },
+ {
+  "shot": "1280x1080-390-dark-after",
+  "camera": [
+   362,
+   305
+  ],
+  "video": [
+   362,
+   305
+  ],
+  "terminal": [
+   366,
+   510
+  ],
+  "stream": [
+   1280,
+   1080
+  ],
+  "whep": true
+ }
+]
