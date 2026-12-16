@@ -50,7 +50,7 @@ def test_these_tests_run_with_the_versions_it_names():
 def test_every_package_from_the_index_has_a_wheel_for_the_gateways():
     """Welland's gateway, the one read, is x86_64 with CPython 3.13 on Debian 13. ps1.fpgas.online is in the infra
     inventory too, though infra's docs say its operator runs ps1's own install; it was not read. On another Python or
-    machine the install stops loudly. The role compiles nothing: it stops at a package without a wheel."""
+    machine pip takes that Python's pinned versions, and stops where no wheel fits. The role compiles nothing."""
     lock = tomllib.loads((FILE.parent / "uv.lock").read_text())["package"]
     wheels = {
         (p["name"], p.get("version")): [wheel["url"].rsplit("/", 1)[1] for wheel in p.get("wheels", [])] for p in lock
