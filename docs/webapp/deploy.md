@@ -40,6 +40,7 @@ To try a branch on a gateway without a merge, give the playbook a variable:
 | `site_version` | `my-branch`, or a commit | That branch of this repository, and the packages in its `gateway-requirements.txt` |
 | `site_poe_package_override` | `fpgas-online-poe @ git+https://github.com/fpgas-online/fpgas.online-poe.git@my-branch` | That branch of fpgas.online-poe instead of the commit in the file |
 
+The packages that a poe branch needs must be in `gateway-requirements.txt` already, or the run stops at `pip check`.
 The next run without the variable puts `main` and its file back.
 
 ## What can stop the run
@@ -50,6 +51,8 @@ These checks in the `site` role stop the run:
 - `site_place`, `site_place_short` or `site_contact_emails` is not of the form the pages need. Each may be left out.
 - The commit has no `gateway-requirements.txt`, `pip check` finds a package that does not fit, or what is installed
   afterwards is not what the file says. The role never installs the newest version instead.
+  When `pip check` fails, the venv has already been changed. The services are not restarted, and the next complete
+  run puts it right.
 - The two repositories do not fit. If fpgas.online-poe lacks the limits on switch ports that the site needs,
   `manage.py migrate` fails with `pibfpgas.E001`.
 
@@ -105,8 +108,6 @@ The `ttsite` role runs after `site`, on a gateway that defines `tt_boards`. It i
 
 ## What restarts
 
-This table is for a gateway that defines `tt_boards`, as welland's does.
-
 | Part | What a deploy does to it |
 |---|---|
 | gunicorn and daphne | Restarts them when a package, a project file or a setting changed |
@@ -117,9 +118,6 @@ This table is for a gateway that defines `tt_boards`, as welland's does.
 | mediamtx | Restarts it when its version, its configuration or its unit changed |
 | mosquitto | Restarts it when its configuration changed |
 | redis | Does not restart it |
-
-On a gateway without `tt_boards`, a deploy does not reload nginx. There it keeps the old configuration until someone
-reloads it.
 
 The restarts come late in the run, after most of the other web roles. Until then the old code serves pages, over a
 database that `migrate` has already changed. If a later task fails first, the restarts do not happen. The old code then
