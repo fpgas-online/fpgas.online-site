@@ -132,6 +132,7 @@ PLAIN = [("fpgas/+/pi/+/registration", 1), ("fpgas/+/pi/+/event", 1), ("fpgas/+/
 
 @pytest.mark.parametrize("on, topics", [(False, PLAIN), (True, PLAIN + [(f"port/+/{topic}", qos) for topic, qos in PLAIN])])
 def test_the_command_subscribes_to_the_stamped_form_only_when_on(monkeypatch, settings, on, topics):
+    import paho.mqtt.client as mqtt
     from fleet.management.commands import fleet_consumer
     subscribed = []
 
@@ -142,6 +143,9 @@ def test_the_command_subscribes_to_the_stamped_form_only_when_on(monkeypatch, se
         def reconnect_delay_set(self, **kwargs):
             pass
 
+        def username_pw_set(self, username, password):
+            pass
+
         def subscribe(self, topics):
             subscribed.extend(topics)
 
@@ -149,8 +153,11 @@ def test_the_command_subscribes_to_the_stamped_form_only_when_on(monkeypatch, se
             pass
 
         def loop_forever(self, retry_first_connection):
-            self.on_connect(self, None, None, 0, None)
+            self.on_connect(self, None, None, mqtt.ReasonCode(mqtt.PacketTypes.CONNACK, identifier=0), None)
 
+    # the gateway's login and client id, without which the consumer does not start (issue 258)
+    settings.FLEET_MQTT = {**settings.FLEET_MQTT, "username": "fpgas-gateway", "password": "the-gateways-own",
+                           "client_id": "fpgas-site-this-gateways-own"}
     switch(settings, on)
     monkeypatch.setattr(fleet_consumer.mqtt, "Client", FakeClient)
     monkeypatch.setattr(fleet_consumer.recovery, "finish_interrupted", lambda: None)
