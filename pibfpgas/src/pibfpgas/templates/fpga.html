@@ -12,6 +12,7 @@
   <script defer src="/js/no-picture.js"></script>
   <script defer src="/js/mediamtx-reader.js"></script>
   <script defer src="/js/whep-live.js"></script>
+  <script defer src="/js/camera-shape.js"></script>
 
   <script src="/dcws.js"></script>
 
@@ -84,11 +85,21 @@
     height: 100%;
   }
   /* The camera and the terminal, side by side: each has a height of its own, because a percentage in a table cell has
-     nothing to be a part of. 480 px is the terminal's 24 lines. What is inside .camera (the live view, the player that
-     takes over, the words when there is no picture) fills it. */
+     nothing to be a part of. 480 px is the terminal's 24 lines. The camera's box has the shape of its picture, so the
+     picture fills it with no black bars: 32:27, which the cameras send (640x540 and 1280x1080), until js/camera-shape.js
+     reads the picture's own size. What is inside .camera (the live view, the player that takes over, the words when
+     there is no picture) fills it, and it stands at the top of its cell, next to the top of the terminal. */
   .camera, #wssh_if {
     width: 100%;
+  }
+  .camera {
+    aspect-ratio: 32 / 27;
+  }
+  #wssh_if {
     height: max(55vh, 480px);
+  }
+  td.camera-cell {
+    vertical-align: top;
   }
   .camera > .whep-active {  /* only while it shows: whep-live.js */
     height: 100%;
@@ -111,7 +122,6 @@
   @media (max-width: 800px) {
     table, tbody, tr, td { display: block; width: auto !important; height: auto; }
     table.buttons { float: none; }
-    .camera { height: 56vw; }
     #wssh_if { height: 60vh; }
     h1 { font-size: 1.4em; overflow-wrap: anywhere; }
   }
@@ -189,7 +199,7 @@
 {% endif %}
     </td>
   </tr><tr>
-    <td>
+    <td class="camera-cell">
       <div class="camera">
       <div class="whep-live" data-whep-url="{{pi.whep_url}}" data-hls-id="video-player{{pi.port}}"></div>
       <video
