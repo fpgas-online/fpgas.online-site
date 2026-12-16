@@ -48,7 +48,8 @@ def test_these_tests_run_with_the_versions_it_names():
 
 
 def test_every_package_from_the_index_has_a_wheel_for_the_gateways():
-    """Both gateways are x86_64 with Python 3.13. The role compiles nothing: it stops at a package without a wheel."""
+    """The gateway that fpgas.online-infra deploys, welland's, is x86_64 with CPython 3.13 on Debian 13. ps1 runs its
+    own install, which this list does not reach. The role compiles nothing: it stops at a package without a wheel."""
     lock = tomllib.loads((FILE.parent / "uv.lock").read_text())["package"]
     wheels = {
         (p["name"], p.get("version")): [wheel["url"].rsplit("/", 1)[1] for wheel in p.get("wheels", [])] for p in lock
@@ -66,7 +67,7 @@ LEGACY = {"manylinux1_x86_64", "manylinux2010_x86_64", "manylinux2014_x86_64"}
 
 
 def runs_on_gateway(wheel):
-    """Whether a wheel's tags run on a gateway: x86_64, CPython 3.13, glibc 2.41."""
+    """Whether a wheel's tags run on welland's gateway: x86_64, CPython 3.13, glibc 2.41."""
     found = WHEEL_TAGS.search(wheel)
     if not found:
         return False
