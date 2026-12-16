@@ -101,6 +101,9 @@ def switch_calls(tmp_path, monkeypatch, db):
     """A per-port-VLAN site with two switches. Returns everything the views
     asked a switch: [] means no switch heard of the request."""
     calls = []
+    # What each port was last set to, per switch: a switch reads back what it was told, and poe reads a port back
+    # after switching it (fpgas.online-poe PR 37). Every port starts on.
+    powered = {}
 
     class RecordingSwitch:
         def __init__(self, model, host, **kwargs):
@@ -108,10 +111,12 @@ def switch_calls(tmp_path, monkeypatch, db):
 
         def get_poe(self):
             calls.append((self.host, "get"))
-            return [types.SimpleNamespace(port=port, admin_enabled=True) for port in range(1, 53)]
+            return [types.SimpleNamespace(port=port, admin_enabled=powered.get((self.host, port), True))
+                    for port in range(1, 53)]
 
         def set_poe(self, port, on):
             calls.append((self.host, "set", port, on))
+            powered[self.host, port] = on
 
     cfg = tmp_path / "switches.yml"
     cfg.write_text(SWITCHES)
@@ -233,7 +238,7 @@ def test_a_listed_boards_port_is_power_cycled(switch_calls):
     # exactly what the board page's Reset button sends (dcws.js poe_body)
     r = post(WELLAND, "/snmp/toggle", {"port": "46", "switch": 2})
     assert r.status_code == 200
-    assert r.json() == {"46": ["on", "on"]}  # the recording switch always reports on
+    assert r.json() == {"46": ["off", "on"]}  # what the port read back after each step
     assert switch_calls == CYCLE_SW2_P46
 
 
@@ -526,7 +531,7 @@ def test_on_is_tried_again_when_the_switch_misses_it_once(switch_calls, monkeypa
 
     monkeypatch.setattr(switches.LibraryPort, "set", set_)
     r = post(WELLAND, "/snmp/toggle", {"port": "46", "switch": 2})
-    assert (r.status_code, r.json()) == (200, {"46": ["on", "on"]})
+    assert (r.status_code, r.json()) == (200, {"46": ["off", "on"]})
     assert missed == [46] and ("192.0.2.2", "set", 46, True) in switch_calls
 
 

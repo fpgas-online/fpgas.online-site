@@ -1,4 +1,4 @@
-"""pip on the gateway reads pyproject.toml, not uv.lock, and takes the newest release each entry allows (issue #210)."""
+"""pip reads pyproject.toml, not uv.lock, and takes the newest release that each entry allows (issue #210)."""
 
 import re
 import tomllib
@@ -14,7 +14,8 @@ def numbers(version):
 
 def test_every_dependency_stops_at_the_version_that_the_tests_ran_on():
     """`<5` with 4.3.2 in uv.lock, which the tests install; `<6.2` with 6.1.4. Neither `<99` nor no limit at all."""
-    entries = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    entries = pyproject["project"]["dependencies"] + pyproject["dependency-groups"]["gateway"]
     tested = {}
     for package in tomllib.loads((ROOT / "uv.lock").read_text())["package"]:
         name = package["name"]

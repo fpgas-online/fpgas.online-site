@@ -96,7 +96,7 @@ pip install -e .
 
 ## Deployment
 
-The `site` role of [fpgas.online-infra](https://github.com/fpgas-online/fpgas.online-infra) installs the tip of `main` on the gateway; a merge alone deploys nothing. [What a deploy does](docs/webapp/deploy.md) says what is installed, where the settings live and what restarts.
+The `site` role of [fpgas.online-infra](https://github.com/fpgas-online/fpgas.online-infra) installs the tip of `main` on the gateway, with the package versions in `gateway-requirements.txt`; a merge alone deploys nothing. [What a deploy does](docs/webapp/deploy.md) says what is installed, where the settings live and what restarts.
 
 The wheel ships the `pib` project package (`settings.py`, `urls.py`, `asgi.py`, `asgi.base.py`) alongside the Django apps. `pib/local_settings.py` is gitignored and is never packaged -- it only ever exists on the deploy host. `tests/` is excluded from the wheel.
 

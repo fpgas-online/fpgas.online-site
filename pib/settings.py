@@ -374,10 +374,12 @@ def _build_logging(level, request_level):
     }
 
 
-# fleet MQTT consumer broker (anonymous LAN listener, no credentials).
-# Overridable in local_settings.py.
+# The fleet consumer's broker. local_settings.py, written by fpgas.online-infra (roles/site), gives the gateway's
+# address and adds the login of the gateway's services ("username", "password") and "client_id", which each gateway
+# makes for itself; the consumer does not start without them (issue 258).
 # "port_prefix": whether the broker has a listener for each switch port that puts port/<port>/ before its Pi's topics
 # (fleet/ports.py, docs/verify-events.md). Never True without those listeners: anybody could then send such a topic.
+# local_settings.py replaces the whole dict, so a gateway that turns it on must write it there too.
 FLEET_MQTT = {"host": "127.0.0.1", "port": 1883, "port_prefix": False}
 # While this file exists the site power cycles no port by itself (fleet/recovery.py). Looked at each time, so it needs
 # no restart, and no deploy writes or removes it.
