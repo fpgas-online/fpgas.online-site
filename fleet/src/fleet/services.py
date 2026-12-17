@@ -25,6 +25,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import ports
+from .middleware import MEMO
 from .models import BoardHold, BootEvent, GatewayRecord, Machine
 from .timeago import FUTURE_SLACK
 
@@ -293,7 +294,21 @@ def held_boards(machines=None):
     holds = list(BoardHold.objects.filter(cleared_at=None, until__gt=timezone.now()).order_by("-until", "-id"))
     if not holds:
         return {}
-    asked = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
+    memo = MEMO.get()  # within a request: worked out once (fleet.middleware)
+    if memo is not None:
+        wanted = None if machines is None else set(machine_ids(machines))
+        if None in memo and wanted is not None and wanted <= memo[None][0]:
+            return {machine: marks for machine, marks in memo[None][1].items() if machine in wanted}
+        key = None if wanted is None else frozenset(wanted)
+        if key not in memo:
+            asked = ports.rows() if wanted is None else Machine.objects.filter(pk__in=wanted)
+            memo[key] = (set(asked.values_list("pk", flat=True)), _held_boards(holds, asked))
+        return memo[key][1]
+    return _held_boards(holds, ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines)))
+
+
+def _held_boards(holds, asked):
+    """held_boards() of the machines `asked` (a queryset), with `holds` the BoardHolds that run."""
     newest = asked.annotate(last=Subquery(
         _naming_reports().filter(machine=OuterRef("pk")).order_by("-id").values("pk")[:1])).exclude(last=None)
     marked = {}
@@ -310,9 +325,18 @@ def held_boards(machines=None):
     return marked
 
 
+# How far back held() looks for the last report of a Pi that read a board of a held kind in full: its newest
+# reports that named a board, this many. A Pi boots and checks a few times a day, so that is days; further back, a board
+# whose value it cannot read now counts as held only where the hold began. A bound in reports, not time: a report's
+# time is the Pi's clock. Without it a Pi that never read its board in full had every report it ever sent read for
+# each page while a hold ran.
+HELD_LOOKBACK = 60
+
+
 class _Earlier:
     """A machine's reports that named a board, before the one with id `last`, newest first (by id), as
-    _reported_boards() lists: read from the database only as far as they are asked for, and once."""
+    _reported_boards() lists, at most HELD_LOOKBACK of them: read from the database only as far as they are asked
+    for, and once."""
 
     CHUNK = 20
 
@@ -322,9 +346,10 @@ class _Earlier:
     def __iter__(self):
         yield from self.seen
         while not self.done:
+            take = min(self.CHUNK, HELD_LOOKBACK - len(self.seen))
             rows = list(_naming_reports().filter(machine=self.machine, id__lt=self.below).order_by("-id")
-                        .values_list("id", "detail")[:self.CHUNK])
-            self.done = len(rows) < self.CHUNK
+                        .values_list("id", "detail")[:take])
+            self.done = len(rows) < take or len(self.seen) + len(rows) >= HELD_LOOKBACK
             if rows:
                 self.below = rows[-1][0]
             for _, detail in rows:

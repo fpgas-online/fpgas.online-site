@@ -48,8 +48,7 @@ class Command(BaseCommand):
             "a power cut, nor somebody who has the ssh command, an open terminal or an open Tiny Tapeout page. The "
             "site does not power cycle its Raspberry Pi by itself meanwhile. WHO and WHY are shown on public pages. Run it "
             "as the site's own user. Where a check reads no value the board is the held one only on the Pi that read it "
-            "last: on another Pi, or reported as another type (an Acorn running the fallback image), it is offered "
-            "(docs/webapp/parts.md).")
+            "last: on another Pi, or reported as another type, it is offered (docs/webapp/parts.md).")
 
     def add_arguments(self, parser):
         actions = parser.add_subparsers(dest="action", required=True)

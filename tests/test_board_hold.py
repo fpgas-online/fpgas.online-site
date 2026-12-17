@@ -11,15 +11,16 @@ from django.core.management import CommandError, call_command
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from fleet.models import BoardHold, BootEvent, Machine, SitePowerCycle
-from fleet.services import held, held_words
+from fleet.services import HELD_LOOKBACK, held, held_words
 from management.fpga import report_boards
 from pibfpgas.away import not_ready
 from pibfpgas.pis import offered, offered_pi
 from pibfpgas.poe import registered_on
 
-from fleet import recovery
+from fleet import recovery, services
 from tests.fleet_pis import verified_detail, verified_pi
 
 DNA = "0x0054b48664b04854"
@@ -452,6 +453,46 @@ def test_pages_ask_once_when_nothing_is_held(c, django_assert_num_queries):
     verified_pi(HOST, WILLOW)
     with django_assert_num_queries(1):
         assert held() == {}
+
+
+def _queries(c, path):
+    with CaptureQueriesContext(connection) as said:
+        assert c.get(path).status_code == 200
+    return len(said.captured_queries)
+
+
+def test_a_page_with_a_hold_does_not_read_a_pis_whole_history(c):
+    """A Pi whose check never reads its Acorn's value has its earlier reports read, but only HELD_LOOKBACK of them, and
+    once a request however many parts of the page ask: the queries do not grow with what it ever sent."""
+    verified_pi(HOST, WILLOW)
+    blind = verified_pi(NEXT, ("acorn", "cle-215+"))
+    hold_set()
+
+    def reports(n):
+        BootEvent.objects.bulk_create([BootEvent(machine=blind, boot_id="b1", stage="fpga-verified", ts=timezone.now(),
+                                                 detail={"result": "pass", **verified_detail([("acorn", "cle-215+")])})
+                                       for _ in range(n)])
+
+    reports(HELD_LOOKBACK)
+    few = {path: _queries(c, path) for path in ("/fpgas/", "/fleet/")}
+    reports(10 * HELD_LOOKBACK)
+    assert {path: _queries(c, path) for path in few} == few
+
+
+@pytest.mark.parametrize("path", ["/fpgas/", f"/fpgas/{HOST}.html", "/fleet/", "/fleet/registry.json"])
+def test_a_page_works_the_holds_out_once(c, monkeypatch, path):
+    """Several parts of a page ask for the holds; within one request the first answer serves them all
+    (fleet.middleware), also a part that asks for only some of the machines."""
+    verified_pi(HOST, WILLOW, TT)
+    hold_set()
+    worked = []
+    real = services._held_boards
+    monkeypatch.setattr(services, "_held_boards", lambda *args: worked.append(1) or real(*args))
+    c.get(path)  # the held Pi's own page is the 404 that says it is held
+    assert len(worked) == 1
+    held()
+    held()
+    assert len(worked) == 3  # outside a request every call works it out
 
 
 @pytest.mark.django_db(transaction=True)

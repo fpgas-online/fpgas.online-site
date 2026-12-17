@@ -222,6 +222,6 @@ Name the board by its label: the name, the value under it, or both, in any capit
 **Two cases where a held board is offered after all.** The hold knows the board by the value its check reads. Where a check reads none, the board counts as the held one only on the Pi that read it last (or the hold began on):
 
 - moved to another Pi whose first check reads no value, it is offered there;
-- when a check reads no value and calls the board by another type (rpi-hwid names an Acorn card that runs the fallback image `pcileech`), it is not the held type, and it is offered.
+- when a check reads no value and calls the board by another type, it is not the held type, and it is offered. An Acorn card is reported as `acorn` with its DNA by both of fpgas.online's images, the normal one and the fallback; another type comes from another PCI ID (rpi-hwid calls a PCIe Screamer `pcileech`).
 
-A test that relies on the hold, such as the fallback test, has to know whether its board is reported so.
+A test that relies on the hold has to know how its board is reported at each step: a card that answers on PCIe at none (it is dark) is a case of its own.

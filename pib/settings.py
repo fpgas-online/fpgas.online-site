@@ -66,6 +66,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # the holds on boards once a request, however many parts of a page ask (fleet.services.held_boards)
+    'fleet.middleware.HoldsOncePerRequestMiddleware',
 ]
 
 ROOT_URLCONF = 'pib.urls'
