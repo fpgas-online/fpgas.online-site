@@ -62,6 +62,6 @@ After step 5, `ls Uploads` on the host lists the files you copied.
 ## Next
 
 Reaching a board by its own name, with no port number, is planned:
-[infra issue #191](https://github.com/fpgas-online/fpgas.online-infra/issues/191).
+[fpgas.online-infra issue 191: per-board ssh names, and an ssh proxy that routes by user name](https://github.com/fpgas-online/fpgas.online-infra/issues/191).
 A Compute Blade at ps1 has no board page; it has its own login:
 [How to log in to a host at ps1](https://docs.fpgas.online/en/latest/setup/ps1-login.html).
