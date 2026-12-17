@@ -208,13 +208,20 @@ venv/bin/python manage.py board_hold list
 venv/bin/python manage.py board_hold clear acorn-willow --by fo-acorn --why "test over"
 ```
 
-Name the board by its label: the name, the value under it, or both. The hold:
+Name the board by its label: the name, the value under it, or both, in any capitals. The hold:
 
 - takes the board off the lists; its page, an upload and the Tiny Tapeout site say "held for maintenance until 11:45 UTC, in 42 min";
 - lasts through restarts and boot checks, and goes with the board to another Pi. A board of the same type whose check cannot read its value counts as the held one on the Pi that had that last;
-- leaves every other board alone. One `/fpgas/` page serves all the boards of a Pi that it shows, so those are held together;
-- ends by itself, after 12 hours at most. `set` on a held board gives it a new end, and no visitor gets the board in between;
+- leaves every other board alone. One `/fpgas/` page serves all the boards of a Pi that it shows, so those are held together; a Tiny Tapeout board of that Pi stays on its own site, with its upload. Ping is refused only when every board of the Pi is held;
+- ends by itself, after 12 hours at most. `set` on a held board gives it a new end, also while the check reads no value, and no visitor gets the board in between;
 - stops the site's own power cycle of its Pi after a failed `power-cycle` check. The site does not make up for it when the hold ends: press Reset then;
 - is shown with who and why on `/fleet/` and in `/fleet/registry.json` and `/fleet/SERIAL/machine.json` (`held`), which are public.
 
 **It is not a lock.** It does not stop a power cut, because every access port can always be switched. It does not stop somebody who has the ssh command, an open terminal or a Tiny Tapeout page that was open before. What is done on a held board has to survive both.
+
+**Two cases where a held board is offered after all.** The hold knows the board by the value its check reads. Where a check reads none, the board counts as the held one only on the Pi that read it last (or the hold began on):
+
+- moved to another Pi whose first check reads no value, it is offered there;
+- when a check reads no value and calls the board by another type (rpi-hwid names an Acorn card that runs the fallback image `pcileech`), it is not the held type, and it is offered.
+
+A test that relies on the hold, such as the fallback test, has to know whether its board is reported so.
