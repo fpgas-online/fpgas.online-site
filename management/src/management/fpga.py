@@ -29,6 +29,8 @@ from rpi_hwid.model import Summary
 from rpi_hwid.probe import nominal_memory
 from rpi_hwid.revision import decode_revision
 
+from fleet import ports
+
 from . import check_groups
 from .states import WORDS
 
@@ -473,8 +475,8 @@ def hosts(now=None, machines=None):
             checks[machine] = ("unknown", {}, ts)
     rows = []
     asking = asking_for_address(machines, now)
-    registered = Machine.objects.select_related("latest_snapshot").order_by("hostname", "serial")
-    for m in registered if machines is None else registered.filter(pk__in=machine_ids(machines)):
+    registered = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
+    for m in registered.select_related("latest_snapshot").order_by("hostname", "serial"):
         state, detail, ts = checks.get(m.pk, ("", {}, None))
         found_none = state == "missing"  # a check that found no board has looked for every kind itself
         state = setup_port_state(state, m.hostname)
@@ -553,7 +555,7 @@ def seen_ports(machines=None):
     acks = GatewayRecord.objects.filter(kind="lease", switch__isnull=False, port__isnull=False,
                                         doc__acked_at__isnull=False).exclude(doc__acked_at=None)
     # each machine's newest ACK on a port (one row a machine, by the (machine, kind, at) index)
-    newest = (Machine.objects if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))).annotate(last=Subquery(
+    newest = (ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))).annotate(last=Subquery(
         acks.filter(machine=OuterRef("pk")).order_by("-at", "-id").values("pk")[:1])).exclude(last=None) \
         .values_list("last", flat=True)
     # ...unless another device (registered or not) was ACKed on that port after it: one range seek of the (switch,
