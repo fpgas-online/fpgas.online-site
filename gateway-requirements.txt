@@ -45,7 +45,7 @@ pyyaml==6.0.4
 redis==8.2.0
 reportlab==5.1.3
 requests==2.34.2
-rpi-hwid==0.0.post634
+rpi-hwid==0.0.post659
 segno==1.6.6
 service-identity==26.1.0
 spiflash==0.0.post251
