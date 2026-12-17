@@ -325,6 +325,32 @@ def test_the_command_takes_what_the_label_says(c, label):
     assert (ended.cleared_by, ended.cleared_why) == ("fo-acorn", "test over") and ended.cleared_at
 
 
+def test_a_hold_can_be_renewed_while_the_check_reads_no_value(c):
+    """The check that follows may not read the held board's value (it stays held all the same); the hold that runs on it
+    can still be given another end, by the same names as `clear` takes."""
+    m = verified_pi(HOST, WILLOW)
+    hold_set()
+    check(m, ("acorn", "cle-215+"))
+    said = hold_set(minutes=90, why="longer")
+    first, second = BoardHold.objects.order_by("id")
+    assert first.cleared_why == "held anew" and (second.board, second.why) == (DNA, "longer") and "in place of" in said
+    assert offered_now() == []
+
+
+def test_a_label_in_other_capitals_is_the_same_label(c):
+    verified_pi(HOST, ("acorn", "cle-215+", {"dna": DNA.upper().replace("X", "x")}))
+    hold_set(DNA.upper())
+    hold_set(DNA)
+    hold("clear", DNA.upper(), "--by", "x", "--why", "y")
+    assert offered_now() == [HOST]
+
+
+def test_the_last_line_says_what_still_reaches_the_board(c):
+    verified_pi(HOST, WILLOW)
+    last = hold_set().strip().splitlines()[-1]
+    assert "ssh" in last and "terminal" in last and "Tiny Tapeout page" in last
+
+
 def test_the_command_guesses_nothing(c):
     verified_pi(HOST, WILLOW)
     verified_pi(NEXT, ("fomu", "evt"))
@@ -354,6 +380,8 @@ def test_a_label_that_fits_several_boards_is_refused(c, monkeypatch):
     BoardHold.objects.update(label="twins")
     with pytest.raises(CommandError, match="'twins' names several held boards"):
         hold("clear", "twins", "--by", "x", "--why", "y")
+    with pytest.raises(CommandError, match="'twins' names several boards: acorn-"):
+        hold_set("twins")  # not the hold that runs on one of them
     assert len(held()) == 2
 
 

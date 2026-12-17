@@ -14,16 +14,20 @@ MAX_MINUTES = 12 * 60
 LISTED = 20
 
 
+class SeveralBoards(CommandError):
+    """The label names several boards that a check read: nothing is guessed, a hold that runs on one of them neither."""
+
+
 def named(label):
     """(the board's value, its kind, its label, the serial of its Pi): the one board of any Pi's last report that `label` names,
-    by the name on its label, by the value under it or by both. CommandError when none or several have it."""
+    by the name on its label, by the value under it or by both, in any capitals. CommandError when none or several have it."""
     machines = [m for m in reporting_machines() if m["last_report"]]
     details = dict(BootEvent.objects.filter(pk__in=[m["last_report"] for m in machines]).values_list("pk", "detail"))
     found, without = {}, False
     for machine in sorted(machines, key=lambda m: m["last_report"]):  # a board two Pis name is on the last to do so
         shown = report_boards(details.get(machine["last_report"], {}))
         for board, read in zip(shown, machine["last_boards"], strict=True):
-            if label and label in (board["id"], board["label"], board["name"]):
+            if label and label.casefold() in (board["id"].casefold(), board["label"].casefold(), board["name"].casefold()):
                 value = board_value(read)
                 if value:
                     found[value] = (value, read["board"], board["label"], machine["serial"])
@@ -35,7 +39,7 @@ def named(label):
         raise CommandError(f"{label!r} has no value that its boot check reads, so it cannot be told from another one")
     if not found:
         raise CommandError(f"no Raspberry Pi has reported a board {label!r}: give the name or the value on its label, as /fleet/ shows them")
-    raise CommandError(f"{label!r} names several boards: " + ", ".join(said for _, _, said, _ in found.values()))
+    raise SeveralBoards(f"{label!r} names several boards: " + ", ".join(said for _, _, said, _ in found.values()))
 
 
 class Command(BaseCommand):
@@ -68,25 +72,43 @@ class Command(BaseCommand):
     def _running(self, board, now):
         return BoardHold.objects.filter(board=board, cleared_at=None, until__gt=now)
 
+    @staticmethod
+    def _held_as(label, now):
+        """The holds that run on the board `label` names, by its value, its label or the name on it, in any capitals."""
+        said = label.casefold()
+        return [hold for hold in BoardHold.objects.filter(cleared_at=None, until__gt=now)
+                if said in (hold.board.casefold(), hold.label.casefold(), hold.label.removesuffix(hold.board).strip().casefold())]
+
     def _set(self, label, minutes, by, why, **options):
         by, why = self._words(by, why)
         if not 1 <= minutes <= MAX_MINUTES:
             raise CommandError(f"--minutes must be 1 to {MAX_MINUTES}")
-        board, kind, said, pi_serial = named(label)
         now = timezone.now()
+        try:
+            board, kind, said, pi_serial = named(label)
+        except SeveralBoards:
+            raise
+        except CommandError:
+            # a hold that runs can be given another end although the check after it read no value (it is held all
+            # the same: fleet.services.held): found among the holds, as `clear` finds it
+            running = self._held_as(label, now)
+            if len({hold.board for hold in running}) != 1:
+                raise
+            last = max(running, key=lambda hold: hold.until)
+            board, kind, said, pi_serial = last.board, last.kind, last.label, last.pi_serial
         # pages give the end to the minute: the hold is never over before the minute it names begins
         until = (now + datetime.timedelta(minutes=minutes, seconds=59)).replace(second=0, microsecond=0)
         with transaction.atomic():  # no moment without a hold between the old one and the new
             before = self._running(board, now).update(cleared_at=now, cleared_by=by, cleared_why="held anew")
             hold = BoardHold.objects.create(board=board, kind=kind, label=said, pi_serial=pi_serial, until=until, by=by, why=why)
         self.stdout.write(f"{said}: {held_words(hold)}, by {by}: {why}" + (" (in place of the hold it had)" if before else ""))
-        self.stdout.write("It is not a lock: a power cut, the ssh command and an open terminal still reach it.")
+        self.stdout.write("It is not a lock: a power cut, the ssh command, an open terminal and a Tiny Tapeout page that "
+                          "was open before still reach it.")
 
     def _clear(self, label, by, why, **options):
         by, why = self._words(by, why)
         now = timezone.now()
-        running = BoardHold.objects.filter(cleared_at=None, until__gt=now)
-        holds = [hold for hold in running if label in (hold.board, hold.label, hold.label.removesuffix(hold.board).strip())]
+        holds = self._held_as(label, now)
         if len({hold.board for hold in holds}) != 1:
             raise CommandError(f"no hold runs on {label!r}" if not holds else f"{label!r} names several held boards: give the value")
         for hold in holds:
