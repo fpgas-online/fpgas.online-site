@@ -214,7 +214,7 @@ Name the board by its label: the name, the value under it, or both, in any capit
 - lasts through restarts and boot checks, and goes with the board to another Pi. A board of the same type whose check cannot read its value counts as the held one on the Pi that had that last;
 - leaves every other board alone. One `/fpgas/` page serves all the boards of a Pi that it shows, so those are held together; a Tiny Tapeout board of that Pi stays on its own site, with its upload. Ping is refused only when every board of the Pi is held;
 - ends by itself, after 12 hours at most. `set` on a held board gives it a new end, also while the check reads no value, and no visitor gets the board in between;
-- stops the site's own power cycle of its Pi after a failed `power-cycle` check. The site does not make up for it when the hold ends: press Reset then;
+- stops the site's own power cycle of its Pi after a failed `power-cycle` check. The site does not make up for it when the hold ends: press Reset then. A hold covers reports that arrive while it is set; it does not cover a boot that reports after it ended, which the site judges like any other boot, so that a board failing its check is not left so for a whole boot with nobody watching;
 - is shown with who and why on `/fleet/` and in `/fleet/registry.json` and `/fleet/SERIAL/machine.json` (`held`), which are public.
 
 **It is not a lock.** It does not stop a power cut, because every access port can always be switched. It does not stop somebody who has the ssh command, an open terminal or a Tiny Tapeout page that was open before. What is done on a held board has to survive both.
