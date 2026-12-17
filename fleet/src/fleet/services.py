@@ -273,7 +273,14 @@ def is_offered(state, has_checked_in):
 
 def held(machines=None):
     """{machine id: (the BoardHold that runs, or None) of each board of its last report that named any (last_boards)},
-    of the machines that have a held board. `machines`: of those ids only.
+    of the machines that have a held board. `machines`: of those ids only. held_boards() has those boards too."""
+    return {machine: marks for machine, (_, marks) in held_boards(machines).items()}
+
+
+def held_boards(machines=None):
+    """{machine id: (last_boards, the hold on each of them or None)} of the machines that have a held board: what
+    held() gives, with the boards its holds are about. A hold is never paired with the boards of a later check that
+    named none: that check says nothing of them.
 
     A hold is about one board: the one whose value the report names, on whatever Pi. A board whose value the check did
     not read may be it: when it is of the same kind, and the held one is what its Pi read there last, or, where its Pi
@@ -299,7 +306,7 @@ def held(machines=None):
             not value and hold.board not in read and board["board"] in ("", hold.kind)
             and _was_here(hold, before, serial))), None) for board, value in zip(boards, read, strict=True))
         if any(marks):
-            marked[machine] = marks
+            marked[machine] = (boards, marks)
     return marked
 
 
@@ -484,7 +491,8 @@ class Check:
     detail: dict
     at: datetime.datetime
     query: str = ""  # ports.query()
-    holds: tuple = ()  # offered_checks() only: the hold on each of `boards` or None, () when none is held (held())
+    holds: tuple = ()  # offered_checks() only: the hold on each of held_boards or None, () when none is held (held())
+    held_boards: tuple = ()  # offered_checks() only: the boards `holds` are about, the last report's that named any
 
 
 def fpga_reports(machines=None):
@@ -581,9 +589,10 @@ def offered_checks(names=None):
     machines = None if names is None else set(newest.values())
     checks = fpga_checks(machines)
     live = checked_in(machines)
-    holds = held(machines)
-    return {host: replace(checks[machine], holds=holds.get(machine, ())) for host, machine in newest.items()
-            if machine in checks and is_offered(checks[machine].state, machine in live)}
+    holds = held_boards(machines)
+    return {host: replace(checks[machine], held_boards=tuple(holds.get(machine, ((), ()))[0]),
+                          holds=holds.get(machine, ((), ()))[1])
+            for host, machine in newest.items() if machine in checks and is_offered(checks[machine].state, machine in live)}
 
 
 def boot_event(serial, payload, port=""):

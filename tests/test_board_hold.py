@@ -163,6 +163,15 @@ def test_a_pis_clock_does_not_decide_which_report_is_its_last(c, skew):
     assert offered_now() == [HOST] and there.pk in held()
 
 
+def test_a_check_that_passes_and_names_no_board_does_not_end_the_hold(c):
+    """The hold is on the boards of the last report that named any; a later check that names none says nothing of
+    them, so it does not put the Pi back on the list."""
+    m = verified_pi(HOST, WILLOW)
+    hold_set()
+    BootEvent.objects.create(machine=m, boot_id="b1", stage="fpga-verified", ts=timezone.now(), detail={"result": "pass"})
+    assert offered_now() == [] and WORDS.search(get(c, f"/fpgas/{HOST}.html"))
+
+
 def test_a_value_in_capitals_is_the_same_value(c):
     m = verified_pi(HOST, WILLOW)
     hold_set()

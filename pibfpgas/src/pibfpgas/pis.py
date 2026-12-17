@@ -247,7 +247,7 @@ def offered(hostnames=None):
     someone can log in and see what is wrong, but users are not sent to
     them. `hostnames`: of those hostnames only."""
     pis = (Pi.from_hostname(host, check.boards, check) for host, check in offered_checks(hostnames).items()
-           if page_hold(check.boards, check.holds) is None)
+           if page_hold(check.held_boards, check.holds) is None)
     return sorted((pi for pi in pis if pi is not None),
                   key=lambda pi: (pi.switch or 0, pi.port))
 
