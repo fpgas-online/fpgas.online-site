@@ -329,6 +329,26 @@ def test_a_check_that_fails_while_the_board_is_held_is_not_made_up_for_when_the_
     assert len(cycled) == 1
 
 
+@pytest.mark.parametrize("end", [{"until": -1}, {"cleared": True}])
+def test_a_boot_that_began_during_a_hold_and_reports_after_it_is_judged_like_any_other(cycled, end):
+    """A hold covers reports that arrive while it is set, not a boot that reports after it ended (fo-coordinator,
+    17 Dec): that boot's failed check is power cycled as for any board, once."""
+    m = machine("acorn", "pi-sw2-p4")  # started 3 minutes ago, while the hold below ran; no report yet
+    kept = {**KEPT, "board0_identity_dna": WILLOW}
+    now = timezone.now()
+    hold = BoardHold.objects.create(board=WILLOW, kind="acorn", label="acorn-willow", pi_serial=m.serial, by="x", why="y",
+                                    until=now + datetime.timedelta(minutes=1))
+    if "until" in end:
+        hold.until = now + datetime.timedelta(seconds=end["until"])
+    else:
+        hold.cleared_at = now
+    hold.save()
+    report(m, kept)  # the first report of that start, after the end
+    assert cycled == [(2, 4, recovery.WHY)] and results(m) == ["done"]
+    boots(m, kept)
+    assert len(cycled) == 1
+
+
 def test_a_port_the_site_switched_off_before_the_hold_is_switched_on_during_it(cut_short):
     port = cut_short.answers("on")
     BoardHold.objects.create(board=WILLOW, kind="acorn", label="acorn-willow", pi_serial=cut_short.serial, by="x", why="y",
