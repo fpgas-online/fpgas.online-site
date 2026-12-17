@@ -276,36 +276,54 @@ def held(machines=None):
     of the machines that have a held board. `machines`: of those ids only.
 
     A hold is about one board: the one whose value the report names, on whatever Pi. A board whose value the check did
-    not read may be it: when it is of the same kind, and the held one is what its Pi read there last (within a day
-    before the hold, or since), or, where its Pi read none, when the hold began on that Pi. A Pi that reads another
-    board's value holds nothing. Of two holds on a board the one that ends last counts."""
+    not read may be it: when it is of the same kind, and the held one is what its Pi read there last, or, where its Pi
+    read none, when the hold began on that Pi. A Pi that reads another board's value holds nothing. Of two holds on a
+    board the one that ends last counts.
+
+    "Last" is the order the reports arrived in, their id, never their `ts`: that is the Pi's own clock, which may be
+    days off. One query reads each machine's newest report; only a machine whose newest left a board of a held kind
+    unread has its earlier reports read, newest first, back to the last one that read that kind in full (_was_here)."""
     holds = list(BoardHold.objects.filter(cleared_at=None, until__gt=timezone.now()).order_by("-until", "-id"))
     if not holds:
         return {}
-    reports = _naming_reports().annotate(text=Cast("detail", TextField()))
-    lately = Q(ts__gte=min(hold.since for hold in holds) - datetime.timedelta(days=1))
-    names_one = Q(*(Q(text__icontains=hold.board) for hold in holds), _connector=Q.OR)
-    found = naming({hold.board for hold in holds})
-    found |= set(reports.filter(lately & names_one).order_by().values_list("machine_id", flat=True).distinct())
-    found |= set(Machine.objects.filter(serial__in={hold.pi_serial for hold in holds}).values_list("pk", flat=True))
-    if machines is not None:
-        found &= set(machine_ids(machines))
-    last = _naming_reports().filter(machine__in=found).order_by().values("machine").annotate(last=Max("id")).values("last")
-    by_machine, serials = {}, {}
-    for machine, serial, detail in BootEvent.objects.filter(Q(pk__in=last) | Q(pk__in=_naming_reports().filter(lately, machine__in=found)
-                                                            .order_by().values("pk"))).order_by("-id") \
-            .values_list("machine_id", "machine__serial", "detail"):
-        by_machine.setdefault(machine, []).append(_reported_boards(detail))
-        serials[machine] = serial
+    asked = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
+    newest = asked.annotate(last=Subquery(
+        _naming_reports().filter(machine=OuterRef("pk")).order_by("-id").values("pk")[:1])).exclude(last=None)
     marked = {}
-    for machine, (boards, *before) in by_machine.items():
+    for machine, serial, last, detail in BootEvent.objects.filter(pk__in=newest.values("last")).order_by() \
+            .values_list("machine_id", "machine__serial", "id", "detail"):
+        boards = _reported_boards(detail)
         read = [board_value(board) for board in boards]
+        before = _Earlier(machine, last)
         marks = tuple(next((hold for hold in holds if value == hold.board or (
             not value and hold.board not in read and board["board"] in ("", hold.kind)
-            and _was_here(hold, before, serials[machine]))), None) for board, value in zip(boards, read, strict=True))
+            and _was_here(hold, before, serial))), None) for board, value in zip(boards, read, strict=True))
         if any(marks):
             marked[machine] = marks
     return marked
+
+
+class _Earlier:
+    """A machine's reports that named a board, before the one with id `last`, newest first (by id), as
+    _reported_boards() lists: read from the database only as far as they are asked for, and once."""
+
+    CHUNK = 20
+
+    def __init__(self, machine, last):
+        self.machine, self.below, self.seen, self.done = machine, last, [], False
+
+    def __iter__(self):
+        yield from self.seen
+        while not self.done:
+            rows = list(_naming_reports().filter(machine=self.machine, id__lt=self.below).order_by("-id")
+                        .values_list("id", "detail")[:self.CHUNK])
+            self.done = len(rows) < self.CHUNK
+            if rows:
+                self.below = rows[-1][0]
+            for _, detail in rows:
+                boards = _reported_boards(detail)
+                self.seen.append(boards)
+                yield boards
 
 
 def _was_here(hold, reports, serial):

@@ -150,6 +150,19 @@ def test_a_moved_board_stays_held_when_its_value_is_not_read(c, read):
     assert offered_now() == [HOST]
 
 
+@pytest.mark.parametrize("skew", [datetime.timedelta(days=-2), datetime.timedelta(days=2)])
+def test_a_pis_clock_does_not_decide_which_report_is_its_last(c, skew):
+    """A Pi says when it sent a report by its own clock, which may be days off. Which reports are its newest is the
+    order they arrived in (their id): a moved board whose value the next check cannot read stays held all the same."""
+    here, there = verified_pi(HOST, WILLOW), verified_pi(NEXT, OTHER)
+    hold_set()
+    check(here, OTHER)
+    for boards in ([WILLOW], [("acorn", "cle-215+")]):
+        BootEvent.objects.create(machine=there, boot_id="b1", stage="fpga-verified", ts=timezone.now() + skew,
+                                 detail={"result": "pass", **verified_detail(boards)})
+    assert offered_now() == [HOST] and there.pk in held()
+
+
 def test_a_value_in_capitals_is_the_same_value(c):
     m = verified_pi(HOST, WILLOW)
     hold_set()
