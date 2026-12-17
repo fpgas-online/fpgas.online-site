@@ -221,6 +221,16 @@ def test_ping_and_upload_stay_with_a_board_that_is_not_held(c, settings):
     assert offered_pi(HOST) is None
 
 
+def test_a_pi_whose_page_is_held_is_offered_only_for_a_tiny_tapeout_board(c):
+    """Two Acorns on one Pi share its page: with one held, nothing of the Pi is offered, and the data for programs says
+    so as the pages do. A Tiny Tapeout board of a Pi is still offered on its own site (two_boards_on_one_pi)."""
+    m = verified_pi(HOST, WILLOW, OTHER)
+    hold_set()
+    entry, = c.get("/fleet/registry.json").json()["machines"]
+    assert offered_now() == [] and entry["offered"] is False and entry["held"]["board"] == f"acorn-willow {DNA}"
+    assert c.get(f"/fleet/{m.serial}/machine.json").json()["machine"]["offered"] is False
+
+
 def test_a_held_tiny_tapeout_board_changes_nothing_under_fpgas(c):
     verified_pi(HOST, TT)
     before = get(c, f"/fpgas/{HOST}.html")

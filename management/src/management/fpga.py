@@ -18,12 +18,12 @@ from fleet.services import (
     asking_for_address,
     checked_in,
     condition,
-    held,
+    held_boards,
     machine_ids,
     on_setup_port,
     setup_port_state,
 )
-from pibfpgas.pis import Pi
+from pibfpgas.pis import Pi, is_tiny_tapeout, page_hold
 from rpi_hwid import names
 from rpi_hwid.boards import identify
 from rpi_hwid.model import Summary
@@ -373,7 +373,8 @@ class Host:
     boards_unread: bool = False  # no board reported, and its registration may lack one (_boards_unread)
     asking_at: object = None  # the gateway's last ACK, for one that asks and does not check in (asking_for_address)
     setup_port: bool = False  # registered on the setup / config port (fleet.services.on_setup_port): never offered
-    holds: tuple = ()  # the hold on each board its check names, or None (fleet.services.held)
+    holds: tuple = ()  # the hold on each of held_boards, or None (fleet.services.held_boards)
+    held_boards: tuple = ()  # the boards `holds` are about: its last report's that named any
 
     @property
     def held(self):
@@ -382,8 +383,14 @@ class Host:
 
     @property
     def offered(self):
-        """Whether visitors are offered a board of it: it is operational, and not every board is held."""
-        return self.condition == "operational" and not (self.holds and all(self.holds))
+        """Whether visitors are offered a board of it: it is operational, and its page is not held (pibfpgas.pis.page_hold:
+        one page serves every board of it this site shows) or a Tiny Tapeout board of it, which its own site offers, is
+        not held."""
+        if self.condition != "operational" or not self.holds:
+            return self.condition == "operational"
+        of = list(zip(self.held_boards, self.holds, strict=False))
+        return page_hold(self.held_boards, self.holds) is None or any(
+            is_tiny_tapeout(board) and hold is None for board, hold in of)
 
     @property
     def condition_title(self):
@@ -473,7 +480,7 @@ def hosts(now=None, machines=None):
     machine ids only, by the same rules (a machine's row depends on its own rows alone)."""
     now = now or timezone.now()
     live = checked_in(machines)
-    holds = held(machines)
+    holds = held_boards(machines)
     checks = {}
     events = BootEvent.objects.filter(stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id"))
     if machines is not None:
@@ -510,7 +517,8 @@ def hosts(now=None, machines=None):
                          boards_unread=unread,
                          registered_kinds=list(dict.fromkeys(_text(k, 40) for k in kinds if k)),
                          pi=Pi.from_hostname(m.hostname.split(".")[0]) if m.hostname else None,
-                         setup_port=on_setup_port(m.hostname), holds=holds.get(m.pk, ())))
+                         setup_port=on_setup_port(m.hostname), held_boards=tuple(holds.get(m.pk, ((), ()))[0]),
+                         holds=holds.get(m.pk, ((), ()))[1]))
     return sorted(rows, key=lambda r: r.place)
 
 
