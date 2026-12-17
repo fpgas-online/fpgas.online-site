@@ -15,6 +15,7 @@ from django.utils import timezone
 from fleet.models import BoardHold, BootEvent, Machine, SitePowerCycle
 from fleet.services import held, held_words
 from management.fpga import report_boards
+from pibfpgas.away import not_ready
 from pibfpgas.pis import offered, offered_pi
 from pibfpgas.poe import registered_on
 
@@ -229,6 +230,14 @@ def test_a_pi_whose_page_is_held_is_offered_only_for_a_tiny_tapeout_board(c):
     entry, = c.get("/fleet/registry.json").json()["machines"]
     assert offered_now() == [] and entry["offered"] is False and entry["held"]["board"] == f"acorn-willow {DNA}"
     assert c.get(f"/fleet/{m.serial}/machine.json").json()["machine"]["offered"] is False
+
+
+def test_an_offered_board_is_not_called_not_ready_for_a_hold_on_its_neighbour(c):
+    """A hold on the Tiny Tapeout board of a Pi leaves its page and its Acorn offered: the list of boards that are not
+    ready, whatever cards it is given, does not take the Acorn in as "being checked"."""
+    verified_pi(HOST, WILLOW, TT)
+    hold_set(TT_SERIAL)
+    assert offered_now() == [HOST] and not_ready([]) == []
 
 
 def test_a_held_tiny_tapeout_board_changes_nothing_under_fpgas(c):

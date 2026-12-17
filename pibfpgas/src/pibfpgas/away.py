@@ -102,9 +102,11 @@ def not_ready(cards):
     The number of queries does not depend on how many boards there are."""
     now = timezone.now()
     lately = set(Machine.objects.filter(last_seen__gte=now - RESTART_WITHIN).values_list("pk", flat=True)) | set(held())
-    # a hostname is what a Pi says of itself: only one that names a port can be an address here
+    # a hostname is what a Pi says of itself: only one that names a port can be an address here. An offered Pi is
+    # not ready only when its page is held: a hold on its Tiny Tapeout board alone leaves the page offered
     waiting = [machine for machine in reporting_machines(lately)
-               if (not machine["offered"] or machine["holds"]) and Pi.from_hostname(machine["hostname"])]
+               if (not machine["offered"] or page_hold(machine["last_boards"], machine["holds"]) is not None)
+               and Pi.from_hostname(machine["hostname"])]
     since = busy_since_each([machine["machine"] for machine in waiting])
     details = dict(BootEvent.objects.filter(pk__in=[machine["last_report"] for machine in waiting])
                    .values_list("pk", "detail"))
