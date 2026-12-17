@@ -12,6 +12,10 @@ LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 def loads(text):
     """json.loads(text), with U+FFFD for each lone surrogate in a key or a value; ValueError for what is not JSON."""
-    value = json.loads(text)
+    return whole(json.loads(text))
+
+
+def whole(value):
+    """What json.loads() gave, with U+FFFD for each lone surrogate in a key or a value."""
     again = json.dumps(value, ensure_ascii=False)
     return json.loads(LONE_SURROGATE.sub("�", again)) if LONE_SURROGATE.search(again) else value

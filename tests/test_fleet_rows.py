@@ -16,6 +16,12 @@ from tests.fleet_pis import by_serial
 
 
 @pytest.fixture
+def switches_read(settings, monkeypatch, tmp_path):
+    """The awkward fleet's two switches, as stand-ins, and the settings its pages need."""
+    fleet.prepare(settings, monkeypatch, tmp_path)
+
+
+@pytest.fixture
 def machines(db, settings, monkeypatch, tmp_path):
     """The awkward fleet, its two switches read: [(serial, hostname)]."""
     return fleet.install(settings, monkeypatch, tmp_path)

@@ -17,6 +17,8 @@ from fleet.timeago import ago_time, duration
 from pibfpgas.pis import listed
 from ttsite.middleware import serves_ttsite, ttsite_address
 
+from fleet import ports
+
 from .. import check_docs, check_groups, e2e, fpga, localtime, network, rootbuild, states
 from .index import _board_reason, _url
 
@@ -135,6 +137,7 @@ class Line:
     notes: list  # short values, one a line: "revision unreadable", "clock 2 h ahead"
     page: str  # the visitor page an offered Pi's ✓ links to
     root: "RootCell"  # which Pi root image it registered from (#43)
+    query: str = ""  # what the address of its own page needs to mean this row (fleet.ports.query)
 
 
 # The column headers' titles: what each column is, said once (#129: "What is the differences between Checked and
@@ -191,16 +194,24 @@ def root_cell(machine, newest=None):
 
 def _newest_root(hosts):
     """The newest root of the Pis that are here: a missing Pi reports nothing now, whatever it last said. One that
-    cannot be read is said in its own row."""
-    builds = []
+    cannot be read is said in its own row.
+
+    Every other Pi is marked by it, and one Pi could name a root of tomorrow. So where the gateway names the port of
+    what a Pi says (fleet.ports), it is the newest that Pis on two ports have: the second of each port's newest."""
+    builds, by_port = [], {}
     for host in hosts:
         if host.condition == MISSING:
             continue
         try:
-            builds.append(rootbuild.of(host.machine))
+            build = rootbuild.of(host.machine)
         except ValueError:
             continue
-    return rootbuild.newest(builds)
+        builds.append(build)
+        by_port.setdefault(host.machine.verified_port or host.machine.hostname, []).append(build)
+    if not ports.port_prefix_on():
+        return rootbuild.newest(builds)
+    newest = filter(None, map(rootbuild.newest, by_port.values()))
+    return next(iter(sorted(newest, key=lambda build: build.built, reverse=True)[1:]), None)
 
 
 def boot_mark(host, checked_text=""):
@@ -446,7 +457,8 @@ def _line(host, now, pages, columns, detail, observed=None, planned=None, newest
     offered, why, page = _offer(host, now, pages)
     _boot = BootMark(*boot_mark(host, timezone.localtime(host.checked).strftime("%-d %b %H:%M") if host.checked else ""))
     seconds = host.machine.last_uptime_s if host.uptime else 0
-    link = f"{detail}{host.machine.serial}/#boards" if detail else ""
+    query = ports.query(host.machine.verified_port)
+    link = f"{detail}{host.machine.serial}/{query}#boards" if detail else ""
     return Line(host, STATE_MARKS[host.condition], fields.short, model_title, fields.memory_text, memory_mb, fields.serial,
                 port, port_title, sort_port, _boot,
                 # the type alone (Tim, #127: "just the type of FPGA board"; the review of 15 Oct: "Arty A7 A7-35"
@@ -458,7 +470,7 @@ def _line(host, now, pages, columns, detail, observed=None, planned=None, newest
                 [check_cell(host, name, link, planned or {}) for name in columns],
                 host.uptime, int(seconds or 0), seen, int(stamp.timestamp()) if stamp else 0, checked,
                 int(host.checked.timestamp()) if checked else 0, SEVERITY[host.condition],
-                offered, "offered" if offered else f"not offered: {why}", notes, page, root)
+                offered, "offered" if offered else f"not offered: {why}", notes, page, root, query)
 
 
 def _page(request):
@@ -559,6 +571,10 @@ def registry_json(request):
                  | {"state": null, "administrative_state": null, "changed": null, "last_ack": null,
                     "last_ack_source": null, "boot_id": null, "current_boot": null, "error": "<what is wrong>"}}]}
 
+    "verified_port", only with FLEET_MQTT["port_prefix"] on, is the switch port the gateway stamped on what the machine
+    says (fleet.ports), null for a machine whose messages have no stamp. More than one machine can then have a serial;
+    serial and verified_port together are one machine.
+
     "setup_port" says the machine is registered on the setup / config port (fleet.services.on_setup_port): it is never
     offered and its "check" "result" is "fail" whatever its boards' own results say.
 
@@ -584,6 +600,7 @@ def registry_json(request):
         machines.append({
             "serial": m.serial,
             "hostname": m.hostname,
+            **({"verified_port": m.verified_port or None} if ports.port_prefix_on() else {}),
             "label": fpga.pi_label(m),
             "port": fpga.port_text(m) if host.pi else None,
             "condition": CONDITION_KEYS[host.condition],
