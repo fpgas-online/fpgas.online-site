@@ -261,16 +261,39 @@ def page_hold(boards, holds):
     return max(filter(None, shown or [hold for _, hold in of]), key=lambda hold: hold.until, default=None)
 
 
-def hold_on(hostname):
-    """The hold that keeps the page of the Pi with this hostname from visitors, or None."""
+def site_hold(boards, holds, ttsite=False):
+    """The hold that keeps from visitors what one site serves on a Pi, or None: on the Tiny Tapeout site (`ttsite`) a
+    hold on its Tiny Tapeout board, on this site the hold page_hold() names. `holds`: of each of `boards`."""
+    if not ttsite:
+        return page_hold(boards, holds)
+    of = [hold for board, hold in zip(boards, holds, strict=False) if is_tiny_tapeout(board)]
+    return max(filter(None, of), key=lambda hold: hold.until, default=None)
+
+
+def hold_on(hostname, ttsite=False):
+    """The hold that keeps the page of the Pi with this hostname from visitors, or None; with `ttsite`, the hold that
+    keeps its Tiny Tapeout board from them (site_hold)."""
     machine = machine_hosts([hostname]).get(hostname)
-    return next((page_hold(m["last_boards"], m["holds"]) for m in (reporting_machines([machine]) if machine else ())), None)
+    return next((site_hold(m["last_boards"], m["holds"], ttsite) for m in (reporting_machines([machine]) if machine
+                                                                           else ())), None)
 
 
-def offered_pi(hostname):
-    """The offered Pi with this hostname, or None. What ping and upload go
-    by: they serve every offered Pi, whatever boards it carries."""
-    return next((pi for pi in offered() if pi.hostname == hostname), None)
+def offered_pi(hostname, ttsite=None):
+    """The Pi with this hostname, if it has checked in and passed its FPGA check this boot, or None. What ping and
+    upload go by, and a hold on one board of it takes nothing from another:
+
+    - ping (`ttsite` None) serves the Pi, so it is refused only when every board of the Pi is held;
+    - an upload through this site (`ttsite` False) is refused when its page is held (page_hold), and one through the
+      Tiny Tapeout site (True) when its Tiny Tapeout board is (site_hold)."""
+    check = offered_checks([hostname]).get(hostname)
+    if check is None:
+        return None
+    if ttsite is None:
+        if check.holds and all(check.holds):
+            return None
+    elif site_hold(check.held_boards, check.holds, ttsite) is not None:
+        return None
+    return Pi.from_hostname(hostname, check.boards, check)
 
 
 def listed(hostnames=None):

@@ -15,7 +15,7 @@ from django.utils import timezone
 from fleet.models import BoardHold, BootEvent, Machine, SitePowerCycle
 from fleet.services import held, held_words
 from management.fpga import report_boards
-from pibfpgas.pis import offered
+from pibfpgas.pis import offered, offered_pi
 from pibfpgas.poe import registered_on
 
 from fleet import recovery
@@ -202,6 +202,23 @@ def test_two_boards_on_one_pi_are_held_one_by_one(c, settings):
     hold_set()
     entry, = c.get("/fleet/registry.json").json()["machines"]
     assert entry["offered"] is False
+
+
+def test_ping_and_upload_stay_with_a_board_that_is_not_held(c, settings):
+    """Ping serves the Pi: it is refused only when every board of it is held. An upload is refused when a board that
+    the site it came to serves on that Pi is held: the Acorn on welland, the Tiny Tapeout board on its own site."""
+    verified_pi(HOST, WILLOW, TT)
+    hold_set()
+    assert offered_pi(HOST) is not None and offered_pi(HOST, ttsite=True) is not None
+    assert offered_pi(HOST, ttsite=False) is None
+    hold("clear", DNA, "--by", "x", "--why", "y")
+    hold_set(TT_SERIAL)
+    assert offered_pi(HOST) is not None and offered_pi(HOST, ttsite=False) is not None
+    assert offered_pi(HOST, ttsite=True) is None
+    said = Client(HTTP_HOST=settings.TTSITE_HOST).post(f"/pibup/upload?host={HOST}", HTTP_ACCEPT="application/json")
+    assert said.status_code == 404 and WORDS.search(said.json()["error"])
+    hold_set()
+    assert offered_pi(HOST) is None
 
 
 def test_a_held_tiny_tapeout_board_changes_nothing_under_fpgas(c):

@@ -115,7 +115,7 @@ def not_offered(request, host):
     was uploaded, and to a visitor what the board is doing (pibfpgas.away)."""
     uploading = request.method == "POST"
     if wants_json(request):
-        hold = hold_on(host)
+        hold = hold_on(host, serves_ttsite(request))
         return JsonResponse({"error": f"{host} cannot be used just now, so nothing was uploaded. {RETRY_HINT}" if hold is None
                              else f"The board is {held_words(hold)}, so nothing was uploaded."},
                             status=404)
@@ -147,7 +147,7 @@ def board_from_request(request):
         raise BadRequest("this page needs ?host=<Pi hostname>, naming the board to upload to")
 
     # only to a Pi the board pages offer (checked in, FPGA check passed)
-    return host, offered_pi(host)
+    return host, offered_pi(host, ttsite=serves_ttsite(request))
 
 
 # @csrf_exempt
