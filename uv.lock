@@ -718,7 +718,7 @@ wheels = [
 [[package]]
 name = "fpgas-online-poe"
 version = "0.1.0"
-source = { git = "https://github.com/fpgas-online/fpgas.online-poe.git#96adf1a505b23a056d4adbc63ed98cc21e50bbda" }
+source = { git = "https://github.com/fpgas-online/fpgas.online-poe.git#4c4a4590b2b9fc1508dc5b4ac780a77e143d4c5a" }
 dependencies = [
     { name = "channels" },
     { name = "django", version = "5.2.20", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1514,11 +1514,11 @@ wheels = [
 
 [[package]]
 name = "rpi-hwid"
-version = "0.0.post634"
+version = "0.0.post659"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/88/50/7eb5ac1224bf0dae7aa279b1feae50b720dbc97f0d40e4b0019a04c80aba/rpi_hwid-0.0.post634.tar.gz", hash = "sha256:205d98695327f55f8419bd5ff8bef750dbc2fd3b1198a95644ce2f5c8bccf727", size = 4298413, upload-time = "2026-12-12T03:22:58.269Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1f/56/52729d1d2ecb9c90e131b13c990454e8fba939c8b55fee3f27594c096d14/rpi_hwid-0.0.post659.tar.gz", hash = "sha256:b6dc567360333e5b450019500139b81d7336ab92b7f16f458530cc9566102d2c", size = 4307580, upload-time = "2026-12-17T02:53:36.122Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a5/32/bced4897525106f3955ce00951d871d7a3404893642acfe0569ce0dd50ed/rpi_hwid-0.0.post634-py3-none-any.whl", hash = "sha256:49e1d86b5c6517bee54bfb508cf12f0442479077d0afd7ec744af0e26885233f", size = 580312, upload-time = "2026-12-12T03:22:56.359Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/fe/35d2d67d14a7ed5ea47d31bd7f1666b396aa547e69d1ccb66b03482443cf/rpi_hwid-0.0.post659-py3-none-any.whl", hash = "sha256:a2b93ded253f4dc284072af65b413ec683123d0c374e9a5e5a9f1da85368cf7c", size = 583583, upload-time = "2026-12-17T02:53:34.407Z" },
 ]
 
 [package.optional-dependencies]
