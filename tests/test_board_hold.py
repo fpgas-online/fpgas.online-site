@@ -455,6 +455,23 @@ def test_pages_ask_once_when_nothing_is_held(c, django_assert_num_queries):
         assert held() == {}
 
 
+def test_the_walk_back_gives_every_report_to_each_board_that_asks(c):
+    """held() walks a Pi's earlier reports once for all its boards: a walk one board stops early must not cost another
+    board the reports of that chunk."""
+    m = verified_pi(HOST, WILLOW)
+    for i in range(30):
+        check(m, ("acorn", "cle-215+", {"dna": f"0x00{i:014x}"}))
+    last = BootEvent.objects.filter(machine=m).order_by("-id").first()
+    walk = services._Earlier(m.pk, last.pk + 1)
+    first = []
+    for boards in walk:
+        first.append(boards)
+        if len(first) == 3:
+            break
+    assert len(list(walk)) == 31  # 30 checks and verified_pi's own, newest first, the first three among them
+    assert [services.board_value(b[0]) for b in list(walk)[:3]] == [services.board_value(b[0]) for b in first]
+
+
 def _queries(c, path):
     with CaptureQueriesContext(connection) as said:
         assert c.get(path).status_code == 200

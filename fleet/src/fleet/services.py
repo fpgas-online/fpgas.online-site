@@ -344,18 +344,22 @@ class _Earlier:
         self.machine, self.below, self.seen, self.done = machine, last, [], False
 
     def __iter__(self):
-        yield from self.seen
-        while not self.done:
+        # by index into what has been read: a walk that stops part-way (_was_here) leaves every report it fetched to
+        # the next one, which goes on from there
+        index = 0
+        while True:
+            while index < len(self.seen):
+                yield self.seen[index]
+                index += 1
+            if self.done:
+                return
             take = min(self.CHUNK, HELD_LOOKBACK - len(self.seen))
             rows = list(_naming_reports().filter(machine=self.machine, id__lt=self.below).order_by("-id")
                         .values_list("id", "detail")[:take])
             self.done = len(rows) < take or len(self.seen) + len(rows) >= HELD_LOOKBACK
             if rows:
                 self.below = rows[-1][0]
-            for _, detail in rows:
-                boards = _reported_boards(detail)
-                self.seen.append(boards)
-                yield boards
+            self.seen.extend(_reported_boards(detail) for _, detail in rows)
 
 
 def _was_here(hold, reports, serial):
