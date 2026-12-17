@@ -1,5 +1,6 @@
 """Long-running MQTT consumer: subscribes the Pis' topics (fpgas/+/pi/+/...) and
-fpgas/+/gw/+ (the gateway's switch, DHCP and netboot records) and feeds every
+fpgas/+/gw/+ (the gateway's switch, DHCP and netboot records), with
+FLEET_MQTT["port_prefix"] also the forms stamped with a port, and feeds every
 message through fleet.consumer.dispatch. Run under systemd (Restart=always);
 paho's loop_forever handles broker reconnects itself.
 
@@ -23,7 +24,7 @@ import paho.mqtt.client as mqtt
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from fleet import consumer, recovery
+from fleet import consumer, ports, recovery
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,9 @@ NEEDS = {
 }
 # paho's own limit is 120 s between two tries to connect
 RECONNECT_MAX_SECONDS = 10
+# With the port the gateway's broker stamped (fleet.ports). Only a Pi that forges one sends the gateway's: it is refused,
+# and logged. The broker keeps these subscriptions after the setting is turned off; fleet.consumer ignores them then.
+STAMPED_TOPICS = tuple((f"port/+/{topic}", qos) for topic, qos in TOPICS)
 
 
 def on_message(client, userdata, msg):
@@ -71,6 +75,7 @@ class Command(BaseCommand):
                     f"roles/mqtt_credentials, infra pull request 388); {why} (issue 258)"
                 )
         recovery.finish_interrupted()
+        topics = TOPICS + STAMPED_TOPICS if ports.port_prefix_on() else TOPICS
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=cfg["client_id"], clean_session=False)
         client.username_pw_set(cfg["username"], cfg["password"])
         client.reconnect_delay_set(max_delay=RECONNECT_MAX_SECONDS)
@@ -80,7 +85,7 @@ class Command(BaseCommand):
                 # a refused login does not get better by trying again: stop, and say so (systemd starts it again)
                 raise CommandError(f"the broker at {cfg['host']}:{cfg['port']} refused the consumer: {reason_code}")
             log.info("connected to %(host)s:%(port)s", cfg)
-            client.subscribe(list(TOPICS))
+            client.subscribe(list(topics))
 
         client.on_connect = on_connect
         client.on_message = on_message

@@ -14,6 +14,8 @@ This is the web frontend that lets users interact with remote FPGA boards. It pr
 - [The URLs](docs/webapp/urls.md): what each URL does, what serves it, and what its answers mean.
 - [What a deploy does](docs/webapp/deploy.md): what is installed and written on the gateway, and what restarts.
 
+[Using a board](docs/using.md) is for a visitor: [the board page](docs/using/board-page.md), [the camera](docs/using/camera.md), [how to reset a board](docs/using/reset.md) and [how to reach a board with your own ssh client](docs/using/own-ssh-client.md).
+
 ## Which switch ports can be switched
 
 [The URLs](docs/webapp/urls.md#which-switch-ports-can-be-switched) says which ports the PoE endpoints (`/snmp/`) act on and how long a port is held. The rule is code: `pibfpgas/poe.py`, named by `SNMP_SWITCH_PORT_POLICY` in `pib/settings.py`. The hold times are `SNMP_SWITCH_ON_AFTER_OFF` and `SNMP_SWITCH_OFF_AFTER_ON`, which fpgas.online-poe reads.
@@ -32,6 +34,8 @@ The site also power cycles a port by itself, in one case: [A power cycle by the 
 | `fpgas/<site>/gw/netboot` | the gateway's dnsmasq script, for each main boot file it has sent (firmware, configuration, kernel, initramfs) | `GatewayRecord` kind `netboot`, one row a port, updated in place. Received: `{"schema": 1, "switch", "port", "hostname", "at", "file", "bytes", "address", "interface"}`; stored: `{"file", "kernel_at"}` and the time |
 
 A gateway record is valid only if its `hostname`, when given, is `pi-sw<switch>-p<port>` of its own `switch` and `port`, its `acked_at` is an ISO 8601 time with an offset or null, and its `expires` is seconds since the epoch or null (anything else is logged and ignored). It is matched to its `Machine` by MAC (the registration's `machine.macs`); only a record with no MAC (a v6 `released` record) falls back to the newest machine registered on its hostname. A record with a MAC no machine has (a visitor's laptop on a board's port) is stored with no machine, so its ack is never credited to the Pi on that port. `fleet.services.latest_gateway_lease(machine)` gives the newest lease record for a machine; `old` comes on every renewal, so its `doc["acked_at"]` is the gateway's last DHCPACK to it.
+
+With `FLEET_MQTT["port_prefix"]` on (off by default), the consumer also takes the Pis' messages in the form `port/<port>/fpgas/...`, and what a Pi says then counts only for the switch port it came from: [Messages stamped with their switch port](docs/verify-events.md#messages-stamped-with-their-switch-port). A record of the gateway in that form is refused.
 
 The netboot records say how far booting got on a port, which is all there is to see of a device that never registers. `boot` of a board port in `/management/switches.json` has the last file sent and its time, whether a kernel was sent in that boot and, where the device on the port is not registered, the last lease to an unregistered device; the same in words is in the title of the page's "not registered" mark. Another boot begins with `bootcode.bin`, with the first file after a DHCPACK on the port, or `fleet.services.NETBOOT_GAP_SECONDS` after the last file. What the records cannot say: which device asked (after a swap the port's records can still be the old device's: look at the times); a request dnsmasq could not answer (no record), and one the device gave up at its very start, which dnsmasq counts as sent. The time is when the gateway's script ran, a little after the transfer. When many boards boot at once dnsmasq hands the files over minutes late and not in order, so the last file, and whether a kernel was sent, can then be wrong until the port's next boot.
 
@@ -109,6 +113,7 @@ ttsite/src/ttsite/            Tiny Tapeout site
 fleet/src/fleet/              Registry of Pis, MQTT consumer, label files
 management/src/management/    Management pages and the Pis' pages
 docs/webapp.md, docs/webapp/  The web application's pages on docs.fpgas.online
+docs/using.md, docs/using/    What a visitor does with a board, on docs.fpgas.online
 manage.py                     Django management script
 pyproject.toml                Package configuration
 ```
