@@ -35,7 +35,8 @@ address, its camera and its switch port, as on the /fpgas/ pages.
 What this trusts. The fleet broker takes registrations and reports from
 anything on the site LAN, as the /fpgas/ pages already assume (pibfpgas/poe.py
 says what bounds that for Reset). A machine on that LAN can therefore report a
-board's serial and have that board's page lead to it. What a report can do
+board's serial and have that board's page lead to it; not once the gateway
+names the port of what a Pi says (fleet/ports.py). What a report can do
 here is bounded to that: an address is only ever built from a registered
 `pi-sw<s>-p<p>` name and must be an address; reported text is cut short and
 escaped; a serial that is not plainly one gets no page.
@@ -49,10 +50,12 @@ from dataclasses import dataclass, field, replace
 
 from django.utils import timezone
 from django.utils.timesince import timesince
+from fleet.ports import port_prefix_on
 from fleet.services import (
     RESTART_WITHIN,
     SETUP_PORT_REASON,
     busy_since,
+    holder,
     link_up_since,
     naming,
     on_setup_port,
@@ -204,6 +207,16 @@ def _named(machines=None):
             yield machine, pi, last, serial
 
 
+def _held(named):
+    """_named(), each board only on the one machine that holds it (fleet.services.holder)."""
+    by_serial = {}
+    for entry in named:
+        by_serial.setdefault(entry[3], []).append(entry)
+    for serial, entries in by_serial.items():
+        held = holder([machine for machine, *_ in entries], serial)
+        yield next(entry for entry in entries if entry[0] is held)
+
+
 def reported(usb_serials=None):
     """{usb_serial: Reported} of every Tiny Tapeout board a registered Pi's boot check reported: the boards of
     each Pi's last report that named any (fleet.services.reporting_machines), `current` when the boot the Pi
@@ -213,13 +226,16 @@ def reported(usb_serials=None):
     moved from a Pi that keeps running is on the Pi it was moved to, and stays there while that Pi restarts,
     is power-cycled or stops: the Pi it left still names it in a boot it is still running, and that older
     word never wins it back. Only a newer check does (a board put back without a restart is found at its
-    Pi's next check).
+    Pi's next check). Where the gateway names the port of what a Pi says (fleet.ports), a Pi cannot take a board by
+    naming it: the board stays where it was until that Pi has let go of it (fleet.services.holder).
 
     `usb_serials`: those boards only, from only the machines whose reports could name them (fleet.services.naming),
     each still placed against every Pi that named it."""
     boards = {}
     best = {}
     named = _named() if usb_serials is None else _named(naming(usb_serials)) if usb_serials else ()
+    if port_prefix_on():
+        named = _held(named)
     for machine, pi, last, serial in named:
         if usb_serials is not None and serial not in usb_serials:
             continue

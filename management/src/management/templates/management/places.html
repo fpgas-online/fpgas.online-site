@@ -1,0 +1,24 @@
+{% extends "management/base.html" %}
+{% load static %}
+{% comment %} /fleet/<serial>/ for a serial that more than one switch port has reported: which machine is meant is not for the site to choose (fleet/ports.py). {% endcomment %}
+{% block title %}{{ serial }}: {{ places|length }} records &mdash; Management &mdash; fpgas.online{% endblock %}
+{% block extra_head %}<script src="{% static 'management/table.js' %}" defer></script>{% endblock %}
+{% block body %}
+<h1>Serial <span class="mgmt-mono">{{ serial }}</span>: {{ places|length }} records</h1>
+{% if conflict %}<p class="mgmt-errors"><strong>Conflict:</strong> {{ conflict }} switch ports report this serial number now. The serial number is what a Raspberry Pi says of itself. The port is what the gateway says.</p>{% endif %}
+<div class="mgmt-scroll"><table class="mgmt-table mgmt-fit mgmt-striped mgmt-sortable">
+  <thead><tr><th scope="col" title="the switch port that the gateway says the messages came from; none: from before the gateway named ports">From port</th><th scope="col" class="mgmt-checkhead" title="{{ head_titles.state }}">State</th><th scope="col" class="mgmt-checkhead" title="whether it checks in now">Checks in</th><th scope="col" title="history: the same Pi's record from before the gateway named its port">Record</th><th scope="col" title="the Pi's label, from its registration">Pi</th><th scope="col" title="{{ head_titles.board }}">Board</th><th scope="col" title="{{ head_titles.seen }}">Seen</th></tr></thead>
+  <tbody>
+  {% for p in places %}<tr>
+    <td><a href="{{ p.url }}">{{ p.machine.verified_port|default:"none" }}</a></td>
+    <td class="mgmt-mark mgmt-state-{{ p.host.condition }}" title="{{ p.host.condition_title }}{% if p.host.why %}: {{ p.host.why }}{% endif %}">{{ p.mark }}<span class="mgmt-sr"> {{ p.host.condition_title }}</span></td>
+    <td class="mgmt-mark">{% if p.live %}<span class="mgmt-test-pass">✓</span><span class="mgmt-sr"> yes</span>{% else %}<span class="mgmt-test-fail">✗</span><span class="mgmt-sr"> no</span>{% endif %}</td>
+    <td>{% if p.machine.replaced %}history{% else %}current{% endif %}</td>
+    <td>{{ p.label }}</td>
+    <td>{{ p.host.board_type }}</td>
+    <td data-sort="{{ p.seen_sort }}">{{ p.seen }}</td>
+  </tr>
+  {% endfor %}</tbody>
+</table></div>
+<p><a href="{{ fleet_url }}">All Raspberry Pis</a></p>
+{% endblock %}

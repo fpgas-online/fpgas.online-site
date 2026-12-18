@@ -263,12 +263,13 @@ def test_board_links_reject_dangerous_schemes(c, boards):
     assert 'href="https://example.invalid/a"' in html
 
 
-def test_board_page_video_js_has_sri(c, boards):
+def test_board_page_video_js_is_our_own_copy_with_sri(c, boards):
     html = c.get("/board/tt06/").content.decode()
-    tags = [line for line in html.splitlines() if "vjs.zencdn.net" in line]
-    assert tags
+    tags = [line for line in html.splitlines() if "videojs/8.4.0/" in line]
+    assert len(tags) == 2
     for tag in tags:
-        assert 'integrity="sha384-' in tag
+        assert '"/static/videojs/8.4.0/video' in tag and 'integrity="sha384-' in tag
+    assert "vjs.zencdn.net" not in html and "fonts.googleapis.com" not in html
 
 
 def test_index_orders_fpga_section_before_kianv(c, boards):

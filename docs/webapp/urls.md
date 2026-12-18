@@ -28,7 +28,7 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 |---|---|---|
 | `/` | nginx | Redirects to `/fpgas`, which redirects to `/fpgas/` |
 | `/fpgas/` | `pibfpgas` | The list of the offered boards |
-| `/fpgas/HOST.html` | `pibfpgas` | The board's page. When the list does not show that Pi: a page with status 404 that says whether the board is restarting, is being checked or did not pass its check, or that no board has this address. While the board may come back by itself, the page reloads every 30 seconds, until 15 minutes after the Pi stopped or started, or its network connection came up |
+| `/fpgas/HOST.html` | `pibfpgas` | The board's page. When the list does not show that Pi: a page with status 404 that says whether the board is restarting, is being checked or did not pass its check, or that no board has this address. While the board may come back by itself, the page reloads every 30 seconds, until 15 minutes after the Pi stopped or started, or its network connection came up. When it does not come back by itself (silent for longer, check failed or never ended) the page has a Reset |
 | `/fpgas/tt.html` | `pibfpgas` | Redirects to `/fpgas/` |
 | `/pibup/upload?host=HOST` | `pibup` | The upload form; a POST copies the file, at most 64 MB, into `Uploads` on the Pi. It answers a redirect to the next row, or [JSON](#answers-of-pibupupload) |
 | `/pibup/success?host=HOST` | `pibup` | The page shown after an upload from a browser without JavaScript: the board's page sends the file itself and stays open |
@@ -39,7 +39,7 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 | `/snmp/link` | `snmp_switch` | Enables or disables the port's link |
 | `/fleet/` | `management` | The registered Pis, each with its board and its boot check |
 | `/fleet/registry.json` | `management` | The same Pis, for programs |
-| `/fleet/SERIAL/` | `management` | One Pi's page; 404 for a serial number that has not registered |
+| `/fleet/SERIAL/` | `management` | One Pi's page; 404 for a serial number that has not registered. Where [the gateway names the port of each message](../verify-events.md#messages-stamped-with-their-switch-port), this and the addresses below it take `?port=HOST` |
 | `/fleet/SERIAL/machine.json` | `management` | The same Pi, for programs |
 | `/fleet/SERIAL/rpi-hwid.json` | `fleet` | The input for the Pi's labels, as a download |
 | `/fleet/SERIAL/label.png?id=ID`, `/fleet/SERIAL/label.pdf?id=ID` | `fleet` | One of the Pi's labels, as an image or as the PDF to print |

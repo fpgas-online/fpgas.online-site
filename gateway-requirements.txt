@@ -1,0 +1,64 @@
+# Made from uv.lock by scripts/gateway_requirements.py; do not edit it by hand. The gateways install exactly this, with
+# `pip install --no-deps` (issue #235): how to take a newer package is in docs/webapp/deploy.md.
+asgiref==3.13.0
+async-timeout==5.0.1 ; python_full_version < '3.11.3'
+attrs==26.1.0
+autobahn==26.11.2
+automat==25.4.16
+bcrypt==5.1.0
+cbor2==5.9.0 ; platform_python_implementation == 'PyPy'
+cbor2==6.3.0 ; platform_python_implementation != 'PyPy'
+certifi==2026.11.20
+cffi==2.1.1
+channels==4.3.2
+channels-redis==4.3.0
+charset-normalizer==3.5.3
+click==8.5.1
+constantly==23.10.4
+cryptography==51.0.1
+cssselect2==0.10.1
+daphne==4.2.3
+django==5.2.20 ; python_full_version < '3.12'
+django==6.1.4 ; python_full_version >= '3.12'
+fpgas-online-poe @ git+https://github.com/fpgas-online/fpgas.online-poe.git@4c4a4590b2b9fc1508dc5b4ac780a77e143d4c5a
+gunicorn==26.2.0
+h11==0.16.0
+hyperlink==21.0.0
+idna==3.22
+incremental==24.11.0
+invoke==3.0.3
+lxml==6.2.1
+msgpack==1.2.4
+packaging==26.4
+paho-mqtt==2.2.0
+paramiko==5.1.0
+pillow==13.0.0
+pyasn1==0.6.5
+pycparser==3.12 ; implementation_name != 'PyPy'
+pynacl==1.6.2
+pyopenssl==26.5.1
+pypdfium2==5.15.2
+pysnmp==7.1.32 ; python_full_version < '3.11.5'
+pysnmp==7.1.36 ; python_full_version >= '3.11.5'
+python-netgear-switch-library==0.1.post49
+pyyaml==6.0.4
+redis==8.2.0
+reportlab==5.1.3
+requests==2.34.2
+rpi-hwid==0.0.post659
+segno==1.6.6
+service-identity==26.1.0
+spiflash==0.0.post251
+sqlparse==0.6.1
+svglib==2.5.0
+tinycss2==1.5.1
+twisted==26.10.0
+txaio==26.11.1
+typing-extensions==4.16.0
+tzdata==2026.6 ; sys_platform == 'win32'
+u-msgpack-python==2.9.0 ; platform_python_implementation != 'CPython'
+ujson==6.1.0
+urllib3==2.8.0
+uvicorn==0.52.4
+webencodings==0.6.1
+zope-interface==8.7
