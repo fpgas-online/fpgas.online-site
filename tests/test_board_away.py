@@ -4,7 +4,9 @@ a 404, and always a page that says what is going on and leads on."""
 import datetime
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from fleet.models import GatewayRecord, Machine
 from fleet.services import RESTART_WITHIN
@@ -282,3 +284,142 @@ def test_an_unknown_address_under_the_tiny_tapeout_name_is_a_page_of_that_site(s
     html = response.content.decode()
     assert response.status_code == 404 and "There is no page at this address" in html
     assert 'class="tt-header"' in html and 'href="/fpgas/"' not in html and 'href="https://fpgas.online/"' in html
+
+
+def test_the_list_names_the_boards_that_are_probably_back_in_minutes(c, settings):
+    """Issue #250: who pressed Reset looks for the board there."""
+    def line():
+        html = c.get("/fpgas/").content.decode()
+        return html.split('<p id="not-ready">')[1].split("</p>")[0] if "not-ready" in html else ""
+
+    m = acorn()
+    assert line() == "", "it is offered"
+    assert "Every board below passed" in c.get("/fpgas/").content.decode()
+    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
+    assert line().endswith(f'<a href="{HOST}.html">acorn-holly</a> (not answering just now).')
+    assert "Every board below passed" not in c.get("/fpgas/").content.decode(), "there is none"
+    Machine.objects.filter(pk=m.pk).update(online=True, last_seen=timezone.now(), last_boot_id="b2")
+    assert line().endswith("(starting).")
+    verifying(m)
+    assert line().endswith("(being checked).")
+    settings.SETUP_PORT = 46
+    assert line() == ""
+
+
+@pytest.mark.parametrize("why", ["switched off", "never ended", "failed"])
+def test_the_list_names_no_board_that_waiting_does_not_help(c, why):
+    if why == "switched off":
+        acorn(online=False, last_seen=ago(days=1))
+    else:
+        m = acorn(last_boot_id="b2")
+        verifying(m, minutes=-40)
+        if why == "failed":
+            verified(m, "fail", minutes=-36)
+    assert "not-ready" not in c.get("/fpgas/").content.decode()
+
+
+def test_the_list_names_no_board_of_the_tiny_tapeout_site_and_none_without_a_name(c):
+    chip = {"chip": "asic", "shuttle": "tt07", "usb_serial": "de641070db746f27"}
+    for m in (verified_pi("pi-sw2-p7", ("tt", "tt-asic", chip), serial="tt"), machine("new", "pi-sw2-p8")):
+        Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
+    assert "not-ready" not in c.get("/fpgas/").content.decode()
+
+
+@pytest.mark.parametrize("hostname", ["javascript:alert(1)//", "new-pi", "pi-sw2-p046"])
+def test_the_list_links_only_what_can_be_a_boards_address(c, hostname):
+    """A Pi says its hostname itself."""
+    Machine.objects.filter(pk=acorn().pk).update(hostname=hostname, last_boot_id="b2")
+    html = c.get("/fpgas/").content.decode()
+    assert "not-ready" not in html and hostname not in html
+
+
+def test_a_board_that_was_moved_is_named_once(c):
+    acorn(online=False, last_seen=ago(minutes=5))
+    verified_pi("pi-sw2-p9", ACORN, serial="its-new-pi")
+    html = c.get("/fpgas/").content.decode()
+    assert "acorn-holly</h1>" in html and "not-ready" not in html
+
+
+def test_the_lists_queries_do_not_grow_with_the_boards_that_are_away(c, django_assert_num_queries):
+    def away_pis(ports):
+        for port in ports:
+            board = ("acorn", "cle-215+", {"dna": f"0x{port:016x}"})
+            m = verified_pi(f"pi-sw2-p{port}", board, serial=f"pi{port}")
+            Machine.objects.filter(pk=m.pk).update(last_boot_id="b2")
+
+    away_pis(range(1, 3))
+    with CaptureQueriesContext(connection) as two:
+        assert c.get("/fpgas/").content.decode().count("(starting)") == 2
+    away_pis(range(3, 23))
+    with django_assert_num_queries(len(two)):
+        assert c.get("/fpgas/").content.decode().count("(starting)") == 22
+
+
+def not_ready_line(c):
+    html = c.get("/fpgas/").content.decode()
+    return html.split('<p id="not-ready">')[1].split("</p>")[0] if "not-ready" in html else ""
+
+
+@pytest.mark.parametrize("result", ["fail", None])
+def test_a_board_reset_while_its_pi_still_counts_as_checked_in_is_named_in_the_list(c, result):
+    """Who pressed Reset on a board whose check failed or never ended, and went back to the list, finds it there: its
+    Pi counts as checked in for some minutes more, but its port came up after it was last heard."""
+    m = acorn(last_boot_id="b2", booted_at=ago(minutes=40))
+    verifying(m, minutes=-39)
+    if result:
+        verified(m, result, minutes=-35)
+    assert not_ready_line(c) == "", "waiting does not help it"
+    Machine.objects.filter(pk=m.pk).update(last_seen=ago(minutes=1))
+    link(m, "up", seconds=20)
+    assert "acorn-holly is not answering just now" in page(c)
+    assert not_ready_line(c).endswith(f'<a href="{HOST}.html">acorn-holly</a> (not answering just now).')
+
+
+def _reset_after_a_failed_check(m):
+    verified(m, "fail", minutes=-35)
+    Machine.objects.filter(pk=m.pk).update(last_seen=ago(minutes=1))
+    link(m, "up", seconds=20)
+
+
+def _reset_after_a_check_that_never_ended(m):
+    Machine.objects.filter(pk=m.pk).update(last_seen=ago(minutes=1))
+    link(m, "up", seconds=20)
+
+
+def _failed(m):
+    verified(m, "fail", minutes=-35)
+
+
+def _silent_a_minute(m):
+    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
+
+
+def _silent_a_minute_with_its_port_up(m):
+    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=ago(minutes=1))
+    link(m, "up", seconds=20)
+
+
+def _started_again(m):
+    Machine.objects.filter(pk=m.pk).update(last_boot_id="b3", booted_at=timezone.now(), last_seen=timezone.now())
+
+
+def _checked_again(m):
+    _started_again(m)
+    verifying(m, boot_id="b3")
+
+
+@pytest.mark.parametrize("then", [
+    _reset_after_a_failed_check, _reset_after_a_check_that_never_ended, _failed, lambda m: None, _silent_a_minute,
+    _silent_a_minute_with_its_port_up, _started_again, _checked_again,
+], ids=lambda then: getattr(then, "__name__", "").strip("_") or "stuck")
+def test_the_page_and_the_list_say_the_same_of_a_board(c, then):
+    """The list names a board exactly when its page waits for it, in the words of its page (away_states())."""
+    m = acorn(last_boot_id="b2", booted_at=ago(minutes=40))
+    verifying(m, minutes=-39)
+    then(m)
+    state = c.get(PAGE).context["state"]
+    named = {board["hostname"]: board["state"] for board in away.not_ready([])}
+    if state in away.WAITING:
+        assert named == {HOST: state}
+    else:
+        assert named == {}

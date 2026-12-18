@@ -452,9 +452,19 @@ def fpga_checks(machines=None):
 def busy_since(pi):
     """When the Pi of that machine id began what it is doing while its board is not offered yet: its start, or its boot
     check when that was run again later. None when it has said neither."""
-    check = BootEvent.objects.filter(machine=pi, stage="fpga-verifying").order_by("-id").first()
-    times = [Machine.objects.get(pk=pi).booted_at, check and check.ts]
-    return max((time for time in times if time is not None), default=None)
+    return busy_since_each([pi])[pi]
+
+
+def busy_since_each(pis):
+    """busy_since() of each of those machine ids, by id, in two queries."""
+    newest = BootEvent.objects.filter(machine__in=pis, stage="fpga-verifying").order_by().values("machine") \
+        .annotate(newest=Max("id")).values("newest")
+    times = {pi: [] for pi in pis}
+    for machine, began in (*Machine.objects.filter(pk__in=pis).values_list("pk", "booted_at"),
+                           *BootEvent.objects.filter(id__in=newest).values_list("machine", "ts")):
+        if began is not None:
+            times[machine].append(began)
+    return {pi: max(said, default=None) for pi, said in times.items()}
 
 
 LINK_DOWN = datetime.timedelta(minutes=1)  # longer than the link of a Pi that starts is down for
@@ -465,8 +475,23 @@ def link_up_since(pi, last_seen, now):
     probably starting: the port came up (its power was cut and restored, usually) within RESTART_WITHIN and has not
     gone down again. None otherwise, and when the port came up in the RESTART_WITHIN before that as well: the Pi has had
     its time to start, or starts over and over."""
-    said = list(GatewayRecord.objects.filter(machine=pi, kind="port", at__gt=max(last_seen, now - 2 * RESTART_WITHIN),
-                                             at__lte=now).order_by("at", "id"))
+    return link_up_since_each({pi: last_seen}, now)[pi]
+
+
+def link_up_since_each(last_seen, now):
+    """link_up_since() of many Pis at once, in one query whatever their number: {machine id: when its port came up, or
+    None}. `last_seen`: {machine id: when that Pi was last heard}."""
+    said = {pi: [] for pi in last_seen}
+    if last_seen:
+        for record in GatewayRecord.objects.filter(machine__in=list(last_seen), kind="port",
+                                                    at__gt=now - 2 * RESTART_WITHIN, at__lte=now).order_by("at", "id"):
+            if record.at > last_seen[record.machine_id]:
+                said[record.machine_id].append(record)
+    return {pi: _link_up(records, now) for pi, records in said.items()}
+
+
+def _link_up(said, now):
+    """link_up_since() from the records of that port since the Pi was last heard, oldest first."""
     ups = [record.at for record in said if record.doc["link"] in ("up", "bounced")]
     if not ups or now - ups[0] > RESTART_WITHIN:
         return None
