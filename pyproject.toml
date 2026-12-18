@@ -9,9 +9,9 @@ description = "Django web application for fpgas.online"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-# The gateway installs this package with pip, which takes the newest release of each that this list allows and reads no
-# lock file. So each has an upper limit: the newest major version (for Django: feature version) that the tests run on,
-# which is the one in uv.lock. To raise one, `uv lock --upgrade` and let the tests run (issue #210).
+# A gateway does not read this list: it installs gateway-requirements.txt, which is uv.lock as a pip file (issue #235).
+# Anyone else's pip does, and takes the newest release that it allows. So each has an upper limit: the newest major version
+# (for Django: feature version) that the tests run on, which is the one in uv.lock (issue #210).
 dependencies = [
     "django>=4.2,<6.2",
     "channels[daphne]>=4.0,<5",
@@ -32,8 +32,16 @@ dependencies = [
 ]
 
 [dependency-groups]
+# what a gateway runs the site with, beside the site itself. In the tests' environment too, so a gateway gets the
+# versions that the tests ran with.
+gateway = [
+    "channels-redis>=4.3.0,<5",
+    "daphne>=4.2,<5",
+    "gunicorn>=26,<27",
+    "uvicorn>=0.52,<0.53",
+]
 dev = [
-    "channels-redis>=4.3.0",
+    {include-group = "gateway"},
     "pytest>=8",
     "pytest-django>=4.8",
     "ruff>=0.6",

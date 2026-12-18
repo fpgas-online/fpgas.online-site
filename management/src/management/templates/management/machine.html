@@ -8,7 +8,7 @@
    (power-button.js); a pushed link change draws at once (switch-events.js). A Pi moved to another port: the page is
    drawn afresh. The page is complete without this. */
 (function () {
-  var url = "{{ switches_json_url }}", serial = "{{ machine.serial|escapejs }}";
+  var url = "{{ switches_json_url }}", serial = "{{ machine.serial|escapejs }}"{% if stamped %}, stamp = "{{ machine.verified_port|escapejs }}"{% endif %};
   var anchor = "switch-{{ switch_port.anchor }}", buttons = null, pushed = null;
   function say(text) { var p = document.getElementById("mgmt-live"); p.textContent = text; p.hidden = !text; }
   function update(d) {
@@ -16,7 +16,7 @@
     d.switches.forEach(function (s, n) {
       if ("switch-" + (s.index !== null ? s.index : n) !== anchor) { return; }
       s.ports.forEach(function (p) {
-        if (p.machines.some(function (m) { return m.serial === serial; })) { found = {s: s, p: p}; }
+        if (p.machines.some(function (m) { return m.serial === serial{% if stamped %} && m.verified_port === stamp{% endif %}; })) { found = {s: s, p: p}; }
       });
     });
     var row = box && box.querySelector("tbody tr");
@@ -72,7 +72,8 @@
     <tr><th scope="row" title="{{ head_titles.boot_check }}"><a class="mgmt-goto" href="#boot-checks">Boot check</a><a class="mgmt-doc" href="{{ boot_check_docs }}" title="Boot check: what it checks, in the docs" aria-label="Boot check in the docs">?</a></th><td title="{{ boot.title }}"><span class="{{ boot.cls }}">{{ boot.mark }}</span><span class="mgmt-sr"> {{ boot.title }}</span></td></tr>
     <tr><th scope="row" title="{{ head_titles.check_ran }}"><a class="mgmt-goto" href="#boot-checks">Check ran</a><a class="mgmt-doc" href="{{ check_ran_docs }}" title="Check ran: what it checks, in the docs" aria-label="Check ran in the docs">?</a></th><td>{{ checked|default:"–" }}</td></tr>
     <tr><th scope="row" title="the host name it booted with"><a class="mgmt-goto" href="#network">Host name</a></th><td>{{ machine.hostname|default:"–" }}</td></tr>
-    {# "badge online" and the boot id below are read by fpgas.online-infra ansible/verify-pi.yml (this boot registered); its form changes with fpgas.online-infra#297 #}
+{% if stamped %}    <tr><th scope="row" title="the switch port that the gateway says this Pi's messages come from">Reported from port</th><td>{% if machine.verified_port %}{{ machine.verified_port }}{% else %}–{% endif %} <a href="{{ places_url }}" title="every switch port that has reported this serial number">all</a></td></tr>
+{% endif %}    {# "badge online" and the boot id below are read by fpgas.online-infra ansible/verify-pi.yml (this boot registered); its form changes with fpgas.online-infra#297 #}
     <tr><th scope="row" title="whether its last status said it is online"><a class="mgmt-goto" href="#events">Online</a></th><td><span class="badge {% if machine.online %}online{% else %}offline{% endif %}">{% if machine.online %}online{% else %}offline{% endif %}</span></td></tr>
     <tr><th scope="row" title="{{ registration_title }}"><a class="mgmt-goto" href="#registrations">First registered</a></th><td>{{ first_seen }}</td></tr>
     <tr><th scope="row" title="{{ boot_title }}"><a class="mgmt-goto" href="#events">Boot</a></th><td><code>{{ machine.last_boot_id|default:"–" }}</code></td></tr>

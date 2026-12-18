@@ -18,7 +18,7 @@ from management.views import switches
 from snmp_switch.dashboard import PortView, SwitchView
 from ttsite.models import Board
 
-from fleet import consumer
+from fleet import consumer, ports
 from tests.fleet_pis import verified_detail
 
 NOW = datetime.datetime(2026, 12, 12, 5, 0, tzinfo=datetime.timezone.utc)
@@ -58,17 +58,21 @@ def _at(ago):
 
 
 class Broker:
-    """Sends the consumer one message at a time, `ago` minutes before NOW."""
+    """Sends the consumer one message at a time, `ago` minutes before NOW. `stamped`: a Pi's messages come with the
+    stamp of the port its registration names, and with none when that is no port's plain name (fleet.ports)."""
 
-    def __init__(self, site):
-        self.site, self.macs = site, {}
+    def __init__(self, site="welland", stamped=False):
+        self.site, self.macs, self.stamped, self.stamps = site, {}, stamped, {}
 
     def send(self, ago, topic, doc, retained=False):
+        stamp = self.stamps.get(topic.split("/")[1], "") if topic.startswith("pi/") else ""
         with clock(ago):
-            return consumer.dispatch(f"fpgas/{self.site}/{topic}", json.dumps(doc).encode(), retained)
+            return consumer.dispatch(f"{stamp}fpgas/{self.site}/{topic}", json.dumps(doc).encode(), retained)
 
     def register(self, ago, serial, hostname, revision=PI5, kinds=(), **more):
         mac = self.macs.setdefault(serial, f"2c:cf:67:00:00:{len(self.macs) + 1:02x}")
+        if self.stamped and serial.isalnum() and ports.PORT.fullmatch(hostname):
+            self.stamps[serial] = f"port/{hostname}/"
         doc = {"schema": 1, "connection": {"site": self.site, "hostname": hostname},
                "machine": {"serial": serial, "macs": {"eth0": mac}, **({"revision_code": revision} if revision else {}),
                            **more.pop("machine", {})},
@@ -118,9 +122,10 @@ def network_state(ago, serial, **changes):
             **changes}
 
 
-def build(site="welland"):
-    """The whole fleet, its gateway records and the Tiny Tapeout catalogue."""
-    b = Broker(site)
+def build(site="welland", stamped=False):
+    """The whole fleet, its gateway records and the Tiny Tapeout catalogue. `stamped`: as Broker's, which needs the
+    setting on."""
+    b = Broker(site, stamped)
     b.beat(70, ACORN)  # before it ever registered: dropped, and logged
     b.pi(ACORN, 1, 10, ("acorn", "cle-215+", DNA), peripherals={"cameras": ["ov5647"]}, report={
         "board0_tests": "pcie-link=pass jtag=pass ddr=pass", "board0_planned": "pcie-link jtag ddr uart"},
@@ -216,9 +221,8 @@ def switch_views():
             for index in (1, 2)]
 
 
-def install(settings, monkeypatch, tmp_path, site="welland"):
-    """The fleet at the site of that name, its two switches read and its boards' daemons answering: [(serial,
-    hostname)]."""
+def prepare(settings, monkeypatch, tmp_path, site="welland"):
+    """The settings of the site of that name, the fleet's two switches read and its boards' daemons answering."""
     settings.SETUP_PORT, settings.MANAGEMENT_SITE_NAME = SETUP_PORT, site
     settings.MANAGEMENT_TIME_ZONE = "Australia/Adelaide"
     inventory = {i: SimpleNamespace(index=i, access_ports=40, gateway_trunk_port=47, downstream_trunk_ports=(50,),
@@ -231,6 +235,12 @@ def install(settings, monkeypatch, tmp_path, site="welland"):
     monkeypatch.setattr("ttsite.daemon.designs", lambda board: (200, {"ip": board.ip}))
     # the CSRF token of a page with a form, the same in two answers
     monkeypatch.setattr("django.middleware.csrf.get_random_string", lambda length, allowed_chars: "x" * length)
+
+
+def install(settings, monkeypatch, tmp_path, site="welland"):
+    """The fleet at the site of that name, its two switches read and its boards' daemons answering: [(serial,
+    hostname)]."""
+    prepare(settings, monkeypatch, tmp_path, site)
     build(site)
     return list(Machine.objects.order_by("pk").values_list("serial", "hostname"))
 

@@ -36,8 +36,10 @@ from dataclasses import dataclass, field
 from django.db.models import OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from django.utils.dateparse import parse_datetime
-from fleet.models import BootEvent, GatewayRecord, Machine
+from fleet.models import BootEvent, GatewayRecord
 from fleet.services import gateway_acks, latest_gateway_ack
+
+from fleet import ports
 
 log = logging.getLogger(__name__)
 STAGE = "network-state"
@@ -279,7 +281,7 @@ def newest():
     Records of no registered machine (GatewayRecord.machine None) are never counted."""
     events = BootEvent.objects.filter(machine=OuterRef("pk"), stage=STAGE).order_by("-id").values("pk")
     current = events.filter(boot_id=OuterRef("last_boot_id")).exclude(boot_id="")[:1]
-    machines = list(Machine.objects.annotate(
+    machines = list(ports.rows().annotate(
         event_id=Coalesce(Subquery(current), Subquery(events[:1])), gateway_id=_gateway_acks(),
     ).values_list("pk", "last_boot_id", "event_id", "gateway_id"))
     event_ids = [e for _, _, e, _ in machines if e is not None]

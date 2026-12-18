@@ -28,7 +28,7 @@ from fleet.services import (
 )
 from fleet.timeago import ago_time, exact
 
-from fleet import hwid, jsonview, labelart
+from fleet import hwid, jsonview, labelart, ports
 
 from .. import check_docs, check_groups, e2e, fpga, localtime, netconsole, network, rootbuild, states
 from . import switches
@@ -48,7 +48,7 @@ from .fpgas import (
     plan,
     root_cell,
 )
-from .index import _url
+from .index import _machine_url, _url
 
 DOCS = "https://docs.fpgas.online/en/latest/"
 NOT_APPLICABLE_SORT = NOT_APPLICABLE[2]
@@ -294,7 +294,9 @@ def _label_images(made, png, pdf):
     label URLs are (pib/urls.py): a label with nowhere to be shown is a fault, said, never a missing picture."""
     if made and not (png and pdf):
         raise ImproperlyConfigured("the device page is served where the label URLs (fleet.urls) are not")
-    return [(m.title, f"{png}?{urlencode({'id': m.id})}", f"{pdf}?{urlencode({'id': m.id})}") for m in made]
+    # the machine's own address may name its port already (fleet.ports.query)
+    return [(m.title, *(f"{url}{'&' if '?' in url else '?'}{urlencode({'id': m.id})}" for url in (png, pdf)))
+            for m in made]
 
 
 def _t(value):
@@ -332,17 +334,32 @@ def _exact(moment):
     return "–" if moment is None else format_html('<time datetime="{}">{}</time>', moment.isoformat(), exact(moment))
 
 
-def _entry(serial):
-    return Machine.objects.select_related("latest_snapshot").filter(serial=serial).first()
-
-
 def machine(request, serial):
-    entry = _entry(serial)
+    """The page of the machine with this serial number: where more than one switch port has reported it, of the one that
+    `?port=` names, and without that a list of them (fleet.ports: any Pi can claim any serial number)."""
+    port = request.GET.get("port")
+    if ports.port_prefix_on() and port is None and len(places := list(ports.places(serial))) > 1:
+        with timezone.override(localtime.zone()):
+            return _places(request, serial, places)
+    entry = ports.one(serial, port)
     if entry is None:
         return render(request, "management/unknown.html", {"serial": serial, "fleet_url": _url(request, "fleet-list")},
                       status=404)
     with timezone.override(localtime.zone()):
         return _page(request, _facts(request, entry))
+
+
+def _places(request, serial, places):
+    """The list of the rows of one serial number, each a link to its own page."""
+    hosts = {host.machine.pk: host for host in fpga.hosts(machines=[m.pk for m in places])}
+    live = [m for m in places if hosts[m.pk].checked_in and not m.replaced]
+    return render(request, "management/places.html", {
+        "serial": serial, "fleet_url": _url(request, "fleet-list"), "head_titles": HEAD_TITLES,
+        "conflict": len(live) if len(live) > 1 else 0,
+        "places": [{"machine": m, "host": hosts[m.pk], "url": _machine_url(request, "fleet-detail", m),
+                    "live": hosts[m.pk].checked_in, "label": fpga.pi_label(m), "seen": _when(m.last_seen),
+                    "seen_sort": int(m.last_seen.timestamp()), "mark": states.MARKS[hosts[m.pk].condition]}
+                   for m in places]})
 
 
 UNKNOWN = "no host with this serial has registered"
@@ -397,7 +414,7 @@ def _facts(request, entry, events_limit=None, page=True):
         made, refused = labelart.made(built.document)
     except hwid.label_input.InputError as exc:  # build() makes documents rpi-hwid takes; the last guard (§35)
         missing, made, refused = [("document", exc.problems)], [], []
-    png, pdf = _url(request, "fleet-label-png", entry.serial), _url(request, "fleet-label-pdf", entry.serial)
+    png, pdf = _machine_url(request, "fleet-label-png", entry), _machine_url(request, "fleet-label-pdf", entry)
     offered, why, visitor_page = _offer(host, now, _visitor_pages(request, host))
     observed = fpga.seen_ports([entry.pk]).get(entry.pk)
     port, port_title, _, port_note = _port(host, observed)
@@ -461,7 +478,9 @@ def _page(request, facts):
                    for label, fields in facts.missing for field in fields],
         "notes": [note for note in facts.notes if note.wrong],
         "label_facts": list({note.about: note for note in facts.notes if not note.wrong}.values()),
-        "label_input": _url(request, "fleet-label-input", entry.serial),
+        "label_input": _machine_url(request, "fleet-label-input", entry),
+        # the gateway's word for where it is, where the gateway gives one; the link names every port of this serial
+        "stamped": ports.port_prefix_on(), "places_url": _url(request, "fleet-detail", entry.serial),
         # the labels rpi-hwid makes from what the Pi sent, as images linking the PDF it prints (#141)
         "label_images": facts.label_images,
         "label_refusals": _refusals(facts),
@@ -575,7 +594,8 @@ def _document(request, facts, console_limit=None):
     port_row = facts.switch_port.get("row")
     return {
         "site": e2e.site_name(), "generated_at": network.utc(facts.now), "serial": entry.serial,
-        "page": _absolute(_url(request, "fleet-detail", entry.serial)),
+        **({"verified_port": _null(entry.verified_port)} if ports.port_prefix_on() else {}),
+        "page": _absolute(_machine_url(request, "fleet-detail", entry)),
         "machine": {
             "hostname": _null(entry.hostname), "label": fpga.pi_label(entry), "model": _null(fields.short),
             "model_full": _null(fields.model), "registered_model": _null(facts.registered),
@@ -618,7 +638,7 @@ def _document(request, facts, console_limit=None):
             "refusals": [{"kind": kind, "text": text} for kind, text in _refusals(facts)],
             "images": [{"title": title, "png": _absolute(png), "pdf": _absolute(pdf)}
                        for title, png, pdf in facts.label_images],
-            "label_input": _absolute(_url(request, "fleet-label-input", entry.serial)),
+            "label_input": _absolute(_machine_url(request, "fleet-label-input", entry)),
         },
         "network": _network_document(facts.net),
         "network_error": _null(facts.net_error),
@@ -715,6 +735,10 @@ def machine_json(request, serial):
     the same); "recorded" is the time inside the record's document ("at"). The lease's "acked_at" and "expires" are
     the record's, as UTC. Times the host stamped (events, checks, "changed") are the Pi's clock.
 
+    With FLEET_MQTT["port_prefix"] on, "verified_port" is the switch port the gateway stamped on what the machine says
+    (fleet.ports), null for none, and `?port=` asks for the machine of that port ("" for the one with none). Without it,
+    a serial number that more than one port has reported is 409 {"error", "ports": [each `?port=` there is]}.
+
     "console" holds at most the newest netconsole.LIMIT (300) lines of this boot that the gateway's receiver files
     hold: console=<n> keeps the newest n of those, never more. Its "count" is how many lines of this boot were read
     (more than "lines" holds when there were over 300); "partial" says older lines of this boot were not read."""
@@ -722,7 +746,10 @@ def machine_json(request, serial):
         response = JsonResponse({"error": "machine.json answers GET only"}, status=405)
         response["Allow"] = "GET, HEAD"
         return response
-    entry = _entry(serial)
+    try:
+        entry = ports.one(serial, request.GET.get("port"))
+    except ports.Several as exc:
+        return JsonResponse({"error": str(exc), "ports": exc.ports}, status=409)
     if entry is None:
         return JsonResponse({"error": UNKNOWN}, status=404)
     try:

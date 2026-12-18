@@ -8,7 +8,12 @@ from django.db import models
 
 
 class Machine(models.Model):
-    serial = models.CharField(max_length=32, unique=True)
+    """One machine on one switch port: a serial number is what a Pi says of itself, so a message that the gateway
+    stamped with its port (services.port_prefix_on) is about the row of that port and serial, and of no other."""
+    serial = models.CharField(max_length=32)
+    # the port the gateway stamped on this row's messages ("pi-sw2-p47"), "" for a row made by messages with no stamp.
+    # db_default: until a deploy restarts the services, the code from before this column still adds rows
+    verified_port = models.CharField(max_length=64, blank=True, default="", db_default="")
     site = models.CharField(max_length=32)
     hostname = models.CharField(max_length=64, blank=True)
     first_seen = models.DateTimeField(auto_now_add=True)
@@ -29,6 +34,7 @@ class Machine(models.Model):
 
     class Meta:
         ordering = ["site", "hostname", "serial"]
+        constraints = [models.UniqueConstraint(fields=["serial", "verified_port"], name="uniq_machine_serial_port")]
 
     def __str__(self):
         return f"{self.hostname or self.serial} @ {self.site}"
