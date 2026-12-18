@@ -475,8 +475,23 @@ def link_up_since(pi, last_seen, now):
     probably starting: the port came up (its power was cut and restored, usually) within RESTART_WITHIN and has not
     gone down again. None otherwise, and when the port came up in the RESTART_WITHIN before that as well: the Pi has had
     its time to start, or starts over and over."""
-    said = list(GatewayRecord.objects.filter(machine=pi, kind="port", at__gt=max(last_seen, now - 2 * RESTART_WITHIN),
-                                             at__lte=now).order_by("at", "id"))
+    return link_up_since_each({pi: last_seen}, now)[pi]
+
+
+def link_up_since_each(last_seen, now):
+    """link_up_since() of many Pis at once, in one query whatever their number: {machine id: when its port came up, or
+    None}. `last_seen`: {machine id: when that Pi was last heard}."""
+    said = {pi: [] for pi in last_seen}
+    if last_seen:
+        for record in GatewayRecord.objects.filter(machine__in=list(last_seen), kind="port",
+                                                    at__gt=now - 2 * RESTART_WITHIN, at__lte=now).order_by("at", "id"):
+            if record.at > last_seen[record.machine_id]:
+                said[record.machine_id].append(record)
+    return {pi: _link_up(records, now) for pi, records in said.items()}
+
+
+def _link_up(said, now):
+    """link_up_since() from the records of that port since the Pi was last heard, oldest first."""
     ups = [record.at for record in said if record.doc["link"] in ("up", "bounced")]
     if not ups or now - ups[0] > RESTART_WITHIN:
         return None

@@ -12,7 +12,7 @@ from fleet.services import (
     RESTART_WITHIN,
     busy_since,
     busy_since_each,
-    link_up_since,
+    link_up_since_each,
     machine_hosts,
     on_setup_port,
     reporting_machines,
@@ -63,6 +63,25 @@ def away_state(machine, since, tt_url, now=None, link_up=None):
     return CHECKING if machine["state"] else STARTING
 
 
+def away_states(machines, now):
+    """[(state, link_up)] of those machines, each a (machine, since, tt_url) as away_state() takes them; `link_up`: when
+    its port came up (link_up_since()), where its page says so, else None. A board's page and the list of boards both
+    ask here, so that they cannot say different things of one board. One query for the ports of all of them.
+
+    A Pi counts as checked in for some minutes after its power was cut (CHECKED_IN_WITHIN); the switch knows at once. So
+    for one that is STUCK or FAILED, a port that came up after the Pi was last heard is a new start: RESTARTING, and a
+    Reset now would cut it short."""
+    ups = link_up_since_each({machine["machine"]: machine["last_seen"] for machine, _, _ in machines}, now)
+    found = []
+    for machine, since, tt_url in machines:
+        link_up = ups[machine["machine"]]
+        state = away_state(machine, since, tt_url, now, None if machine["checked_in"] else link_up)
+        if state in (STUCK, FAILED) and link_up is not None:
+            state = RESTARTING
+        found.append((state, link_up if state == RESTARTING or not machine["checked_in"] else None))
+    return found
+
+
 def board_names(machine):
     """(the names of the Pi's boards as their labels give them, the address of the first one's page on the Tiny Tapeout
     site or ""), by the newest of its reports that named a board: from before it restarted, usually. The boards this
@@ -89,8 +108,8 @@ def not_ready(cards):
     "state"} of each, by name; `state` is one of WAITING. Somebody who pressed Reset looks for theirs there. `cards`:
     the boards the list offers; one that was moved is left to the Pi it is on now.
 
-    A Pi that was silent for longer than a restart takes comes in once it checks in. Its page knows earlier, by the
-    records of its port (link_up_since()), which would be one more query for every Pi that is switched off.
+    A Pi that was silent for longer than a restart takes comes in once it checks in; its page knows earlier, by the
+    records of its port. Each board is in the state its page gives it (away_states()).
 
     The number of queries does not depend on how many boards there are."""
     now = timezone.now()
@@ -102,10 +121,10 @@ def not_ready(cards):
     details = dict(BootEvent.objects.filter(pk__in=[machine["last_report"] for machine in waiting])
                    .values_list("pk", "detail"))
     offered = {card.title for card in cards if card.ids}
+    named = [(machine, *names_in(machine, details.get(machine["last_report"]))) for machine in waiting]
+    states = away_states([(machine, since[machine["machine"]], tt_url) for machine, _, tt_url in named], now)
     found = []
-    for machine in waiting:
-        name, tt_url = names_in(machine, details.get(machine["last_report"]))
-        state = away_state(machine, since[machine["machine"]], tt_url, now)
+    for (machine, name, _), (state, _) in zip(named, states, strict=True):
         if name and name not in offered and state in WAITING:
             found.append({"name": name, "hostname": machine["hostname"], "state": state})
     return sorted(found, key=lambda board: (board["name"], board["hostname"]))
@@ -124,14 +143,7 @@ def away(request, hostname, uploading=False):
     name, tt_url = board_names(machine)
     since = busy_since(pi)
     now = timezone.now()
-    link_up = None if machine["checked_in"] else link_up_since(pi, machine["last_seen"], now)
-    state = away_state(machine, since, tt_url, now, link_up)
-    if state in (STUCK, FAILED):
-        # its Pi counts as checked in for some minutes after the power was cut (CHECKED_IN_WITHIN); the switch knows at
-        # once. A port that came up after the Pi was last heard is a new start, and a Reset now would cut it short.
-        link_up = link_up_since(pi, machine["last_seen"], now)
-        if link_up is not None:
-            state = RESTARTING
+    [(state, link_up)] = away_states([(machine, since, tt_url)], now)
     return render(request, "visitor/away.html",
             {
                 "state": state,
