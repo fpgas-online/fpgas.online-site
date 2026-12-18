@@ -1,4 +1,34 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+/* Roboto (latin), served from fonts/ with its licence (SIL OFL 1.1): from @fontsource/roboto 5.3.1, as Google Fonts had
+   served it, so that no page loads anything from another host. Other scripts fall back to the system font. */
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url("fonts/roboto-latin-300-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/roboto-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/roboto-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/roboto-latin-700-normal.woff2") format("woff2");
+}
 :root {
   --tt-primary: #544ead;
   --tt-secondary: #8afbfd;

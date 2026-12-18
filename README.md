@@ -14,6 +14,8 @@ This is the web frontend that lets users interact with remote FPGA boards. It pr
 - [The URLs](docs/webapp/urls.md): what each URL does, what serves it, and what its answers mean.
 - [What a deploy does](docs/webapp/deploy.md): what is installed and written on the gateway, and what restarts.
 
+[Using a board](docs/using.md) is for a visitor: [the board page](docs/using/board-page.md), [the camera](docs/using/camera.md), [how to reset a board](docs/using/reset.md) and [how to reach a board with your own ssh client](docs/using/own-ssh-client.md).
+
 ## Which switch ports can be switched
 
 [The URLs](docs/webapp/urls.md#which-switch-ports-can-be-switched) says which ports the PoE endpoints (`/snmp/`) act on and how long a port is held. The rule is code: `pibfpgas/poe.py`, named by `SNMP_SWITCH_PORT_POLICY` in `pib/settings.py`. The hold times are `SNMP_SWITCH_ON_AFTER_OFF` and `SNMP_SWITCH_OFF_AFTER_ON`, which fpgas.online-poe reads.
@@ -96,7 +98,7 @@ pip install -e .
 
 ## Deployment
 
-The `site` role of [fpgas.online-infra](https://github.com/fpgas-online/fpgas.online-infra) installs the tip of `main` on the gateway; a merge alone deploys nothing. [What a deploy does](docs/webapp/deploy.md) says what is installed, where the settings live and what restarts.
+The `site` role of [fpgas.online-infra](https://github.com/fpgas-online/fpgas.online-infra) installs the tip of `main` on the gateway, with the package versions in `gateway-requirements.txt`; a merge alone deploys nothing. [What a deploy does](docs/webapp/deploy.md) says what is installed, where the settings live and what restarts.
 
 The wheel ships the `pib` project package (`settings.py`, `urls.py`, `asgi.py`, `asgi.base.py`) alongside the Django apps. `pib/local_settings.py` is gitignored and is never packaged -- it only ever exists on the deploy host. `tests/` is excluded from the wheel.
 
@@ -111,6 +113,7 @@ ttsite/src/ttsite/            Tiny Tapeout site
 fleet/src/fleet/              Registry of Pis, MQTT consumer, label files
 management/src/management/    Management pages and the Pis' pages
 docs/webapp.md, docs/webapp/  The web application's pages on docs.fpgas.online
+docs/using.md, docs/using/    What a visitor does with a board, on docs.fpgas.online
 manage.py                     Django management script
 pyproject.toml                Package configuration
 ```
