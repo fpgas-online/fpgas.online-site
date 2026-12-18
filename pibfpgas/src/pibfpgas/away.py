@@ -12,6 +12,8 @@ from fleet.services import (
     RESTART_WITHIN,
     busy_since,
     busy_since_each,
+    held,
+    held_words,
     link_up_since_each,
     machine_hosts,
     on_setup_port,
@@ -21,7 +23,7 @@ from fleet.timeago import said_ago_time
 from management.fpga import report_boards
 
 from .labels import label
-from .pis import Pi, shown_here
+from .pis import Pi, page_hold, shown_here
 
 # What can be said about a registered Pi whose board has no page now.
 RESTARTING = "restarting"  # stopped checking in a short while ago: a Reset does that
@@ -31,12 +33,14 @@ CHECKING = "checking"  # its boot check is running
 STUCK = "stuck"  # started longer ago than that takes, and its check has not ended
 FAILED = "failed"  # its boot check did not pass
 HIDDEN = "hidden"  # its check passed and found nothing that this site has a page for
+HELD = "held"  # it may work: somebody keeps it from visitors until a time (fleet.services.held)
 SETUP = "setup"  # on the site's setup port: never offered
 ELSEWHERE = "elsewhere"  # its board is on the Tiny Tapeout site, never on this one
 
 # The states that end by themselves: their page loads itself again until the board is back, or until a time below ends
 # the state.
 WAITING = (RESTARTING, STARTING, CHECKING)
+HELD_RELOAD_SECONDS = 300
 # The states a power cycle may end, and nothing else a visitor can do: their page has a Reset (issue #249).
 RESETTABLE = (GONE, STUCK, FAILED)
 
@@ -50,6 +54,8 @@ def away_state(machine, since, tt_url, now=None, link_up=None):
         return SETUP
     if tt_url and not any(shown_here(board) for board in machine["last_boards"]):
         return ELSEWHERE
+    if page_hold(machine["last_boards"], machine["holds"]) is not None:
+        return HELD
     if not machine["checked_in"]:
         return RESTARTING if link_up is not None or now - machine["last_seen"] <= RESTART_WITHIN else GONE
     if machine["state"] == "pass":
@@ -105,18 +111,21 @@ def names_in(machine, detail):
 
 def not_ready(cards):
     """The boards that will probably be offered again within minutes, for the list of boards: {"name", "hostname",
-    "state"} of each, by name; `state` is one of WAITING. Somebody who pressed Reset looks for theirs there. `cards`:
-    the boards the list offers; one that was moved is left to the Pi it is on now.
+    "state", "held"} of each, by name; `state` is one of WAITING, or HELD with "held" until when.
+    Somebody who pressed Reset looks for theirs there. `cards`: the boards the list offers; one that was moved is left
+    to the Pi it is on now.
 
     A Pi that was silent for longer than a restart takes comes in once it checks in; its page knows earlier, by the
     records of its port. Each board is in the state its page gives it (away_states()).
 
     The number of queries does not depend on how many boards there are."""
     now = timezone.now()
-    lately = set(Machine.objects.filter(last_seen__gte=now - RESTART_WITHIN).values_list("pk", flat=True))
-    # a hostname is what a Pi says of itself: only one that names a port can be an address here
+    lately = set(Machine.objects.filter(last_seen__gte=now - RESTART_WITHIN).values_list("pk", flat=True)) | set(held())
+    # a hostname is what a Pi says of itself: only one that names a port can be an address here. An offered Pi is
+    # not ready only when its page is held: a hold on its Tiny Tapeout board alone leaves the page offered
     waiting = [machine for machine in reporting_machines(lately)
-               if not machine["offered"] and Pi.from_hostname(machine["hostname"])]
+               if (not machine["offered"] or page_hold(machine["last_boards"], machine["holds"]) is not None)
+               and Pi.from_hostname(machine["hostname"])]
     since = busy_since_each([machine["machine"] for machine in waiting])
     details = dict(BootEvent.objects.filter(pk__in=[machine["last_report"] for machine in waiting])
                    .values_list("pk", "detail"))
@@ -125,8 +134,12 @@ def not_ready(cards):
     states = away_states([(machine, since[machine["machine"]], tt_url) for machine, _, tt_url in named], now)
     found = []
     for (machine, name, _), (state, _) in zip(named, states, strict=True):
-        if name and name not in offered and state in WAITING:
-            found.append({"name": name, "hostname": machine["hostname"], "state": state})
+        if name and name not in offered and state in (*WAITING, HELD):
+            hold = page_hold(machine["last_boards"], machine["holds"]) if state == HELD else None
+            found.append({"name": name, "hostname": machine["hostname"], "state": state,
+                          "held": held_words(hold) if hold else "", "hold": hold, "last": machine["last_report"]})
+    last = {board["hold"]: board["last"] for board in sorted(found, key=lambda board: board["last"]) if board["hold"]}
+    found = [board for board in found if board["last"] == last.get(board.pop("hold"), board["last"])]
     return sorted(found, key=lambda board: (board["name"], board["hostname"]))
 
 
@@ -144,9 +157,16 @@ def away(request, hostname, uploading=False):
     since = busy_since(pi)
     now = timezone.now()
     [(state, link_up)] = away_states([(machine, since, tt_url)], now)
+    hold = page_hold(machine["last_boards"], machine["holds"]) if state == HELD else None
+    reload_seconds = None
+    if state in WAITING:
+        reload_seconds = RELOAD_SECONDS
+    elif state == HELD:  # at its end; now and then before that, as it can be cleared
+        reload_seconds = min(max(int((hold.until - now).total_seconds()) + 1, RELOAD_SECONDS), HELD_RELOAD_SECONDS)
     return render(request, "visitor/away.html",
             {
                 "state": state,
+                "held": held_words(hold) if hold else "",
                 "waiting": state in WAITING,
                 "name": name or hostname,
                 "hostname": hostname,
@@ -155,7 +175,7 @@ def away(request, hostname, uploading=False):
                 "last_seen": said_ago_time(machine["last_seen"]) if state in (RESTARTING, GONE) else "",
                 "link_up": said_ago_time(link_up) if link_up is not None else "",
                 "since": said_ago_time(since) if state == STUCK else "",
-                "reload_seconds": RELOAD_SECONDS if state in WAITING and not uploading else None,
+                "reload_seconds": None if uploading else reload_seconds,
                 "tt_url": tt_url,
                 "uploading": uploading,
                 "pi": Pi.from_hostname(hostname) if state in RESETTABLE else None,

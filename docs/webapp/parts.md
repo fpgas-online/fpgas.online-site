@@ -197,3 +197,31 @@ fpgas.online-infra holds for ps1 differs from welland's in these points:
 | Low-latency video | yes | no |
 | Tiny Tapeout site | yes | no |
 | Switch ports that can be switched | every access port | only a port a Pi has registered on |
+
+## Keep a board from visitors for a while
+
+A board that works is offered to visitors. To keep one for a test or a repair, hold it, on the gateway in `/srv/www/pib/`, as the user the site runs as (it writes the database):
+
+```
+venv/bin/python manage.py board_hold set acorn-willow --minutes 45 --by fo-acorn --why "fallback test"
+venv/bin/python manage.py board_hold list
+venv/bin/python manage.py board_hold clear acorn-willow --by fo-acorn --why "test over"
+```
+
+Name the board by its label: the name, the value under it, or both, in any capitals. The hold:
+
+- takes the board off the lists; its page, an upload and the Tiny Tapeout site say "held for maintenance until 11:45 UTC, in 42 min";
+- lasts through restarts and boot checks, and goes with the board to another Pi. A board of the same type whose check cannot read its value counts as the held one on the Pi that had that last;
+- leaves every other board alone. One `/fpgas/` page serves all the boards of a Pi that it shows, so those are held together; a Tiny Tapeout board of that Pi stays on its own site, with its upload. Ping is refused only when every board of the Pi is held;
+- ends by itself, after 12 hours at most. `set` on a held board gives it a new end, also while the check reads no value, and no visitor gets the board in between;
+- stops the site's own power cycle of its Pi after a failed `power-cycle` check. The site does not make up for it when the hold ends: press Reset then. A hold covers reports that arrive while it is set; it does not cover a boot that reports after it ended, which the site judges like any other boot, so that a board failing its check is not left so for a whole boot with nobody watching;
+- is shown with who and why on `/fleet/` and in `/fleet/registry.json` and `/fleet/SERIAL/machine.json` (`held`), which are public.
+
+**It is not a lock.** It does not stop a power cut, because every access port can always be switched. It does not stop somebody who has the ssh command, an open terminal or a Tiny Tapeout page that was open before. What is done on a held board has to survive both.
+
+**Two cases where a held board is offered after all.** The hold knows the board by the value its check reads. Where a check reads none, the board counts as the held one only on the Pi that read it last (or the hold began on):
+
+- moved to another Pi whose first check reads no value, it is offered there. "Read it last" looks back 60 of that Pi's reports: a Pi that sends more without reading the value (one that restarts over and over) keeps the board held only if the hold began there;
+- when a check reads no value and calls the board by another type, it is not the held type, and it is offered. An Acorn card is reported as `acorn` with its DNA by both of fpgas.online's images, the normal one and the fallback; another type comes from another PCI ID (rpi-hwid calls a PCIe Screamer `pcileech`).
+
+A test that relies on the hold has to know how its board is reported at each step: a card that answers on PCIe at none (it is dark) is a case of its own.

@@ -27,8 +27,8 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 | URL | Served by | What it does |
 |---|---|---|
 | `/` | nginx | Redirects to `/fpgas`, which redirects to `/fpgas/` |
-| `/fpgas/` | `pibfpgas` | The list of the offered boards |
-| `/fpgas/HOST.html` | `pibfpgas` | The board's page. When the list does not show that Pi: a page with status 404 that says whether the board is restarting, is being checked or did not pass its check, or that no board has this address. While the board may come back by itself, the page reloads every 30 seconds, until 15 minutes after the Pi stopped or started, or its network connection came up. When it does not come back by itself (silent for longer, check failed or never ended) the page has a Reset |
+| `/fpgas/` | `pibfpgas` | The list of the offered boards, with a line for each that is held or not ready |
+| `/fpgas/HOST.html` | `pibfpgas` | The board's page. When the list does not show that Pi: a page with status 404 that says whether the board is restarting, is being checked or did not pass its check, that somebody holds it until a time ([hold](parts.md#keep-a-board-from-visitors-for-a-while)), or that no board has this address. While the board may come back by itself, the page reloads every 30 seconds, until 15 minutes after the Pi stopped or started, or its network connection came up. When it does not come back by itself (silent for longer, check failed or never ended) the page has a Reset |
 | `/fpgas/tt.html` | `pibfpgas` | Redirects to `/fpgas/` |
 | `/pibup/upload?host=HOST` | `pibup` | The upload form; a POST copies the file, at most 64 MB, into `Uploads` on the Pi. It answers a redirect to the next row, or [JSON](#answers-of-pibupupload) |
 | `/pibup/success?host=HOST` | `pibup` | The page shown after an upload from a browser without JavaScript: the board's page sends the file itself and stays open |

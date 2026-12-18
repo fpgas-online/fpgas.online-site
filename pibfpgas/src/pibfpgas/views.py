@@ -16,10 +16,12 @@ from .pis import listed, listed_pi
 
 def home(request):
     cards = [Card.of(pi) for pi in listed()]
+    away_boards = not_ready(cards)
     return render(request, "index.html",
             {
                 "cards": cards,
-                "not_ready": not_ready(cards),
+                "not_ready": [board for board in away_boards if not board["held"]],
+                "held": [board for board in away_boards if board["held"]],
                 "contact_emails": settings.SITE_CONTACT_EMAILS,
                 "boot_check_docs": check_docs.BOOT_CHECK,
                 "domain_name": settings.DOMAIN_NAME,

@@ -49,6 +49,7 @@ table.button td { border: 1px solid black; text-align: center; padding: 10px; }
 {% endif %}      </tr>
     </table>
 {% if cards %}    <p>Every board below passed its <a href="{{ boot_check_docs }}">boot check</a>: its Raspberry Pi tests it each time it starts.</p>
+{% endif %}{% if held %}    <p id="held">{% for board in held %}<a href="{{ board.hostname }}.html">{{ board.name }}</a> is {{ board.held }}.{% if not forloop.last %} {% endif %}{% endfor %}</p>
 {% endif %}{% if not_ready %}    <p id="not-ready">Not ready just now, usually back within a few minutes: {% for board in not_ready %}<a href="{{ board.hostname }}.html">{{ board.name }}</a> ({% if board.state == "restarting" %}not answering just now{% elif board.state == "starting" %}starting{% else %}being checked{% endif %}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>
 {% endif %}  </div>
   <img src="/intro.png" alt="You, through the Internet and a Raspberry Pi, at an FPGA board">

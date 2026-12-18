@@ -16,7 +16,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 
-from fleet.services import Check, offered_checks
+from fleet.services import Check, machine_hosts, offered_checks, reporting_machines
 from ttsite.middleware import ttsite_address
 
 log = logging.getLogger(__name__)
@@ -242,18 +242,58 @@ class Pi:
 def offered(hostnames=None):
     """The Pis to offer, in (switch, port) order: those whose registered
     machine has checked in recently and passed its FPGA check this boot
-    (fleet.services.offered_checks). The others still boot and take ssh, so
+    (fleet.services.offered_checks), and whose page is about no held board
+    (page_hold). The others still boot and take ssh, so
     someone can log in and see what is wrong, but users are not sent to
     them. `hostnames`: of those hostnames only."""
-    pis = (Pi.from_hostname(host, check.boards, check) for host, check in offered_checks(hostnames).items())
+    pis = (Pi.from_hostname(host, check.boards, check) for host, check in offered_checks(hostnames).items()
+           if page_hold(check.held_boards, check.holds) is None)
     return sorted((pi for pi in pis if pi is not None),
                   key=lambda pi: (pi.switch or 0, pi.port))
 
 
-def offered_pi(hostname):
-    """The offered Pi with this hostname, or None. What ping and upload go
-    by: they serve every offered Pi, whatever boards it carries."""
-    return next((pi for pi in offered() if pi.hostname == hostname), None)
+def page_hold(boards, holds):
+    """The hold (fleet.services.held) that keeps a Pi's page, uploads and ping from visitors, or None. `holds`: of each of
+    `boards`. One page serves every board of a Pi that this site shows, so a hold on any of them counts; one on a board
+    of the Tiny Tapeout site does not, which holds it there, unless the Pi has no other board."""
+    of = list(zip(boards, holds, strict=False))
+    shown = [hold for board, hold in of if shown_here(board)]
+    return max(filter(None, shown or [hold for _, hold in of]), key=lambda hold: hold.until, default=None)
+
+
+def site_hold(boards, holds, ttsite=False):
+    """The hold that keeps from visitors what one site serves on a Pi, or None: on the Tiny Tapeout site (`ttsite`) a
+    hold on its Tiny Tapeout board, on this site the hold page_hold() names. `holds`: of each of `boards`."""
+    if not ttsite:
+        return page_hold(boards, holds)
+    of = [hold for board, hold in zip(boards, holds, strict=False) if is_tiny_tapeout(board)]
+    return max(filter(None, of), key=lambda hold: hold.until, default=None)
+
+
+def hold_on(hostname, ttsite=False):
+    """The hold that keeps the page of the Pi with this hostname from visitors, or None; with `ttsite`, the hold that
+    keeps its Tiny Tapeout board from them (site_hold)."""
+    machine = machine_hosts([hostname]).get(hostname)
+    return next((site_hold(m["last_boards"], m["holds"], ttsite) for m in (reporting_machines([machine]) if machine
+                                                                           else ())), None)
+
+
+def offered_pi(hostname, ttsite=None):
+    """The Pi with this hostname, if it has checked in and passed its FPGA check this boot, or None. What ping and
+    upload go by, and a hold on one board of it takes nothing from another:
+
+    - ping (`ttsite` None) serves the Pi, so it is refused only when every board of the Pi is held;
+    - an upload through this site (`ttsite` False) is refused when its page is held (page_hold), and one through the
+      Tiny Tapeout site (True) when its Tiny Tapeout board is (site_hold)."""
+    check = offered_checks([hostname]).get(hostname)
+    if check is None:
+        return None
+    if ttsite is None:
+        if check.holds and all(check.holds):
+            return None
+    elif site_hold(check.held_boards, check.holds, ttsite) is not None:
+        return None
+    return Pi.from_hostname(hostname, check.boards, check)
 
 
 def listed(hostnames=None):

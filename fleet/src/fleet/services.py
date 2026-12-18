@@ -16,7 +16,7 @@ import logging
 import math
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.conf import settings
 from django.db.models import F, Max, Min, OuterRef, Q, Subquery, TextField
@@ -25,7 +25,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import ports
-from .models import BootEvent, GatewayRecord, Machine
+from .middleware import MEMO
+from .models import BoardHold, BootEvent, GatewayRecord, Machine
 from .timeago import FUTURE_SLACK
 
 log = logging.getLogger(__name__)
@@ -265,10 +266,128 @@ def is_offered(state, has_checked_in):
     (checked_in) and its FPGA check passed in the boot it is running now
     (`state` as fpga_states and fpga_reports give it). The one rule for every
     page that offers a board: the /fpgas/ pages (offered_hosts,
-    offered_boards) and tinytapeout.fpgas.online's (reporting_machines'
-    "offered"). A check that failed, could not finish, is running again or
-    has not started this boot offers nothing."""
+    pibfpgas.pis.listed) and the Tiny Tapeout site (reporting_machines).
+    A board whose check failed is offered nowhere, and a machine whose check
+    has not started this boot offers nothing. Each of those pages leaves out a board that is held() as well."""
     return bool(has_checked_in) and state == "pass"
+
+
+def held(machines=None):
+    """{machine id: (the BoardHold that runs, or None) of each board of its last report that named any (last_boards)},
+    of the machines that have a held board. `machines`: of those ids only. held_boards() has those boards too."""
+    return {machine: marks for machine, (_, marks) in held_boards(machines).items()}
+
+
+def held_boards(machines=None):
+    """{machine id: (last_boards, the hold on each of them or None)} of the machines that have a held board: what
+    held() gives, with the boards its holds are about. A hold is never paired with the boards of a later check that
+    named none: that check says nothing of them.
+
+    A hold is about one board: the one whose value the report names, on whatever Pi. A board whose value the check did
+    not read may be it: when it is of the same kind, and the held one is what its Pi read there last, or, where its Pi
+    read none, when the hold began on that Pi. A Pi that reads another board's value holds nothing. Of two holds on a
+    board the one that ends last counts.
+
+    "Last" is the order the reports arrived in, their id, never their `ts`: that is the Pi's own clock, which may be
+    days off. One query reads each machine's newest report; only a machine whose newest left a board of a held kind
+    unread has its earlier reports read, newest first, back to the last one that read that kind in full (_was_here)."""
+    holds = list(BoardHold.objects.filter(cleared_at=None, until__gt=timezone.now()).order_by("-until", "-id"))
+    if not holds:
+        return {}
+    memo = MEMO.get()  # within a request: worked out once (fleet.middleware)
+    if memo is not None:
+        wanted = None if machines is None else set(machine_ids(machines))
+        if None in memo and wanted is not None and wanted <= memo[None][0]:
+            return {machine: marks for machine, marks in memo[None][1].items() if machine in wanted}
+        key = None if wanted is None else frozenset(wanted)
+        if key not in memo:
+            asked = ports.rows() if wanted is None else Machine.objects.filter(pk__in=wanted)
+            memo[key] = (set(asked.values_list("pk", flat=True)), _held_boards(holds, asked))
+        return memo[key][1]
+    return _held_boards(holds, ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines)))
+
+
+def _held_boards(holds, asked):
+    """held_boards() of the machines `asked` (a queryset), with `holds` the BoardHolds that run."""
+    newest = asked.annotate(last=Subquery(
+        _naming_reports().filter(machine=OuterRef("pk")).order_by("-id").values("pk")[:1])).exclude(last=None)
+    marked = {}
+    for machine, serial, last, detail in BootEvent.objects.filter(pk__in=newest.values("last")).order_by() \
+            .values_list("machine_id", "machine__serial", "id", "detail"):
+        boards = _reported_boards(detail)
+        read = [board_value(board) for board in boards]
+        before = _Earlier(machine, last)
+        marks = tuple(next((hold for hold in holds if value == hold.board or (
+            not value and hold.board not in read and board["board"] in ("", hold.kind)
+            and _was_here(hold, before, serial))), None) for board, value in zip(boards, read, strict=True))
+        if any(marks):
+            marked[machine] = (boards, marks)
+    return marked
+
+
+# How far back held() looks for the last report of a Pi that read a board of a held kind in full: its newest
+# reports that named a board, this many. A Pi boots and checks a few times a day, so that is days; further back, a board
+# whose value it cannot read now counts as held only where the hold began. A bound in reports, not time: a report's
+# time is the Pi's clock. Without it a Pi that never read its board in full had every report it ever sent read for
+# each page while a hold ran.
+HELD_LOOKBACK = 60
+
+
+class _Earlier:
+    """A machine's reports that named a board, before the one with id `last`, newest first (by id), as
+    _reported_boards() lists, at most HELD_LOOKBACK of them: read from the database only as far as they are asked
+    for, and once."""
+
+    CHUNK = 20
+
+    def __init__(self, machine, last):
+        self.machine, self.below, self.seen, self.done = machine, last, [], False
+
+    def __iter__(self):
+        # by index into what has been read: a walk that stops part-way (_was_here) leaves every report it fetched to
+        # the next one, which goes on from there
+        index = 0
+        while True:
+            while index < len(self.seen):
+                yield self.seen[index]
+                index += 1
+            if self.done:
+                return
+            take = min(self.CHUNK, HELD_LOOKBACK - len(self.seen))
+            rows = list(_naming_reports().filter(machine=self.machine, id__lt=self.below).order_by("-id")
+                        .values_list("id", "detail")[:take])
+            self.done = len(rows) < take or len(self.seen) + len(rows) >= HELD_LOOKBACK
+            if rows:
+                self.below = rows[-1][0]
+            self.seen.extend(_reported_boards(detail) for _, detail in rows)
+
+
+def _was_here(hold, reports, serial):
+    """Whether the held board is the last of its kind that a Pi's `reports` (newest first) read in full; where they read
+    none, whether the hold began on that Pi (`serial`)."""
+    for boards in reports:
+        values = [board_value(board) for board in boards if board["board"] in ("", hold.kind)]
+        if values and all(values):
+            return hold.board in values
+    return serial == hold.pi_serial
+
+
+_DNA = re.compile(r"0x[0-9a-f]{16}")
+
+
+def board_value(board):
+    """The value on the label of a board of _reported_boards() that its check read (a USB serial, a DNA, a serial), in
+    one spelling; "" when it read none, or a DNA that is not all there."""
+    ids = board["identity"]
+    dna = ids.get("dna", "").lower()
+    return ids.get("usb_serial", "").lower() or (dna if _DNA.fullmatch(dna) else "" if dna else ids.get("serial", "").lower())
+
+
+def held_words(hold):
+    """"held for maintenance until 11:45 UTC, in 1 h 42 min", for every page and answer."""
+    hours, minutes = divmod(max(int((hold.until - timezone.now()).total_seconds()), 0) // 60, 60)
+    left = " ".join([f"{hours} h"] * bool(hours) + [f"{minutes} min"] * bool(minutes or not hours))
+    return f"held for maintenance until {hold.until.astimezone(datetime.UTC):%H:%M} UTC, in {left}"
 
 
 # A Pi not heard from for longer than this is missing, not merely offline: it is not coming back by itself.
@@ -306,7 +425,7 @@ def asking_for_address(machines=None, now=None):
 
 def condition(state, has_checked_in, last_seen, now=None, asking=False):
     """How a registered machine is doing, for the management pages (#68), by the one rule that offers it
-    (is_offered): OPERATIONAL when it is offered; MISSING when it has not checked in for MISSING_AFTER;
+    (is_offered): OPERATIONAL when it is offered, or would be were its board not held(); MISSING when it has not checked in for MISSING_AFTER;
     UNKNOWN when it checks in and its FPGA check has not finished this boot (not started, or running);
     otherwise ATTENTION: it checks in and its check failed, could not finish or sent what cannot be read, or it
     has stopped checking in within MISSING_AFTER, or longer ago while it is `asking`
@@ -401,6 +520,8 @@ class Check:
     detail: dict
     at: datetime.datetime
     query: str = ""  # ports.query()
+    holds: tuple = ()  # offered_checks() only: the hold on each of held_boards or None, () when none is held (held())
+    held_boards: tuple = ()  # offered_checks() only: the boards `holds` are about, the last report's that named any
 
 
 def fpga_reports(machines=None):
@@ -512,8 +633,10 @@ def offered_checks(names=None):
     machines = None if names is None else set(newest.values())
     checks = fpga_checks(machines)
     live = checked_in(machines)
-    return {host: checks[machine] for host, machine in newest.items()
-            if machine in checks and is_offered(checks[machine].state, machine in live)}
+    holds = held_boards(machines)
+    return {host: replace(checks[machine], held_boards=tuple(holds.get(machine, ((), ()))[0]),
+                          holds=holds.get(machine, ((), ()))[1])
+            for host, machine in newest.items() if machine in checks and is_offered(checks[machine].state, machine in live)}
 
 
 def boot_event(serial, payload, port=""):
@@ -540,8 +663,9 @@ def reporting_machines(machines=None):
     """What each registered machine's FPGA boot check reported, for the pages
     that follow the device the check found: a list of
     {"machine", "serial", "hostname", "checked_in", "last_seen", "state", "offered",
-    "boards", "last_boards", "last_report", "last_report_at", "query"}, "machine" its id and
-    "query" what the address of its own page needs (ports.query).
+    "boards", "last_boards", "last_report", "last_report_at", "query", "holds"}, "machine" its id,
+    "query" what the address of its own page needs (ports.query) and "holds" the hold on
+    each of `last_boards`, or None (held(); () when none is held). `offered` does not know them.
 
     `offered` is is_offered's word for the machine: the same rule the /fpgas/
     pages offer a Pi by.
@@ -583,6 +707,7 @@ def reporting_machines(machines=None):
             for machine, event_id, detail, ts in BootEvent.objects.filter(id__in=list(named))
             .values_list("machine_id", "id", "detail", "ts")}
     found = []
+    holds = held(None if machines is None else newest)
     rows = Machine.objects.filter(pk__in=newest).values_list("pk", "serial", "hostname", "last_seen", "verified_port")
     for machine, serial, hostname, last_seen, port in rows:
         state, boards = reports.get(machine, ("", []))
@@ -590,7 +715,7 @@ def reporting_machines(machines=None):
         last_report, last_boards, last_report_at = last.get(machine, (0, [], None))
         found.append({"machine": machine, "serial": serial, "hostname": hostname.split(".")[0],
                       "checked_in": machine in live, "last_seen": last_seen, "state": state,
-                      "offered": is_offered(state, machine in live), "boards": boards,
+                      "offered": is_offered(state, machine in live), "holds": holds.get(machine, ()), "boards": boards,
                       "last_boards": last_boards, "last_report": last_report,
                       "last_report_at": last_report_at, "query": ports.query(port)})
     return found

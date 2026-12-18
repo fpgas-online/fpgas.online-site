@@ -33,7 +33,7 @@ def before(transactional_db):
         Record.objects.create(machine=m, site="welland", kind="lease", switch=2, port=46, at=now, doc={"n": n})
         Cycle.objects.create(machine=m, event=event, switch=2, port=46, reason="r", at=now)
     yield apps
-    migrate(AFTER)
+    migrate(MigrationExecutor(connection).loader.graph.leaf_nodes("fleet"))  # the newest, for the tests after it
 
 
 def rows(apps):
