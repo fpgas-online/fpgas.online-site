@@ -718,7 +718,7 @@ wheels = [
 [[package]]
 name = "fpgas-online-poe"
 version = "0.1.0"
-source = { git = "https://github.com/fpgas-online/fpgas.online-poe.git#4c4a4590b2b9fc1508dc5b4ac780a77e143d4c5a" }
+source = { git = "https://github.com/fpgas-online/fpgas.online-poe.git#5088bf98ddd47486ae5c0725c8637f864ff35559" }
 dependencies = [
     { name = "channels" },
     { name = "django", version = "5.2.20", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
