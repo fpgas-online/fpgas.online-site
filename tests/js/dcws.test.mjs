@@ -65,7 +65,7 @@ class FakeWebSocket {
 function loadPage() {
     const page = {
         sockets: [], timers: [], now: 0, nextTimer: 1, elements: new Map(), fetches: [], answers: {}, logged: [],
-        asked: [], confirms: true,
+        asked: [], confirms: true, window: { location: { host: "example.test" } },
     };
 
     page.setTimeout = (fn, ms = 0) => {
@@ -112,7 +112,7 @@ function loadPage() {
     };
     const context = vm.createContext({
         document: { getElementById: page.el },
-        window: { location: { host: "example.test" } },
+        window: page.window,
         WebSocket,
         setTimeout: page.setTimeout,
         clearTimeout: page.clearTimeout,
@@ -325,6 +325,30 @@ test("the terminal and the camera come back when the Pi reports the boot stage, 
     says({ message: "piview: cam-streaming", status: "cam-streaming" });
     assert.deepEqual(calls, ["terminal", "camera"]);
     assert.match(page.log(), /UTC: visitor: piview: ssh-up/);
+});
+
+test("the buttons for only this page say what they did, and the video's starts the live view again", () => {
+    const page = loadPage();
+    const said = () => page.el("page-answer").textContent;
+    const restarted = [];
+    page.window.whepLive = { restart: (...what) => restarted.push(what) > 0 };
+    page.click(`refresh-video-player${PI}`);
+    assert.deepEqual(restarted, [[`video-player${PI}`, true]]);
+    assert.match(said(), /^The video starts again: the picture is back in a few seconds/);
+    page.sockets[0].open();
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "x", status: "cam-streaming" }) });
+    assert.deepEqual(restarted[1], [`video-player${PI}`, false], "the board is back: its live view may have given up");
+    delete page.window.whepLive;
+    page.el(`video-player${PI}`).player = undefined;
+    page.click(`refresh-video-player${PI}`);
+    assert.match(said(), /has not started yet/);
+    page.click("wssh-connect");
+    assert.equal(said(), "The terminal is connecting again.");
+    page.el("wssh_if").contentWindow = {};
+    page.click("wssh-connect");
+    assert.match(said(), /^The terminal has not loaded/);
+    page.click(`reconnect${PI}`);
+    assert.equal(said(), "The status log is connecting again.");
 });
 
 test("ping asks for the Pi by its hostname", () => {

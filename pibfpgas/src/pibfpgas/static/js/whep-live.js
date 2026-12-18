@@ -18,6 +18,11 @@
  * reader keeps retrying in the background and promotes the live view when
  * it succeeds, unless the user explicitly chose rewind.
  *
+ * A page starts the live view again with whepLive.restart(id of the HLS
+ * player): after a visitor's button, and when the Pi reports that its camera
+ * streams again, by when the reader may have given up.
+ * The second then says toLive = false, which leaves a visitor in the rewind.
+ *
  * video.js must NOT front the WHEP MediaStream: its srcObject handling is
  * broken, hence the bare <video> (see fpgas.online-cam
  * docs/2026-08-31-low-latency-research.md).
@@ -34,6 +39,8 @@
       border-radius: 3px; }
     .whep-goto-live { position: absolute; z-index: 10; top: 6px; right: 6px; }
   `;
+
+  const views = new Map(); // id of the HLS player -> start its live view again
 
   function setup(wrap) {
     const hlsEl = document.getElementById(wrap.dataset.hlsId);
@@ -71,6 +78,7 @@
     if (hlsParent) hlsParent.appendChild(liveBtn);
 
     let haveTrack = false;
+    let everTrack = false;
     let wantLive = true; // user intent; rewind button flips it
 
     function show(live) {
@@ -93,30 +101,55 @@
     liveBtn.addEventListener("click", () => { wantLive = true; show(true); });
 
     let errors = 0;
-    const reader = new MediaMTXWebRTCReader({
-      url: new URL(wrap.dataset.whepUrl, window.location.href).toString(),
-      onError: () => {
-        // reader retries by itself every few seconds; meanwhile fall back.
-        // On hosts that never serve WHEP (no mediamtx) stop retrying
-        // eventually instead of polling a 404 forever.
-        haveTrack = false;
-        show(false);
-        if (++errors >= 10 && !haveTrack) reader.close();
-      },
-      onTrack: (evt) => {
-        errors = 0;
-        try {
-          // keep the receive jitter buffer small: this is a static scene
-          // and the whole point is minimal glass-to-glass delay
-          evt.receiver.jitterBufferTarget = 50;
-        } catch (e) { /* not supported everywhere */ }
-        video.srcObject = evt.streams[0];
-        haveTrack = true;
-        show(wantLive);
-      },
+    let reader = null;
+    let turn = 0; // a reader that was replaced says nothing any more
+    function connect() {
+      const mine = ++turn;
+      errors = 0;
+      reader = new MediaMTXWebRTCReader({
+        url: new URL(wrap.dataset.whepUrl, window.location.href).toString(),
+        onError: () => {
+          if (mine !== turn) return;
+          // reader retries by itself every few seconds; meanwhile fall back.
+          // On hosts that never serve WHEP (no mediamtx) stop retrying
+          // eventually instead of polling a 404 forever.
+          haveTrack = false;
+          show(false);
+          if (++errors >= 10 && !haveTrack) reader.close();
+        },
+        onTrack: (evt) => {
+          if (mine !== turn) return;
+          errors = 0;
+          try {
+            // keep the receive jitter buffer small: this is a static scene
+            // and the whole point is minimal glass-to-glass delay
+            evt.receiver.jitterBufferTarget = 50;
+          } catch (e) { /* not supported everywhere */ }
+          video.srcObject = evt.streams[0];
+          haveTrack = everTrack = true;
+          show(wantLive);
+        },
+      });
+    }
+    connect();
+    views.set(wrap.dataset.hlsId, (toLive) => {
+      reader.close();
+      haveTrack = false;
+      if (toLive) wantLive = true;
+      show(false); // the HLS player, until the new reader has a track
+      connect();
+      return everTrack;
     });
     window.addEventListener("beforeunload", () => reader.close());
   }
+
+  window.whepLive = {
+    /** Start the live view beside that HLS player again. Whether it ever had a picture: a site may not serve one. */
+    restart(hlsId, toLive = true) {
+      const again = views.get(hlsId);
+      return again ? again(toLive) : false;
+    },
+  };
 
   function start() {
     const style = document.createElement("style");
