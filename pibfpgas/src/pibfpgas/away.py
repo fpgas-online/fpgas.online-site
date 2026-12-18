@@ -36,6 +36,8 @@ ELSEWHERE = "elsewhere"  # its board is on the Tiny Tapeout site, never on this 
 # The states that end by themselves: their page loads itself again until the board is back, or until a time below ends
 # the state.
 WAITING = (RESTARTING, STARTING, CHECKING)
+# The states a power cycle may end, and nothing else a visitor can do: their page has a Reset (issue #249).
+RESETTABLE = (GONE, STUCK, FAILED)
 
 
 def away_state(machine, since, tt_url, now=None, link_up=None):
@@ -89,6 +91,12 @@ def away(request, hostname, uploading=False):
     now = timezone.now()
     link_up = None if machine["checked_in"] else link_up_since(pi, machine["last_seen"], now)
     state = away_state(machine, since, tt_url, now, link_up)
+    if state in (STUCK, FAILED):
+        # its Pi counts as checked in for some minutes after the power was cut (CHECKED_IN_WITHIN); the switch knows at
+        # once. A port that came up after the Pi was last heard is a new start, and a Reset now would cut it short.
+        link_up = link_up_since(pi, machine["last_seen"], now)
+        if link_up is not None:
+            state = RESTARTING
     return render(request, "visitor/away.html",
             {
                 "state": state,
@@ -103,5 +111,7 @@ def away(request, hostname, uploading=False):
                 "reload_seconds": RELOAD_SECONDS if state in WAITING and not uploading else None,
                 "tt_url": tt_url,
                 "uploading": uploading,
+                "pi": Pi.from_hostname(hostname) if state in RESETTABLE else None,
+                "again_seconds": RELOAD_SECONDS,
                 },
             status=404)
