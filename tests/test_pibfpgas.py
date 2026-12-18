@@ -104,7 +104,9 @@ def test_board_page_uses_derived_ip_ssh_port_and_stream(c):
     assert 'src="/js/whep-live.js"' in html
     # the upload form is served under the Tiny Tapeout name too, where only /static/ is (fpgas.online-infra has it on
     # both: roles/site and roles/ttsite, templates/vhost.conf.j2)
-    assert html.count("/static/") == 1 and 'src="/static/js/upload.js"' in html
+    assert html.count("/static/") == 3 and 'src="/static/js/upload.js"' in html
+    # video.js is the site's own copy (site issue 262), under /static/ for the same reason
+    assert 'href="/static/videojs/8.4.0/video-js.min.css"' in html and 'src="/static/videojs/8.4.0/video.min.js"' in html
     # /snmp/status and /snmp/toggle need the switch index as well as the port;
     # the status log and ping go by the hostname
     assert 'PiStatus("42", 2, "pi-sw2-p42")' in html

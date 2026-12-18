@@ -466,6 +466,9 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
         def reconnect_delay_set(self, **kwargs):
             self.reconnect = kwargs
 
+        def username_pw_set(self, username, password):
+            self.login = (username, password)
+
         def subscribe(self, topics):
             self.subscribed += topics
 
@@ -475,7 +478,7 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
         def loop_forever(self, **kwargs):
             pass
 
-    settings.FLEET_MQTT = {"host": "127.0.0.1", "port": 1883}
+    settings.FLEET_MQTT = {"host": "127.0.0.1", "port": 1883, "username": "fpgas-gateway", "password": "the-gateways-own", "client_id": "fpgas-site-this-gateways-own"}
     monkeypatch.setattr(fleet_consumer.mqtt, "Client", FakeClient)
     finished = []
     monkeypatch.setattr(fleet_consumer.recovery, "finish_interrupted", lambda: finished.append(len(made)))
@@ -483,8 +486,9 @@ def test_the_command_wires_the_callback_and_a_real_paho_message_carries_retain(m
     assert finished == [0]  # before it listens: a port left off is switched on first (fleet.recovery)
     assert made[0].on_message is fleet_consumer.on_message
     # the broker keeps what comes while the consumer is away: not a status, of which it has the newest
-    assert made[0].kwargs == {"client_id": fleet_consumer.CLIENT_ID, "clean_session": False}
-    made[0].on_connect(made[0], None, {}, 0, None)
+    assert made[0].kwargs == {"client_id": "fpgas-site-this-gateways-own", "clean_session": False}
+    assert made[0].login == ("fpgas-gateway", "the-gateways-own")  # an anonymous client is sent nothing
+    made[0].on_connect(made[0], None, {}, mqtt.ReasonCode(mqtt.PacketTypes.CONNACK, identifier=0), None)
     assert made[0].reconnect == {"max_delay": 10}
     assert ("fpgas/+/gw/+", 0) in made[0].subscribed  # so many that they would push the events out
     kinds = {topic.split("/")[-1]: qos for topic, qos in made[0].subscribed if "/pi/" in topic}
@@ -588,3 +592,67 @@ def test_each_port_has_its_own_row():
                                  {"address": None}, {"address": 5}, {"address": "x" * 1000}])
 def test_a_netboot_record_that_is_not_right_is_dropped(bad):
     assert send("netboot", {**NETBOOT, **bad}) == "ignored" and not GatewayRecord.objects.exists()
+
+
+@pytest.mark.parametrize("missing", ["client_id", "username", "password"])
+@pytest.mark.parametrize("empty", [False, True], ids=["absent", "empty"])
+def test_the_consumer_does_not_start_without_its_id_and_login(monkeypatch, settings, missing, empty):
+    """A fixed id would let any client of the broker take the consumer's session, and an anonymous client is sent
+    nothing (issue 258): without them no consumer, no client is made, nothing is recovered, and the message names the
+    infra change that writes them."""
+    from django.core.management.base import CommandError
+    from fleet.management.commands import fleet_consumer
+
+    made, recovered = [], []
+    cfg = dict({"host": "127.0.0.1", "port": 1883, "username": "fpgas-gateway", "password": "the-gateways-own", "client_id": "fpgas-site-this-gateways-own"})
+    if empty:
+        cfg[missing] = ""
+    else:
+        del cfg[missing]
+    settings.FLEET_MQTT = cfg
+    monkeypatch.setattr(fleet_consumer.mqtt, "Client", lambda *a, **k: made.append(k))
+    monkeypatch.setattr(fleet_consumer.recovery, "finish_interrupted", lambda: recovered.append(1))
+    with pytest.raises(CommandError, match=f'"{missing}".*infra pull request 388'):
+        fleet_consumer.Command().handle()
+    assert made == [] and recovered == []
+    assert not hasattr(fleet_consumer, "CLIENT_ID")
+    assert set(fleet_consumer.NEEDS) <= set(fleet_consumer.FLEET_MQTT_KEYS)
+    assert "username" in fleet_consumer.FLEET_MQTT_KEYS  # what fpgas.online-infra checks for
+
+
+def test_a_refused_login_stops_the_consumer():
+    """A wrong password does not get better by trying again: the command stops, saying so, and systemd starts it again."""
+    import paho.mqtt.client as mqtt
+    from django.core.management.base import CommandError
+    from fleet.management.commands import fleet_consumer
+
+    calls = {}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def reconnect_delay_set(self, **kwargs):
+            pass
+
+        def username_pw_set(self, *args):
+            pass
+
+        def subscribe(self, topics):
+            calls["subscribed"] = topics
+
+        def connect(self, host, port):
+            pass
+
+        def loop_forever(self, **kwargs):
+            # 135, "Not authorized": what mosquitto answers a wrong password with
+            self.on_connect(self, None, {}, mqtt.ReasonCode(mqtt.PacketTypes.CONNACK, identifier=135), None)
+
+    from django.test import override_settings
+    with override_settings(FLEET_MQTT=dict({"host": "127.0.0.1", "port": 1883, "username": "fpgas-gateway", "password": "the-gateways-own", "client_id": "fpgas-site-this-gateways-own"})), \
+            pytest.MonkeyPatch.context() as mp:
+        mp.setattr(fleet_consumer.mqtt, "Client", FakeClient)
+        mp.setattr(fleet_consumer.recovery, "finish_interrupted", lambda: None)
+        with pytest.raises(CommandError, match="refused the consumer"):
+            fleet_consumer.Command().handle()
+    assert "subscribed" not in calls

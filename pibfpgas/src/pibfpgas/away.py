@@ -104,6 +104,7 @@ def away(request, hostname, uploading=False):
                 "name": name or hostname,
                 "hostname": hostname,
                 "serial": machine["serial"],
+                "query": machine["query"],
                 "last_seen": said_ago_time(machine["last_seen"]) if state in (RESTARTING, GONE) else "",
                 "link_up": said_ago_time(link_up) if link_up is not None else "",
                 "since": said_ago_time(since) if state == STUCK else "",

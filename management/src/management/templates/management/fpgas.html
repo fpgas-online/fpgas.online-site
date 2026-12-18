@@ -42,7 +42,7 @@
       <td class="mgmt-c-state mgmt-state-{{ h.condition }}" data-sort="{{ line.severity }}" data-label="State" title="{{ h.condition_title }}{% if h.why %}: {{ h.why }}{% endif %}">{{ line.state }}<span class="mgmt-sr"> {{ h.condition_title }}</span></td>
       <td class="mgmt-c-model" data-label="Model"{% if line.model_title %} title="{{ line.model_title }}"{% endif %}>{{ line.model }}</td>
       <td class="mgmt-c-memory" data-label="Memory" data-sort="{{ line.memory_mb }}">{{ line.memory }}</td>
-      <td class="mgmt-c-serial">{% if fleet %}<a href="{{ fleet }}{{ line.serial }}/">{{ line.serial }}</a>{% else %}{{ line.serial }}{% endif %}</td>
+      <td class="mgmt-c-serial">{% if fleet %}<a href="{{ fleet }}{{ line.serial }}/{{ line.query }}">{{ line.serial }}</a>{% else %}{{ line.serial }}{% endif %}</td>
       <td class="mgmt-c-port" data-label="Port" data-sort="{{ line.sort_port }}" title="{{ line.port_title }}">{{ line.port }}</td>
       <td class="mgmt-c-board" data-label="Board">{% for type, full, ident, label in line.boards %}<div{% if full and full != type %} title="{{ full }}"{% endif %}>{{ type }}</div>{% endfor %}</td>
       <td class="mgmt-c-id" data-label="ID">{% for type, full, ident, label in line.boards %}<div{% if label %} title="{{ label }}"{% endif %}>{{ ident|default:"–" }}</div>{% endfor %}</td>

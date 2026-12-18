@@ -39,7 +39,7 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 | `/snmp/link` | `snmp_switch` | Enables or disables the port's link |
 | `/fleet/` | `management` | The registered Pis, each with its board and its boot check |
 | `/fleet/registry.json` | `management` | The same Pis, for programs |
-| `/fleet/SERIAL/` | `management` | One Pi's page; 404 for a serial number that has not registered |
+| `/fleet/SERIAL/` | `management` | One Pi's page; 404 for a serial number that has not registered. Where [the gateway names the port of each message](../verify-events.md#messages-stamped-with-their-switch-port), this and the addresses below it take `?port=HOST` |
 | `/fleet/SERIAL/machine.json` | `management` | The same Pi, for programs |
 | `/fleet/SERIAL/rpi-hwid.json` | `fleet` | The input for the Pi's labels, as a download |
 | `/fleet/SERIAL/label.png?id=ID`, `/fleet/SERIAL/label.pdf?id=ID` | `fleet` | One of the Pi's labels, as an image or as the PDF to print |
