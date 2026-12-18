@@ -2,8 +2,10 @@
 a 404, and always a page that says what is going on and leads on."""
 
 import datetime
+import io
 
 import pytest
+from django.core.management import call_command
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -408,18 +410,31 @@ def _checked_again(m):
     verifying(m, boot_id="b3")
 
 
+def _held(m):
+    call_command("board_hold", "set", ACORN[2]["dna"], "--minutes", "45", "--by", "fo-acorn", "--why", "a test",
+                 stdout=io.StringIO())
+
+
+def _held_after_a_reset_of_a_failed_check(m):
+    """A hold comes before the port's word: the board stays held, not restarting."""
+    _reset_after_a_failed_check(m)
+    _held(m)
+
+
 @pytest.mark.parametrize("then", [
     _reset_after_a_failed_check, _reset_after_a_check_that_never_ended, _failed, lambda m: None, _silent_a_minute,
-    _silent_a_minute_with_its_port_up, _started_again, _checked_again,
+    _silent_a_minute_with_its_port_up, _started_again, _checked_again, _held, _held_after_a_reset_of_a_failed_check,
 ], ids=lambda then: getattr(then, "__name__", "").strip("_") or "stuck")
 def test_the_page_and_the_list_say_the_same_of_a_board(c, then):
-    """The list names a board exactly when its page waits for it, in the words of its page (away_states())."""
+    """The list names a board exactly when its page waits for it or it is held, in the words of its page
+    (away_states())."""
     m = acorn(last_boot_id="b2", booted_at=ago(minutes=40))
     verifying(m, minutes=-39)
     then(m)
     state = c.get(PAGE).context["state"]
+    assert (state == away.HELD) == (then in (_held, _held_after_a_reset_of_a_failed_check))
     named = {board["hostname"]: board["state"] for board in away.not_ready([])}
-    if state in away.WAITING:
+    if state in (*away.WAITING, away.HELD):
         assert named == {HOST: state}
     else:
         assert named == {}
