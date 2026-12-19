@@ -33,6 +33,10 @@ Whatever you write on a host is gone after its next reset.
 
 3. The first time you connect, `ssh` asks whether to continue connecting. Type `yes`.
 4. Give the password. The page shows it next to the command, under "Accessing directly".
+
+   You are now in the board's shared terminal session, in a window of your own. Everybody on the board sees it and
+   can type in it. To leave, press Ctrl-b, then d. For a shell that nobody else sees, add `-t` and `plain`:
+   `ssh -t -p PORT pi@welland.fpgas.online plain` ([the shared terminal](https://docs.fpgas.online/en/latest/user/shared-terminal.html)).
 5. To copy files to the host, use `scp`. Put only those files in one folder on your machine. In that folder, run the
    `scp` command. The pages on welland and ps1 show it; the Tiny Tapeout site's page does not, so take the port from its
    `ssh` command. The `*` sends every file in the folder into `Uploads` in the host's home folder:
