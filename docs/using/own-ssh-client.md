@@ -10,7 +10,7 @@ review: 2027-01-12
 **You have a board's page open. You want a shell on its host from your own machine, or to copy files to it.** It
 works on welland.fpgas.online and tinytapeout.fpgas.online. On ps1.fpgas.online, which runs the version its operator has deployed, the page may differ from what is described here.
 
-Each page also has a terminal of its own, which needs nothing of this. On tinytapeout.fpgas.online it is the
+Each page also has a terminal, which needs nothing of this. On tinytapeout.fpgas.online it is the
 **Linux shell** tab beside the Commander.
 
 ## What you need
@@ -33,6 +33,11 @@ Whatever you write on a host is gone after its next reset.
 
 3. The first time you connect, `ssh` asks whether to continue connecting. Type `yes`.
 4. Give the password. The page shows it next to the command, under "Accessing directly".
+
+   You are now in the board's shared terminal session, in a window of your own. Everybody on the board sees it and
+   can type in it. To leave, press Ctrl-b, then d. For a shell that nobody else sees, add `-t` and `plain`:
+   `ssh -t -p PORT pi@welland.fpgas.online plain`. From a terminal the Pi does not know, such as kitty, you get a message
+   and a plain shell; `TERM=xterm-256color ssh ...` joins the session ([the shared terminal](https://docs.fpgas.online/en/latest/user/shared-terminal.html)).
 5. To copy files to the host, use `scp`. Put only those files in one folder on your machine. In that folder, run the
    `scp` command. The pages on welland and ps1 show it; the Tiny Tapeout site's page does not, so take the port from its
    `ssh` command. The `*` sends every file in the folder into `Uploads` in the host's home folder:
