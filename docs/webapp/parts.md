@@ -198,6 +198,16 @@ fpgas.online-infra holds for ps1 differs from welland's in these points:
 | Tiny Tapeout site | yes | no |
 | Switch ports that can be switched | every access port | only a port a Pi has registered on |
 
+## Whether a deploy is in progress
+
+While a deploy updates the boards' root, and for the wave of reboots after it, the boards restart one by one. The site says so at `/fleet/deploy-hold.json` and in a line at the top of `/fleet/`, so that the browser test does not test the site then (fpgas.online-e2e-tests issue 66). Nothing sets it: the site reads the two files that the update leaves in the root, as the fleet watchdog does, with the watchdog's own code (fpgas.online-poe, `fleet_watchdog.root`) and its own configuration (`FLEET_WATCHDOG_CONFIG`, `/etc/fpgas/watchdog.yml` on a gateway with switches):
+
+- **held** while the update lock `etc/nfsroot-watchdog/update.lock` is there, and until the generation marker `etc/nfsroot-watchdog/generation` is older than the watchdog's `root_update_hold` (an hour unless its configuration says otherwise). With the marker, `until` says when it ends; with the lock, it ends when the lock goes. `alarm` is true when the watchdog alarms too: a lock older than a day or that does not say since when, a marker from the future;
+- **not held** otherwise;
+- **unknown** when it cannot be told: the configuration is missing or not one the watchdog would load, the root is not a root, or a file is there and cannot be read, or the marker holds no time. `error` says which. A reader treats it as a page it cannot read: never as "not held".
+
+A site without the setting (no switches, so no watchdog: ps1 today) answers 404.
+
 ## Keep a board from visitors for a while
 
 A board that works is offered to visitors. To keep one for a test or a repair, hold it, on the gateway in `/srv/www/pib/`, as the user the site runs as (it writes the database):
