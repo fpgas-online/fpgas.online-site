@@ -12,9 +12,28 @@ from management import e2e
 REPO = "https://api.github.com/repos/fpgas-online/fpgas.online-e2e-tests"
 
 
-def job(name, conclusion, at="2026-10-11T05:34:28Z", run=1, status="completed"):
-    return {"name": name, "status": status, "conclusion": conclusion, "completed_at": at,
-            "html_url": f"https://github.com/fpgas-online/fpgas.online-e2e-tests/actions/runs/{run}/job/{run}0"}
+NO_STEPS = object()  # job(steps=NO_STEPS): an answer without the "steps" key
+
+
+def job_steps(suite, nothing_observed, site="welland"):
+    """The steps of e2e.yml's shared job as the jobs API lists them: the suite's and "Nothing observed"'s conclusions."""
+    return [{"name": "Set up job", "conclusion": "success"},
+            {"name": f"Run the suite against {site}", "conclusion": suite},
+            {"name": "Nothing observed", "conclusion": nothing_observed},
+            {"name": "Upload artefacts", "conclusion": "success"}]
+
+
+def job(name, conclusion, at="2026-10-11T05:34:28Z", run=1, status="completed", steps=None):
+    """A job of a run; its steps by default those of a job that ended `conclusion` in its suite (nothing observed
+    skipped), with the site of `name`."""
+    site = name[len("shared ("):-1] if name.startswith("shared (") else "welland"
+    if steps is None:
+        steps = job_steps(conclusion, "skipped", site) if conclusion in ("success", "failure") else []
+    found = {"name": name, "status": status, "conclusion": conclusion, "completed_at": at,
+             "html_url": f"https://github.com/fpgas-online/fpgas.online-e2e-tests/actions/runs/{run}/job/{run}0"}
+    if steps is not NO_STEPS:
+        found["steps"] = steps
+    return found
 
 
 class Github:
@@ -215,3 +234,50 @@ def test_a_request_that_wins_the_lock_after_another_stored_its_answer_does_not_r
     monkeypatch.setattr(caches["poe"], "add", add_after_the_other_stored)
     assert e2e.latest("welland")["result"] == "passed"
     assert fake.calls == []
+
+
+# --- "not observed" (site issue 275): e2e-tests' sign is the failed step "Nothing observed" after a suite that passed
+
+
+def test_a_job_whose_nothing_observed_step_failed_after_its_suite_passed_is_not_observed(github):
+    github({3: [job("shared (welland)", "failure", run=3, steps=job_steps("success", "failure")),
+                job("shared (ps1)", "failure", run=3, steps=job_steps("success", "failure", site="ps1"))]})
+    run = e2e.latest("welland")
+    assert run["result"] == e2e.NOT_OBSERVED == "not observed" and run["url"].endswith("/runs/3/job/30")
+    assert e2e.latest("ps1")["result"] == "not observed"
+
+
+@pytest.mark.parametrize("given, why", [
+    (job_steps("failure", "skipped"), "the suite failed: a real failure"),
+    (job_steps("success", "skipped"), "the job failed elsewhere (the upload, say)"),
+    (job_steps("failure", "failure"), "nothing observed failed, but so did the suite: not the sign"),
+    (job_steps("success", "failure", site="ps1"), "the suite step of another site"),
+    ([{"name": "Run the suite against welland", "conclusion": "success"}], "a run from before e2e-tests PR 61"),
+    ([{"name": "Nothing observed", "conclusion": "failure"}], "no suite step at all"),
+])
+def test_a_failed_job_without_the_whole_sign_is_failed(github, given, why):
+    github({1: [job("shared (welland)", "failure", steps=given)]})
+    assert e2e.latest("welland")["result"] == "failed", why
+
+
+def test_a_passed_job_is_passed_whatever_its_steps_say(github):
+    github({1: [job("shared (welland)", "success", steps=NO_STEPS)]})
+    assert e2e.latest("welland")["result"] == "passed"
+
+
+@pytest.mark.parametrize("given, reason", [
+    (NO_STEPS, "without its steps"),
+    ([], "without its steps"),
+    ("Nothing observed", "without its steps"),
+    ([{"conclusion": "failure"}], "in a shape this page does not know"),
+    ([{"name": "Nothing observed"}], "in a shape this page does not know"),
+    ([{"name": "Nothing observed", "conclusion": 1}], "in a shape this page does not know"),
+    (["Nothing observed"], "in a shape this page does not know"),
+])
+def test_a_failed_job_whose_steps_cannot_be_read_is_an_error_not_a_guess(github, given, reason):
+    # the newest job cannot be told: neither "not observed" nor "failed", and not an older run's result instead
+    fake = github({2: [job("shared (welland)", "failure", run=2, steps=given)],
+                   1: [job("shared (welland)", "success", run=1)]})
+    with pytest.raises(e2e.E2EError, match=reason):
+        e2e.latest("welland")
+    assert not any("/runs/1/" in url for url in fake.calls)

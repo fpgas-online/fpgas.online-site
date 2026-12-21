@@ -18,7 +18,7 @@ from management.views import index as index_page
 from management.views import switches as page
 
 from management import fpga
-from tests.test_management_e2e import Github, job
+from tests.test_management_e2e import NO_STEPS, Github, job, job_steps
 from tests.test_management_fpgas import REAL, pi
 from tests.test_management_switches import PortView, SwitchView
 
@@ -411,6 +411,37 @@ def test_a_failed_browser_test_is_a_failing_row(switches, monkeypatch):
     monkeypatch.setattr("management.e2e.requests.get", Github({1: [job("shared (welland)", "failure", at=ago_z(hours=1))]}))
     assert find(table(), area="Browser test")["state"] == "needs attention"
     assert (find(table(), area="Browser test")["value"], find(table(), area="Browser test")["title"]) == ("✗", "failed")
+
+
+@pytest.mark.django_db
+def test_a_browser_test_that_observed_nothing_is_a_not_observed_row_not_passed_and_not_failed(switches, monkeypatch):
+    switches([as_inventory_says(1)])
+    monkeypatch.setattr("management.e2e.requests.get", Github(
+        {1: [job("shared (welland)", "failure", at=ago_z(hours=1), steps=job_steps("success", "failure"))]}))
+    row = find(table(), area="Browser test")
+    assert (row["state"], row["value"], row["title"]) == ("needs attention", "⊘", "not observed: every live test skipped")
+    assert row["href"].startswith("https://github.com/fpgas-online/fpgas.online-e2e-tests/actions/runs/1/job/")
+
+
+@pytest.mark.django_db
+def test_an_old_browser_test_that_observed_nothing_is_stopped_and_says_so(switches, monkeypatch):
+    switches([as_inventory_says(1)])
+    monkeypatch.setattr("management.e2e.requests.get", Github(
+        {1: [job("shared (welland)", "failure", at=ago_z(hours=8), steps=job_steps("success", "failure"))]}))
+    row = find(table(), area="Browser test")
+    assert (row["state"], row["value"], row["title"]) == (
+        "needs attention", "⊘", "stopped: no completed run for 8 h (the last not observed)")
+
+
+@pytest.mark.django_db
+def test_a_failed_browser_test_whose_steps_cannot_be_read_is_a_cannot_be_read_row(switches, monkeypatch):
+    switches([as_inventory_says(1)])
+    monkeypatch.setattr("management.e2e.requests.get", Github(
+        {1: [job("shared (welland)", "failure", at=ago_z(hours=1), steps=NO_STEPS)]}))
+    row = find(table(), area="Browser test")
+    assert (row["state"], row["value"]) == ("needs attention", "✗")
+    assert row["title"].startswith("cannot be read: GitHub API answered the failed job ") and "without its steps" in row["title"]
+    assert row["href"] == "https://github.com/fpgas-online/fpgas.online-e2e-tests/actions/workflows/e2e.yml"
 
 
 @pytest.mark.django_db
