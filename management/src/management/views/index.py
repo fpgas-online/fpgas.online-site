@@ -11,7 +11,8 @@ page that shows the detail. The areas:
   does not answer is a failure row;
 * Boot checks: the newest check across the fleet (a Pi whose check failed is a Boards row);
 * Browser test: the newest completed run of the e2e workflow for this site (management.e2e); one older than
-  e2e.STALE_AFTER is a failure: the test stopped running.
+  e2e.STALE_AFTER is a failure: the test stopped running. A run that observed nothing (every live test skipped,
+  e2e.NOT_OBSERVED) is a failure row marked ⊘ "not observed": not a pass, and not "failed" (site issue 275).
 
 Fail loud: a value the code does not know (a condition, a check name, a boot check result, a time in the future) is an
 exception with the reason; the exception becomes a failure row naming it, never an "unknown" cell. An area whose
@@ -323,6 +324,9 @@ def _browser_test(request, now):
         why = f"no completed run for {duration(now - run['completed_at'])} (the last {run['result']})"
         return [_row(E2E_FAILED, FAILING, "Browser test", item, states.NOT_RUN, e2e.WORKFLOW_URL, f"stopped: {why}",
                      run["completed_at"])]
+    if run["result"] == e2e.NOT_OBSERVED:  # it ran and saw nothing of the site: not a pass, and not a fault it saw
+        return [_row(E2E_FAILED, FAILING, "Browser test", item, states.NOT_RUN, run["url"],
+                     "not observed: every live test skipped", run["completed_at"])]
     passed = run["result"] == "passed"
     return [_row(FINE if passed else E2E_FAILED, OK if passed else FAILING, "Browser test", item,
                  states.PASSED if passed else states.FAILED, run["url"], run["result"], run["completed_at"])]

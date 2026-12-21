@@ -6,6 +6,13 @@ of the two, and a scheduled run that was not due has no matrix jobs at all, only
 completed run for this site is the newest run that has a completed "shared (<site>)" job with a result of success or
 failure; its job is what the row reports and links to.
 
+A failed job is "not observed", not "failed", only on e2e-tests' positive sign (e2e/observed.py, e2e-tests PR 61): its
+step named NOTHING_OBSERVED_STEP failed and its suite step (SUITE_STEP) succeeded: live tests ran and every one skipped
+(a visitor on every board of the kind, or no IPv6 route), so the job saw nothing of the site, good or bad. Any other
+failed job is "failed". A failed job whose steps the answer does not carry, or carries in a shape this page does not
+know, is an E2EError (fpgas.online-site issue 275: neither "not observed" nor "passed" on a guess). The steps come in
+the same answer as the jobs: no request more.
+
 Read server-side from the public GitHub API with no token (the repository is public), with a short timeout.
 Unauthenticated reads are limited to 60 an hour per address, so the answer goes in the SHARED cache (the redis
 "poe" cache every worker reads; the default cache is per process, so each worker would ask on its own): an answer
@@ -29,6 +36,10 @@ WORKFLOW = "e2e.yml"
 WORKFLOW_URL = f"https://github.com/{REPO}/actions/workflows/{WORKFLOW}"
 JOB = "shared ({site})"
 RESULTS = {"success": "passed", "failure": "failed"}
+NOT_OBSERVED = "not observed"
+# The steps of e2e.yml's shared job that mark "nothing observed": STEP in e2e-tests' e2e/observed.py, and the suite.
+NOTHING_OBSERVED_STEP = "Nothing observed"
+SUITE_STEP = "Run the suite against {site}"
 RUNS_LOOKED_AT = 10
 TIMEOUT = 5  # seconds, per request
 BUDGET_SECONDS = 15  # one read, every request of it; a read that needs longer is a failure saying so
@@ -82,15 +93,44 @@ def _fetch(site):
             for job in _get(deadline, f"/repos/{REPO}/actions/runs/{run['id']}/jobs", per_page=100)["jobs"]:
                 if job["name"] == JOB.format(site=site) and job["status"] == "completed" \
                         and job["conclusion"] in RESULTS:
-                    return {"result": RESULTS[job["conclusion"]], "completed_at": job["completed_at"],
+                    return {"result": _result(job, site), "completed_at": job["completed_at"],
                             "url": job["html_url"]}
     except (KeyError, TypeError) as exc:
         raise E2EError(f"GitHub API answered a run list in a shape this page does not know ({exc!r})") from exc
     raise E2EError(f"no completed e2e run for {site} among the newest {RUNS_LOOKED_AT}")
 
 
+def _steps(job):
+    """{step name: [conclusions]} of a completed job; E2EError when the answer has no steps or steps of a shape this
+    page does not know."""
+    steps = job.get("steps")
+    if not isinstance(steps, list) or not steps:
+        raise E2EError(f"GitHub API answered the failed job {job['html_url']} without its steps: whether it observed "
+                       "anything cannot be told")
+    found = {}
+    for step in steps:
+        if not isinstance(step, dict) or not isinstance(step.get("name"), str) or "conclusion" not in step \
+                or not isinstance(step["conclusion"], (str, type(None))):
+            raise E2EError(f"GitHub API answered the steps of the failed job {job['html_url']} in a shape this page "
+                           f"does not know ({step!r})")
+        found.setdefault(step["name"], []).append(step["conclusion"])
+    return found
+
+
+def _result(job, site):
+    """The job's result as the row says it: "passed", "failed", or "not observed" on e2e-tests' sign (the module's
+    doc). A passed job is passed whatever its steps."""
+    result = RESULTS[job["conclusion"]]
+    if job["conclusion"] != "failure":
+        return result
+    steps = _steps(job)
+    if "failure" in steps.get(NOTHING_OBSERVED_STEP, ()) and "success" in steps.get(SUITE_STEP.format(site=site), ()):
+        return NOT_OBSERVED
+    return result
+
+
 def latest(site):
-    """{"result": "passed" | "failed", "completed_at": datetime, "url"} of the newest completed run for `site`.
+    """{"result": "passed" | "failed" | "not observed", "completed_at": datetime, "url"} of the newest completed run for `site`.
     Raises E2EError (the reason) when it cannot be told; the answer, or the reason, is cached."""
     cache, key = caches["poe"], f"management-e2e-{site}"
     hit = cache.get(key)
