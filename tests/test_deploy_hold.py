@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from django.test import Client
 
-from management import deployhold
+from management import deployhold, localtime
 
 NOW = datetime(2026, 12, 22, 3, 0, tzinfo=timezone.utc)
 T = int(NOW.timestamp())
@@ -109,6 +109,12 @@ def _unreadable(path):
     (lambda s: _unreadable(s.directory / "generation"), "cannot tell when the boards' root was updated"),
     (lambda s: s.marker("yesterday"), "its marker says"),
     (lambda s: s.marker(""), "its marker says"),
+    # values the watchdog's own code reads but that are no time or no root (the review of site PR 278)
+    (lambda s: s.marker("9" * 14 + " update"), "cannot tell from the root that"),
+    (lambda s: s.marker("9" * 400 + " update"), "cannot tell from the root that"),
+    (lambda s: (s.config(root_update_hold=".inf"), s.marker(f"{T - 60} update")), "cannot tell from the root that"),
+    (lambda s: s.config(nfs_root=5), "cannot tell from the root that"),
+    (lambda s: s.config(nfs_root=""), "cannot tell from the root that"),
 ])
 def test_what_cannot_be_told_is_unknown_never_not_held(site, break_it, words):
     break_it(site)
@@ -159,9 +165,14 @@ def test_the_fleet_page_says_it_in_a_line(site):
     html = c.get("/fleet/").content.decode()
     assert 'id="deploy-hold" class="mgmt-filter">No deploy in progress' in html
     assert '<a href="/fleet/deploy-hold.json">deploy-hold.json</a>' in html
-    site.marker(f"{int(datetime.now(timezone.utc).timestamp()) - 600} update")
+    now = int(datetime.now(timezone.utc).timestamp())
+    site.marker(f"{now - 600} update")
     html = c.get("/fleet/").content.decode()
-    assert 'class="mgmt-filter mgmt-problem">Deploy in progress until ' in html
+    end = datetime.fromtimestamp(now + 3000, localtime.zone()).strftime("%H:%M")  # the page's times are the site's
+    assert f'class="mgmt-filter mgmt-problem">Deploy in progress until {end}: the boards&#x27; root was updated' in html
+    site.marker("9" * 14 + " update")  # a hold the site cannot read is said, and the page still answers
+    html = c.get("/fleet/").content.decode()
+    assert 'class="mgmt-filter mgmt-problem">Whether a deploy is in progress is unknown: cannot tell from the root that' in html
     site.path.unlink()
     html = c.get("/fleet/").content.decode()
     assert 'class="mgmt-filter mgmt-problem">Whether a deploy is in progress is unknown: cannot read' in html
