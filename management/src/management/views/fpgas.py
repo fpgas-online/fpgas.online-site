@@ -8,7 +8,7 @@ the fleet pages (tinytapeout.fpgas.online's urlconf) /management/fpgas/ is the p
 from dataclasses import dataclass
 
 from django.conf import settings
-from django.http import HttpResponseRedirect, JsonResponse
+from django.http import Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
 from django.urls import Resolver404, resolve
 from django.utils import timezone
@@ -19,7 +19,7 @@ from ttsite.middleware import serves_ttsite, ttsite_address
 
 from fleet import ports
 
-from .. import check_docs, check_groups, e2e, fpga, localtime, network, rootbuild, states
+from .. import check_docs, check_groups, deployhold, e2e, fpga, localtime, network, rootbuild, states
 from .index import _board_reason, _url
 
 # The State column's order when sorted: what needs a person first.
@@ -532,6 +532,9 @@ def _page(request):
         "want_condition": want_condition, "want_type": want_type,
         "filtered": bool(want_condition or want_type),
         "fleet": fleet,
+        # whether a deploy is in progress (management.deployhold), None where the site has no watchdog to read
+        "deploy_hold": deployhold.read(now) if deployhold.configured() else None,
+        "deploy_hold_url": _url(request, "fleet-deploy-hold-json"),
         "head_titles": HEAD_TITLES,
         "zone": localtime.zone_name(),
         "reload": request.GET.get("reload", "") != "off",
@@ -630,3 +633,22 @@ def registry_json(request):
             "network": network.summary(networks.get(m.pk)),
         })
     return JsonResponse({"site": e2e.site_name(), "generated_at": now.isoformat(), "machines": machines})
+
+
+def deploy_hold_json(request):
+    """/fleet/deploy-hold.json: whether a deploy is in progress at this site, for programs (the e2e suite's plan job,
+    fpgas.online-e2e-tests issue 66). Derived from the boards' root as the fleet watchdog reads it (management.deployhold);
+    read at each request. Times are ISO 8601 with their offset (UTC).
+
+    {"site", "state": "held" | "not held" | "unknown", "held": true | false | null,
+     "until": null | ISO (the end of the wave; null while the update lock is there, or when not held),
+     "why": null | the watchdog's words for the hold, "alarm": bool (the watchdog alarms too),
+     "error": null | why it cannot be told (state "unknown" only), "wave_seconds": null | the watchdog's window,
+     "checked_at"}
+
+    "unknown" is never "not held": a reader treats it as it treats a page it cannot read. 404 where the site has no
+    watchdog (settings.FLEET_WATCHDOG_CONFIG empty): the site does not have the feature."""
+    if not deployhold.configured():
+        raise Http404("this site has no fleet watchdog to read a deploy hold from")
+    now = timezone.now()
+    return JsonResponse({"site": e2e.site_name(), **deployhold.entry(deployhold.read(now), now)})

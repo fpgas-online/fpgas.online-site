@@ -8,6 +8,7 @@
 <h1>Raspberry Pis</h1>
 <p class="mgmt-problem" id="mgmt-live" role="status" hidden></p>
 <div{% if reload %} data-mgmt-refresh="60"{% endif %}>
+{% if deploy_hold %}<p id="deploy-hold" class="mgmt-filter{% if deploy_hold.state != "not held" %} mgmt-problem{% endif %}">{% if deploy_hold.state == "held" %}Deploy in progress{% if deploy_hold.until %} until {{ deploy_hold.until|date:"H:i" }}{% endif %}: {{ deploy_hold.why }}{% elif deploy_hold.state == "unknown" %}Whether a deploy is in progress is unknown: {{ deploy_hold.error }}{% else %}No deploy in progress{% endif %}{% if deploy_hold_url %} &middot; <a href="{{ deploy_hold_url }}">deploy-hold.json</a>{% endif %}</p>{% endif %}
 
 {# the count columns' headers are the State badges the rows below carry: the header explains itself (the coordinator, 11 Oct 2026); the totals row is the table's foot, so a sort keeps it last #}
 <div class="mgmt-scroll"><table class="mgmt-table mgmt-summary mgmt-fit mgmt-striped mgmt-sortable">

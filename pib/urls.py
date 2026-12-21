@@ -16,7 +16,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 from django.views.generic.base import RedirectView
-from management.views.fpgas import pis, registry_json
+from management.views.fpgas import deploy_hold_json, pis, registry_json
 from management.views.machine import machine, machine_json
 
 urlpatterns = [
@@ -30,6 +30,8 @@ urlpatterns = [
     path('fleet/', pis, name='fleet-list'),
     # the same hosts for programs; the page above may change its layout, this is the contract
     path('fleet/registry.json', registry_json, name='fleet-registry-json'),
+    # whether a deploy is in progress, for programs (site issue 277)
+    path('fleet/deploy-hold.json', deploy_hold_json, name='fleet-deploy-hold-json'),
     # each host's own page (#93), management's as the dashboard is; the fleet app keeps the label input download
     path('fleet/<str:serial>/', machine, name='fleet-detail'),
     # the same host for programs (the fpgas.online MCP); the page above may change its layout, this is the contract

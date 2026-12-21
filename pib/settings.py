@@ -386,6 +386,11 @@ FLEET_MQTT = {"host": "127.0.0.1", "port": 1883, "port_prefix": False}
 # While this file exists the site power cycles no port by itself (fleet/recovery.py). Looked at each time, so it needs
 # no restart, and no deploy writes or removes it.
 FLEET_NO_POWER_CYCLE_FILE = "/etc/fpgas/no-site-power-cycle"
+# The fleet watchdog's configuration (fpgas.online-poe, /etc/fpgas/watchdog.yml), from which the site reads whether a
+# deploy is in progress (management/deployhold.py, /fleet/deploy-hold.json): the boards' root and the wave window, the
+# watchdog's own. Empty: this site has no watchdog, and /fleet/deploy-hold.json is 404. The infra site role writes it in
+# local_settings.py where the gateway has switches.
+FLEET_WATCHDOG_CONFIG = ""
 
 # The switch poller (snmp_switch's `switch_poller`, a service on the gateway). SWITCH_POLLER_SITE is the site's name
 # in its MQTT topic (fpgas/<site>/gw/port); empty => the name MANAGEMENT_SITE_NAME resolves to, worked out below the
