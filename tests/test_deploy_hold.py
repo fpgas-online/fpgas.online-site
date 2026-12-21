@@ -110,11 +110,11 @@ def _unreadable(path):
     (lambda s: s.marker("yesterday"), "its marker says"),
     (lambda s: s.marker(""), "its marker says"),
     # values the watchdog's own code reads but that are no time or no root (the review of site PR 278)
-    (lambda s: s.marker("9" * 14 + " update"), "cannot tell from the root that"),
-    (lambda s: s.marker("9" * 400 + " update"), "cannot tell from the root that"),
-    (lambda s: (s.config(root_update_hold=".inf"), s.marker(f"{T - 60} update")), "cannot tell from the root that"),
-    (lambda s: s.config(nfs_root=5), "cannot tell from the root that"),
-    (lambda s: s.config(nfs_root=""), "cannot tell from the root that"),
+    (lambda s: s.marker("9" * 14 + " update"), "generation marker, or it plus the wave window (3600.0 s), is beyond"),
+    (lambda s: s.marker("9" * 400 + " update"), "generation marker, or it plus the wave window (3600.0 s), is beyond"),
+    (lambda s: (s.config(root_update_hold=".inf"), s.marker(f"{T - 60} update")), "the wave window (inf s), is beyond"),
+    (lambda s: s.config(nfs_root=5), "names no path as the boards' root (5)"),
+    (lambda s: s.config(nfs_root=""), "names no path as the boards' root (None)"),
 ])
 def test_what_cannot_be_told_is_unknown_never_not_held(site, break_it, words):
     break_it(site)
@@ -172,7 +172,7 @@ def test_the_fleet_page_says_it_in_a_line(site):
     assert f'class="mgmt-filter mgmt-problem">Deploy in progress until {end}: the boards&#x27; root was updated' in html
     site.marker("9" * 14 + " update")  # a hold the site cannot read is said, and the page still answers
     html = c.get("/fleet/").content.decode()
-    assert 'class="mgmt-filter mgmt-problem">Whether a deploy is in progress is unknown: cannot tell from the root that' in html
+    assert 'class="mgmt-filter mgmt-problem">Whether a deploy is in progress is unknown: the boards&#x27; root&#x27;s generation marker' in html
     site.path.unlink()
     html = c.get("/fleet/").content.decode()
     assert 'class="mgmt-filter mgmt-problem">Whether a deploy is in progress is unknown: cannot read' in html

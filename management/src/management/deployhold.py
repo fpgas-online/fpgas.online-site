@@ -58,11 +58,11 @@ def read(now):
         root = read_root(config.nfs_root, now.timestamp(), wave)
     except RootUnusable as exc:
         return DeployHold(UNKNOWN, error=str(exc), wave_seconds=wave)
-    except (TypeError, ValueError, OverflowError) as exc:
-        # load_config checks that nfs_root is there, not what it is (`nfs_root: 5`); read_root's own text cannot show a
-        # marker or a window beyond any date
-        return DeployHold(UNKNOWN, error=f"cannot tell from the root that {path} names and its marker: {exc!r}",
-                          alarm=True, wave_seconds=wave)
+    except TypeError as exc:  # load_config checks that nfs_root is there, not what it is (`nfs_root: 5`)
+        return DeployHold(UNKNOWN, error=f"the fleet watchdog's configuration {path} names no path as the boards' root "
+                                         f"({config.nfs_root!r}): {exc}", alarm=True, wave_seconds=wave)
+    except (ValueError, OverflowError) as exc:  # read_root's own text cannot show a time beyond any date
+        return DeployHold(UNKNOWN, error=_no_date(wave, exc), alarm=True, wave_seconds=wave)
     if root.unreadable:
         return DeployHold(UNKNOWN, error=root.hold, alarm=root.alarm, wave_seconds=wave)
     if root.hold is None:
@@ -70,9 +70,12 @@ def read(now):
     try:
         until = None if root.generation is None else datetime.fromtimestamp(root.generation + wave, timezone.utc)
     except (ValueError, OverflowError, OSError) as exc:  # a marker or a window beyond any date
-        return DeployHold(UNKNOWN, error=f"cannot tell from the root that {path} names and its marker: the end of "
-                                         f"the hold ({root.hold}) is no date: {exc!r}", alarm=True, wave_seconds=wave)
+        return DeployHold(UNKNOWN, error=_no_date(wave, exc), alarm=True, wave_seconds=wave)
     return DeployHold(HELD, until=until, why=root.hold, alarm=root.alarm, wave_seconds=wave)
+
+
+def _no_date(wave, exc):
+    return f"the boards' root's generation marker, or it plus the wave window ({wave} s), is beyond any date: {exc}"
 
 
 def entry(hold, now):
