@@ -758,4 +758,33 @@ def test_a_link_down_of_a_running_pi_or_one_silent_too_long_has_no_note(beat):
     m = Machine.objects.create(serial="55effc3376226b41", site="welland", hostname="pi-sw2-p41", online=True,
                                last_seen=seen)
     lines = [consumer._gateway_text(r) for r in _boot(m, start, BOOT)]
-    assert not any(consumer.HANDOFF_NOTE in line for line in lines)
+    assert not any("expected step of a network boot" in line for line in lines)
+
+
+@pytest.mark.django_db
+def test_a_later_link_down_before_the_first_beat_is_not_called_a_step_of_the_boot():
+    """Review of site PR 292: after the system's own DHCP, a link-down (a crash, a flap) before its first beat is a
+    fault, not the handoff, which happens once."""
+    from datetime import timedelta
+
+    start = timezone.now() - timedelta(seconds=90)
+    m = Machine.objects.create(serial="55effc3376226b41", site="welland", hostname="pi-sw2-p41", online=True,
+                               last_seen=start - timedelta(seconds=20))
+    later = [(60, "port", {"link": "down"}),
+             (61, "lease", {**LEASE_DOC, "event": "released", "acked_at": None, "cause": "link-down"})]
+    lines = [consumer._gateway_text(r) for r in _boot(m, start, BOOT + later)]
+    assert [line for line in lines if "expected step of a network boot" in line] == lines[4:6]
+    assert lines[-2:] == ["switch: link down", "dhcp: released 10.21.2.41 98:fe:54:13:e0:75 (link-down)"]
+
+
+@pytest.mark.django_db
+def test_an_ipv6_ack_alone_is_not_the_firmwares():
+    """The firmware takes an IPv4 address; only an IPv4 ACK counts (as services.gateway_acks)."""
+    from datetime import timedelta
+
+    start = timezone.now() - timedelta(seconds=60)
+    m = Machine.objects.create(serial="55effc3376226b41", site="welland", hostname="pi-sw2-p41", online=True,
+                               last_seen=start - timedelta(seconds=20))
+    v6 = [(s, k, {**d, "family": 6, "address": "fd00::41"} if d is ACKED else d) for s, k, d in BOOT]
+    lines = [consumer._gateway_text(r) for r in _boot(m, start, v6)]
+    assert not any("expected step of a network boot" in line for line in lines)

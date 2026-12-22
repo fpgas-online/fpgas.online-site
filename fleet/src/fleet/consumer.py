@@ -75,7 +75,12 @@ def _gateway_text(record):
     else:
         text = f"dhcp: {doc['event']} {doc['address']} {doc.get('mac') or ''}".rstrip()
         text = f"{text} ({doc['cause']})" if doc.get("cause") else text
-    return f"{text} {HANDOFF_NOTE}" if services.network_boot_handoff(record) else text
+    try:
+        handoff = services.network_boot_handoff(record)
+    except Exception:  # the record is stored: a failed look must not cost the page its line
+        log.exception("could not tell whether %s is a network boot's handoff", record.pk)
+        handoff = False
+    return f"{text} {HANDOFF_NOTE}" if handoff else text
 
 
 def _bridge_gateway(record):
