@@ -293,6 +293,19 @@ def power_cut_since(machines):
     return dict(cuts)
 
 
+def restarting(last_seen, now=None):
+    """The ids of the machines that are restarting after a power cut: the gateway cut their port's power since they
+    last spoke (power_cut_since), and they last spoke within RESTART_WITHIN of now. `last_seen`: {machine id: when it
+    was last heard}, of the machines to ask about. One query.
+
+    The bound is the board page's own (pibfpgas.away.away_state) without its second half: a port that came up after
+    the Pi was last heard keeps the page "restarting" past RESTART_WITHIN, as a long power-off ends, but a condition
+    of a Pi that has been silent that long is ATTENTION or MISSING again, as before a cut was known (site issue 290)."""
+    now = now or timezone.now()
+    lately = [pk for pk, seen in last_seen.items() if seen is not None and now - seen <= RESTART_WITHIN]
+    return set(power_cut_since(lately))
+
+
 def is_offered(state, has_checked_in):
     """Whether a machine is offered to visitors: it has checked in recently
     (checked_in) and its FPGA check passed in the boot it is running now
@@ -455,16 +468,21 @@ def asking_for_address(machines=None, now=None):
                 .values_list("machine_id", "newest"))
 
 
-def condition(state, has_checked_in, last_seen, now=None, asking=False):
+def condition(state, has_checked_in, last_seen, now=None, asking=False, restarting=False):
     """How a registered machine is doing, for the management pages (#68), by the one rule that offers it
     (is_offered): OPERATIONAL when it is offered, or would be were its board not held(); MISSING when it has not checked in for MISSING_AFTER;
     UNKNOWN when it checks in and its FPGA check has not finished this boot (not started, or running);
     otherwise ATTENTION: it checks in and its check failed, could not finish or sent what cannot be read, or it
     has stopped checking in within MISSING_AFTER, or longer ago while it is `asking`
     (asking_for_address). So a machine that needs attention is one that is not offered
-    and should be."""
+    and should be.
+
+    `restarting`: the gateway cut its port's power since it last spoke (restarting(), site issue 290), so it is UNKNOWN
+    too: what it is will be known when its next boot's check ends."""
     if is_offered(state, has_checked_in):
         return OPERATIONAL
+    if restarting:
+        return UNKNOWN
     now = now or timezone.now()
     if not has_checked_in and not asking and (last_seen is None or now - last_seen > MISSING_AFTER):
         return MISSING

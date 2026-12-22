@@ -21,6 +21,7 @@ from fleet.services import (
     held_boards,
     machine_ids,
     on_setup_port,
+    restarting,
     setup_port_state,
 )
 from pibfpgas.pis import Pi, is_tiny_tapeout, page_hold
@@ -375,6 +376,7 @@ class Host:
     setup_port: bool = False  # registered on the setup / config port (fleet.services.on_setup_port): never offered
     holds: tuple = ()  # the hold on each of held_boards, or None (fleet.services.held_boards)
     held_boards: tuple = ()  # the boards `holds` are about: its last report's that named any
+    restarting: bool = False  # its power was cut since it last spoke (fleet.services.restarting): condition UNKNOWN
 
     @property
     def held(self):
@@ -394,7 +396,8 @@ class Host:
 
     @property
     def condition_title(self):
-        return CONDITION_TITLES[self.condition]
+        """The condition's word; "restarting" for one restarting after a power cut, which is UNKNOWN (site issue 290)."""
+        return "restarting" if self.restarting else CONDITION_TITLES[self.condition]
 
     @property
     def uptime(self):
@@ -432,6 +435,8 @@ class Host:
             return ""
         if self.setup_port:
             return SETUP_PORT_REASON
+        if self.restarting:
+            return "its power was cut, and it is restarting"
         if not self.checked_in:
             if self.asking_at:
                 return ("it has stopped checking in, but the gateway still gives it an address: it keeps restarting, "
@@ -496,7 +501,9 @@ def hosts(now=None, machines=None):
     rows = []
     asking = asking_for_address(machines, now)
     registered = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
-    for m in registered.select_related("latest_snapshot").order_by("hostname", "serial"):
+    registered = list(registered.select_related("latest_snapshot").order_by("hostname", "serial"))
+    cut = restarting({m.pk: m.last_seen for m in registered if m.pk not in live}, now)
+    for m in registered:
         state, detail, ts = checks.get(m.pk, ("", {}, None))
         found_none = state == "missing"  # a check that found no board has looked for every kind itself
         state = setup_port_state(state, m.hostname)
@@ -512,7 +519,9 @@ def hosts(now=None, machines=None):
         has_checked_in = m.pk in live
         asking_at = None if has_checked_in else asking.get(m.pk)
         rows.append(Host(machine=m, state=state, asking_at=asking_at,
-                         condition=condition(state, has_checked_in, m.last_seen, now, asking_at is not None),
+                         condition=condition(state, has_checked_in, m.last_seen, now, asking_at is not None,
+                                             m.pk in cut),
+                         restarting=m.pk in cut,
                          checked=ts, boards=boards, board_type=board_type, checked_in=has_checked_in,
                          boards_unread=unread,
                          registered_kinds=list(dict.fromkeys(_text(k, 40) for k in kinds if k)),
