@@ -139,10 +139,13 @@ def test_a_reported_serial_that_is_not_plainly_one_makes_no_link(c):
 
 
 @pytest.mark.django_db
-def test_a_board_no_design_can_be_loaded_onto_says_so_on_the_list(c):
+def test_a_board_with_a_note_shows_it_on_the_list_and_only_under_that_board(c):
     verified_pi("pi-sw2-p9", ("fomu", "evt"))
     verified_pi("pi-sw2-p10", ("acorn", "cle-215+"))
-    assert c.get("/fpgas/").content.decode().count("no design can be loaded onto it yet") == 1
+    html = c.get("/fpgas/").content.decode()
+    assert html.count("Reset brings the bootloader back") == 1
+    assert html.count("the board is ready when the status log says fpga-verified") == 1
+    assert "no design can be loaded" not in html
 
 
 @pytest.mark.django_db

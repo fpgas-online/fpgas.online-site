@@ -241,7 +241,15 @@ def test_a_pass_that_named_no_board_gets_the_links_of_every_page_and_no_demos(c)
 
 
 @pytest.mark.django_db
-def test_the_fomu_page_says_at_the_top_that_no_design_can_be_loaded(c):
+def test_the_fomu_page_links_how_to_load_a_design_at_the_top(c):
+    """Since 23 Dec 2026 the pi user loads the Fomu through its bootloader (fpga-tools issue 33); until then the
+    page said no design could be loaded."""
     verified_pi("pi-sw2-p9", ("fomu", "evt"))
     html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
-    assert html.index("You cannot load a design onto the Fomu yet") < html.index('class="whep-live"')
+    load = html.index("How to load your own design onto this Fomu")
+    assert load < html.index('class="whep-live"')
+    assert "user/boards/fomu-evt/load.html" in html[html.rindex("<a ", 0, load):load]
+    links = html.split("<h1>Useful links</h1>")[1]
+    steps = links.index("How to load a design onto it from this page")
+    assert "user/boards/fomu-evt/load.html" in links[links.rindex("<a ", 0, steps):steps]
+    assert "cannot load" not in html and "no design can be loaded" not in html

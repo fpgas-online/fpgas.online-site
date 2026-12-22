@@ -90,5 +90,5 @@ class Card:
 
     @property
     def note(self):
-        """What a visitor should know before choosing it: "" or that no design can be loaded."""
+        """What a visitor should know before choosing it, or "": the board kinds' notes."""
         return " ".join(BOARD_PAGES[kind]["note"] for kind in self.pi.kinds if "note" in BOARD_PAGES.get(kind, {}))

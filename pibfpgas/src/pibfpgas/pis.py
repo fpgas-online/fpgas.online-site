@@ -48,7 +48,7 @@ TT_SITE = "TT_SITE"
 # ((heading, ((text, url), ...))), and `demos` says whether the page's demo
 # buttons are for that kind. `load` is the (text, url) beside the controls at the
 # top: how to get a design onto this board, the thing a visitor came for; `note` is
-# what the list says under a board that no design can be loaded onto. The page
+# what the list says under a board that a visitor should know before choosing it. The page
 # follows the report: a kind that is not here, and a report that names no board,
 # gets no links of its own and no demo row, and nothing here says which Pi or which
 # port carries which board.
@@ -77,12 +77,13 @@ BOARD_PAGES = {
     },
     "fomu": {
         "demos": False,
-        "note": "To look at: no design can be loaded onto it yet.",
-        "load": ("You cannot load a design onto the Fomu yet: what you can do here",
-                 f"{DOCS}/user/boards/fomu-evt/about.html"),
+        "note": "A design loads through its bootloader over USB. A design without a USB core of its own leaves USB"
+                " after the load: Reset brings the bootloader back, and the board is ready when the status log says"
+                " fpga-verified, about 100 s after the press.",
+        "load": ("How to load your own design onto this Fomu", f"{DOCS}/user/boards/fomu-evt/load.html"),
         "links": ("Fomu EVT", (
-            ("The Fomu EVT here, what its page offers, and why no design can be loaded yet",
-             f"{DOCS}/user/boards/fomu-evt/about.html"),
+            ("The Fomu EVT here, and what its page offers", f"{DOCS}/user/boards/fomu-evt/about.html"),
+            ("How to load a design onto it from this page", f"{DOCS}/user/boards/fomu-evt/load.html"),
         )),
     },
     "netv2": {
