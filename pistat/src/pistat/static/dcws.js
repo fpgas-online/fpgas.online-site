@@ -33,11 +33,11 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     addTextAndScrollToBottom(what + ': PoE ' + json.state);
                 } else if (Array.isArray(json[PiID])) {
                     // /snmp/toggle answers {"<port>": ["off", "on"]}
-                    addTextAndScrollToBottom(what + ': the power was cut and restored. The board is back in about two '
-                        + 'minutes, and is then checked before it can be used. The terminal and the camera connect '
-                        + 'again by themselves; if one does not, use its button under "Only this page".');
-                    tell('The power was cut and restored. The board is back in about two minutes, and is then checked '
-                        + 'before it can be used.');
+                    addTextAndScrollToBottom(what + ': the power was cut and restored. The board starts again and is '
+                        + 'checked before it can be used, which takes two to three minutes. The terminal and the camera '
+                        + 'connect again by themselves; if one does not, use its button under "Only this page".');
+                    tell('The power was cut and restored. The board starts again and is checked before it can be used, '
+                        + 'which takes two to three minutes.');
                     restarting('Restarting: its power was cut');
                 }
                 console.log(json);
@@ -73,9 +73,99 @@ function PiStatus(PiID, PiSwitch, PiName) {
     // does nothing unless webssh's socket has closed (main.js:756), and a power cut closes nothing, so after a Reset
     // the page kept the old boot's screen (site issue 282 point 1). The button always does this; ssh-up does it only
     // after this page saw the board restart (wssh_back).
-    function wssh_reload(){
+    //
+    // webssh keeps its logins in one table per client address, and two logins from one address that start together
+    // can lose one of them: its page shows the form and "Websocket authentication failed." (webssh/handler.py:
+    // 499-557, site issue 284). ssh-up reaches every open page at once, so after a restart each page waits a random
+    // part of RELOAD_SPREAD_MS first; and a frame that shows webssh's error is loaded again after RETRY_MS and a
+    // random part of RELOAD_SPREAD_MS, at most RETRIES times, and then the visitor is told what to press. A retry
+    // does not race: a login with its terminal open stays in its address's table (handler.py:551, as None), so a
+    // later login from that address joins the table instead of starting another.
+    const RELOAD_SPREAD_MS = 5000;
+    const RETRY_MS = 4000;
+    const RETRIES = 2;
+    const WATCH_MS = 30000;  // a login takes 1 to 3 s (the gateway's wssh journal, 22 Dec 2026)
+    let reloadTimer = null;
+    let watchTimer = null;
+    let retries = 0;
+    let loadListener = false;  // one listener for the frame's loads, added at the first
+    let awaitingLoad = false;  // the next load is one this page started: watch its login
+
+    function wssh_reload(spread){
+        clearTimeout(reloadTimer);
+        clearTimeout(watchTimer);
+        reloadTimer = null;
+        retries = 0;
+        if (spread) {
+            reloadTimer = setTimeout(load_terminal, Math.random() * RELOAD_SPREAD_MS);
+        } else {
+            load_terminal();
+        }
+    };
+
+    function load_terminal(){
+        reloadTimer = null;
+        clearTimeout(watchTimer);
+        watchTimer = null;
         const frame = document.getElementById("wssh_if");
+        if (!loadListener) {
+            loadListener = true;
+            frame.addEventListener('load', function(){
+                if (awaitingLoad) {
+                    awaitingLoad = false;
+                    watch_login(frame, 0, false);
+                }
+            });
+        }
+        awaitingLoad = true;  // loads pressed in quick succession are watched once: a load ends them all
         frame.src = frame.src;
+    };
+
+    // What webssh's page shows: its terminal (an xterm in #terminal), its error (#status, with its form shown again:
+    // static/js/main.js log_status), or neither yet. "unknown" when the frame cannot be read.
+    function login_state(frame){
+        let doc;
+        try {
+            doc = frame.contentDocument;
+        } catch (error) {
+            return 'unknown';
+        }
+        if (!doc) {
+            return 'unknown';
+        }
+        if (doc.querySelector('#terminal .xterm') !== null) {
+            return 'in';
+        }
+        const status = doc.getElementById('status');
+        const form = doc.querySelector('.form-container');
+        if (status !== null && status.textContent.trim() !== '' && form !== null && form.style.display !== 'none') {
+            return 'failed';
+        }
+        return 'waiting';
+    };
+
+    // `seenIn`: the last look found a terminal. A refused login opens one for a moment (webssh's sock.onopen, then
+    // its onclose disposes it and shows the error: main.js), so a terminal counts only when two looks a second
+    // apart find it.
+    function watch_login(frame, waited, seenIn){
+        clearTimeout(watchTimer);
+        watchTimer = null;
+        const state = login_state(frame);
+        if (state === 'in' && !seenIn) {
+            watchTimer = setTimeout(function(){ watch_login(frame, waited + 1000, true); }, 1000);
+        } else if (state === 'failed') {
+            if (retries < RETRIES) {
+                retries++;
+                addTextAndScrollToBottom('terminal: it did not log in again; trying again (' + retries + ' of '
+                    + RETRIES + ')');
+                reloadTimer = setTimeout(load_terminal, RETRY_MS + Math.random() * RELOAD_SPREAD_MS);
+            } else {
+                addTextAndScrollToBottom('terminal: it did not log in again');
+                answer('page')('The terminal did not log in again: press "Reconnect the terminal".');
+            }
+        } else if (state === 'waiting' && waited < WATCH_MS) {
+            watchTimer = setTimeout(function(){ watch_login(frame, waited + 1000, false); }, 1000);
+        }
     };
 
     // ssh-up comes after each start of ssh.service (fpgas.online-setup-pi onpi/fleet/stage-dropins/ssh-up.conf binds
@@ -98,7 +188,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
         if (downTimer !== null) {
             clearTimeout(downTimer);
             downTimer = null;
-            wssh_reload();
+            wssh_reload(true);
         } else {
             document.getElementById("wssh_if").contentWindow.wssh.connect();
         }
@@ -186,8 +276,15 @@ function PiStatus(PiID, PiSwitch, PiName) {
           .catch(function(){ say("Could not read the board's state"); });
     };
 
-    function follow_board(status){
-        if (status === 'fpga-verified') {
+    // `cause`: the gateway's lease record says why the port's lease was released. "power-cycle" is published only
+    // when the switch confirmed the port off (fpgas.online-poe snmp_switch/views.py, release_lease), by the gateway's
+    // release script, and the site takes only the causes it knows (fleet.services.LEASE_CAUSES); a visitor's line
+    // carries no status (pistat.consumers). So every page open on the board says "Restarting" from the power cut,
+    // not only the page that pressed Reset.
+    function follow_board(status, cause){
+        if (status === 'lease' && cause === 'power-cycle') {
+            restarting('Restarting: its power was cut');
+        } else if (status === 'fpga-verified') {
             server_state();
         } else if (status.startsWith('offline')) {
             went_down();
@@ -336,7 +433,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                    refresh_video_player(false);
             };
             if (typeof data.status === 'string') {
-                follow_board(data.status);
+                follow_board(data.status, data.cause);
             };
         };
 
@@ -421,7 +518,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     document.getElementById("wssh-connect").onclick = function(e) {
         try {
-            wssh_reload();
+            wssh_reload(false);
             answer('page')('The terminal is connecting again.');
         } catch (error) {  // its frame has not loaded, or could not
             console.error(error);

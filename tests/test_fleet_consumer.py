@@ -284,6 +284,31 @@ def test_a_port_record_reaches_its_board_page_and_the_switch_dashboard_only():
     assert got["dashboard"] == {"type": "switch.event", "record": PORT}
 
 
+@pytest.mark.django_db(transaction=True)
+def test_a_lease_records_cause_reaches_the_board_page_and_no_other_record_has_one():
+    """The page says "Restarting" on the gateway's power-cycle lease record (dcws.js follow_board, site issue 284)."""
+    import asyncio
+
+    from asgiref.sync import sync_to_async
+    from channels.layers import get_channel_layer
+
+    cycled = {**DEL_LEASE, "event": "released", "at": "2026-10-14T01:02:06+00:00", "cause": "power-cycle"}
+
+    async def listen_and_fire():
+        layer = get_channel_layer()
+        page = await layer.new_channel()
+        await layer.group_add("pistat_pi-sw2-p9", page)
+        for kind, doc in (("lease", cycled), ("lease", LEASE), ("port", PORT)):
+            await sync_to_async(send)(kind, doc)
+        return [await asyncio.wait_for(layer.receive(page), timeout=1) for _ in range(3)]
+
+    got = asyncio.run(listen_and_fire())
+    assert got[0] == {"type": "stat.message", "status": "lease", "cause": "power-cycle",
+                      "message": "dhcp: released 10.2.9.2 88:a2:9e:45:85:77 (power-cycle)"}
+    assert "cause" not in got[1] and got[1]["status"] == "lease"
+    assert "cause" not in got[2] and got[2]["status"] == "port"
+
+
 @pytest.mark.parametrize("doc, text", [
     ({"kind": "port", "link": "bounced"}, "switch: link bounced"),
     ({"kind": "lease", "event": "released", "address": "10.2.9.2", "mac": "aa:bb", "cause": "link-down"},

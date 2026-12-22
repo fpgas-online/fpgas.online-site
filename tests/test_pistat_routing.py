@@ -41,6 +41,12 @@ def test_a_visitors_line_says_so_and_carries_no_status_and_a_boot_stage_does():
         stage = {"message": "piview: ssh-up", "status": "ssh-up"}
         await get_channel_layer().group_send("pistat_pi-sw2-p9", {"type": "stat.message", **stage})
         assert json.loads(await socket.receive_from(timeout=1)) == stage
+        # a gateway's lease record carries why the lease went (site issue 284); a visitor's line never does
+        lease = {"message": "dhcp: released 10.2.9.2 aa:bb (power-cycle)", "status": "lease", "cause": "power-cycle"}
+        await get_channel_layer().group_send("pistat_pi-sw2-p9", {"type": "stat.message", **lease})
+        assert json.loads(await socket.receive_from(timeout=1)) == lease
+        await socket.send_to(text_data=json.dumps({"message": "x", "status": "lease", "cause": "power-cycle"}))
+        assert json.loads(await socket.receive_from(timeout=1)) == {"message": "visitor: x"}
         await socket.disconnect()
 
     asyncio.run(run())

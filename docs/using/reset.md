@@ -21,7 +21,7 @@ Everything written on the host is gone after it, uploads included. The page asks
 
 1. On welland or ps1, press **Reset**, in the box "The board", and confirm. ps1 runs the version its operator has deployed, so its page may name the button or answer differently.
 2. On tinytapeout.fpgas.online, press **Power-cycle board** instead, and confirm. The button is there only on a board whose power the site can switch.
-3. Wait about two minutes for the host to come back. The board is then checked before it can be used.
+3. Wait two to three minutes: the host starts again, and the board is checked before it can be used.
 
 ## Check
 

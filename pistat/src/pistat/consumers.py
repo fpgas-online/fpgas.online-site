@@ -35,9 +35,9 @@ class PiStatConsumer(AsyncWebsocketConsumer):
                 {"type": "stat.message", "message": f"visitor: {' '.join(message.split())[:MAX_MESSAGE]}"})
 
     async def stat_message(self, event):
-        """A line for the board's status log; `status` is the boot stage it reports, when it is one
-        (fleet.consumer)."""
-        await self.send(text_data=json.dumps({key: event[key] for key in ("message", "status") if key in event}))
+        """A line for the board's status log; `status` is the boot stage it reports, when it is one, and `cause` why a
+        lease was released, on a gateway's lease record (fleet.consumer)."""
+        await self.send(text_data=json.dumps({key: event[key] for key in ("message", "status", "cause") if key in event}))
 
 
 # The channel group the switch dashboard's sockets join; fleet.consumer sends each switch port's link change to it
