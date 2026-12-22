@@ -62,13 +62,20 @@ def _send(group, message):
         log.exception("channel send to %s failed", group)
 
 
+HANDOFF_NOTE = "(the Pi's own system takes over its network port: an expected step of a network boot)"
+
+
 def _gateway_text(record):
-    """The line a gateway record adds to the board page's status log."""
+    """The line a gateway record adds to the board page's status log. The link-down in which a restarting Pi's own
+    system takes over its port, and the release it causes, say so (services.network_boot_handoff): a visitor reads
+    a bare "link down" in the middle of a boot as the board failing (site issue 282 point 3)."""
     doc = record.doc
     if record.kind == "port":
-        return f"switch: link {doc['link']}"
-    text = f"dhcp: {doc['event']} {doc['address']} {doc.get('mac') or ''}".rstrip()
-    return f"{text} ({doc['cause']})" if doc.get("cause") else text
+        text = f"switch: link {doc['link']}"
+    else:
+        text = f"dhcp: {doc['event']} {doc['address']} {doc.get('mac') or ''}".rstrip()
+        text = f"{text} ({doc['cause']})" if doc.get("cause") else text
+    return f"{text} {HANDOFF_NOTE}" if services.network_boot_handoff(record) else text
 
 
 def _bridge_gateway(record):

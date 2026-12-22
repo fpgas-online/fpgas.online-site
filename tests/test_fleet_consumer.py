@@ -693,3 +693,69 @@ def test_a_refused_login_stops_the_consumer():
         with pytest.raises(CommandError, match="refused the consumer"):
             fleet_consumer.Command().handle()
     assert "subscribed" not in calls
+
+
+# --- the link-down of a network boot's handoff (site issue 282 point 3) ---------------------------------------------
+
+def _boot(m, start, steps):
+    """Store the gateway records of `steps` [(seconds after start, kind, doc)] for machine m's port."""
+    from datetime import timedelta
+
+    made = []
+    for seconds, kind, doc in steps:
+        made.append(GatewayRecord.objects.create(site="welland", kind=kind, switch=2, port=41, hostname="pi-sw2-p41",
+                                                 mac="98:fe:54:13:e0:75" if kind == "lease" else None, machine=m,
+                                                 at=start + timedelta(seconds=seconds), doc=doc))
+    return made
+
+
+LEASE_DOC = {"family": 4, "address": "10.21.2.41", "mac": "98:fe:54:13:e0:75"}
+ACKED = {**LEASE_DOC, "event": "add", "acked_at": "2026-12-22T22:56:02+00:00"}
+# acorn-linden's boot of 22 Dec 2026 22:55:43 UTC, as the gateway published it: the power-cycle release, the cut's
+# link-down, the firmware's link-up and its DHCP, the handoff's link-down and the release it caused, the system's
+# link-up and its DHCP
+BOOT = [
+    (0, "lease", {**LEASE_DOC, "event": "released", "acked_at": None, "cause": "power-cycle"}),
+    (0, "port", {"link": "down"}),
+    (10, "port", {"link": "up"}),
+    (17, "lease", ACKED),
+    (32, "port", {"link": "down"}),
+    (33, "lease", {**LEASE_DOC, "event": "released", "acked_at": None, "cause": "link-down"}),
+    (38, "port", {"link": "up"}),
+    (45, "lease", ACKED),
+]
+
+
+@pytest.mark.django_db
+def test_the_link_down_in_which_a_restarting_pis_system_takes_over_its_port_says_so():
+    from datetime import timedelta
+
+    start = timezone.now() - timedelta(seconds=60)
+    m = Machine.objects.create(serial="55effc3376226b41", site="welland", hostname="pi-sw2-p41", online=True,
+                               last_seen=start - timedelta(seconds=20))
+    lines = [consumer._gateway_text(r) for r in _boot(m, start, BOOT)]
+    assert lines == [
+        "dhcp: released 10.21.2.41 98:fe:54:13:e0:75 (power-cycle)",
+        "switch: link down",  # the cut itself: no link-up since it
+        "switch: link up",
+        "dhcp: add 10.21.2.41 98:fe:54:13:e0:75",
+        f"switch: link down {consumer.HANDOFF_NOTE}",
+        f"dhcp: released 10.21.2.41 98:fe:54:13:e0:75 (link-down) {consumer.HANDOFF_NOTE}",
+        "switch: link up",
+        "dhcp: add 10.21.2.41 98:fe:54:13:e0:75",
+    ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("beat", ["after the cut", "long before"])
+def test_a_link_down_of_a_running_pi_or_one_silent_too_long_has_no_note(beat):
+    """Running: its beat came after the power cut, so it is not restarting. Silent for longer than a restart takes
+    (RESTART_WITHIN): whatever its port does is not a boot this site waits for."""
+    from datetime import timedelta
+
+    start = timezone.now() - timedelta(seconds=60)
+    seen = start + timedelta(seconds=25) if beat == "after the cut" else start - services.RESTART_WITHIN
+    m = Machine.objects.create(serial="55effc3376226b41", site="welland", hostname="pi-sw2-p41", online=True,
+                               last_seen=seen)
+    lines = [consumer._gateway_text(r) for r in _boot(m, start, BOOT)]
+    assert not any(consumer.HANDOFF_NOTE in line for line in lines)

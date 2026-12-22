@@ -306,6 +306,37 @@ def restarting(last_seen, now=None):
     return set(power_cut_since(lately))
 
 
+def network_boot_handoff(record):
+    """Whether `record`, a port's link-down or the lease release it causes, is the step of a network boot in which
+    the Pi's own system takes the network port over from the boot firmware (site issue 282 point 3): its machine is
+    restarting after a power cut (a power-cycle release newer than its last beat, within RESTART_WITHIN: site issue
+    288), and the gateway ACKed it an address since the port last came up, before this record. That ACK is the
+    firmware's (it asks for the boot file); the system's driver then resets the port, and asks for an address again.
+    Seen on 22 Dec 2026 on acorn-linden: link up, the firmware's DHCP 7 s later, link down 15 s after that, link up
+    6 s later and the system's DHCP. A link-down of a Pi that is running is never one."""
+    if record.machine_id is None:
+        return False
+    if record.kind == "port":
+        if record.doc.get("link") != "down":
+            return False
+    elif not (record.kind == "lease" and record.doc.get("event") == "released"
+              and record.doc.get("cause") == "link-down"):
+        return False
+    machine = Machine.objects.filter(pk=record.machine_id).values_list("last_seen", flat=True).first()
+    if machine is None or record.at - machine > RESTART_WITHIN:
+        return False
+    cut = power_cut_since([record.machine_id]).get(record.machine_id)
+    if cut is None or cut > record.at:
+        return False
+    up = (GatewayRecord.objects.filter(machine_id=record.machine_id, kind="port", doc__link__in=["up", "bounced"],
+                                       at__gt=cut, at__lte=record.at)
+          .order_by("-at", "-id").values_list("at", flat=True).first())
+    if up is None:
+        return False
+    return GatewayRecord.objects.filter(machine_id=record.machine_id, kind="lease", doc__acked_at__isnull=False,
+                                        at__gte=up, at__lte=record.at).exclude(doc__acked_at=None).exists()
+
+
 def is_offered(state, has_checked_in):
     """Whether a machine is offered to visitors: it has checked in recently
     (checked_in) and its FPGA check passed in the boot it is running now
