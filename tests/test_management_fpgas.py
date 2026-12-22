@@ -1207,3 +1207,15 @@ def test_a_pi_that_never_came_back_after_a_power_cut_is_attention_or_missing_aga
     power_cut(m, seen_minutes * 60 - 10)
     row, = fpga.hosts()
     assert (row.condition, row.restarting) == (expected, False) and row.condition_title != "restarting"
+
+
+def test_a_restarting_pi_whose_last_check_passed_has_a_reason_not_an_error(db):
+    """Review of site PR 291: _board_reason took UNKNOWN for a Pi that checks in, and raised for "pass"."""
+    from management.views import index
+
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"], seen_ago=0.5)
+    power_cut(m, 10)
+    row, = fpga.hosts()
+    assert row.state == "pass" and index._board_reason(row, timezone.now()) == "restarting after a power cut"
+    html = Client(HTTP_HOST="welland.fpgas.online").get("/fleet/").content.decode()
+    assert "restarting after a power cut" in html and "waiting with" not in html  # the Offered cell (_offer)

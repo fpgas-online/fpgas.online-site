@@ -136,6 +136,8 @@ def _board_reason(host, now):
         raise ValueError(f"unknown condition {host.condition!r}")
     if host.condition == MISSING:
         return f"missing {duration(now - host.machine.last_seen)}"
+    if host.restarting:  # UNKNOWN whatever its last boot's check said (fleet.services.restarting)
+        return "restarting after a power cut"
     if host.condition == UNKNOWN:
         if host.state == "verifying":
             return "boot check running"

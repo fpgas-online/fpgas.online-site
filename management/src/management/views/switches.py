@@ -235,7 +235,7 @@ def _machine(request, host, observed):
     from .fpgas import SEVERITY  # not at import: views.fpgas imports views.index, which imports this module
 
     fields = fpga.pi_fields(host.machine)
-    word = states.WORDS[host.condition]
+    word = host.condition_title  # "restarting" for one restarting after a power cut, as /fleet/ says (site issue 290)
     # the memory in /fleet/'s form ("2 GB"), sorted by size (Tim, 16 Oct 2026, #151: "Why doesn't the switch page also
     # report the RPi memory?"); one /fleet/ cannot size says why on hover, loud, and sorts as 0
     try:

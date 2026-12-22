@@ -501,8 +501,9 @@ def hosts(now=None, machines=None):
     rows = []
     asking = asking_for_address(machines, now)
     registered = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
-    cut = restarting([pk for pk in registered.values_list("pk", flat=True) if pk not in live], now)
-    for m in registered.select_related("latest_snapshot").order_by("hostname", "serial"):
+    registered = list(registered.select_related("latest_snapshot").order_by("hostname", "serial"))
+    cut = restarting({m.pk: m.last_seen for m in registered if m.pk not in live}, now)
+    for m in registered:
         state, detail, ts = checks.get(m.pk, ("", {}, None))
         found_none = state == "missing"  # a check that found no board has looked for every kind itself
         state = setup_port_state(state, m.hostname)

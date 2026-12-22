@@ -293,15 +293,17 @@ def power_cut_since(machines):
     return dict(cuts)
 
 
-def restarting(machines, now=None):
-    """The ids of those machines that are restarting after a power cut: the gateway cut their port's power since they
-    last spoke (power_cut_since), and that was within RESTART_WITHIN of now, the bound "restarting" has on their
-    pages (pibfpgas.away.away_state). After it a machine that never came back is ATTENTION or MISSING again."""
+def restarting(last_seen, now=None):
+    """The ids of the machines that are restarting after a power cut: the gateway cut their port's power since they
+    last spoke (power_cut_since), and they last spoke within RESTART_WITHIN of now. `last_seen`: {machine id: when it
+    was last heard}, of the machines to ask about. One query.
+
+    The bound is the board page's own (pibfpgas.away.away_state) without its second half: a port that came up after
+    the Pi was last heard keeps the page "restarting" past RESTART_WITHIN, as a long power-off ends, but a condition
+    of a Pi that has been silent that long is ATTENTION or MISSING again, as before a cut was known (site issue 290)."""
     now = now or timezone.now()
-    ids = machine_ids(machines)
-    cut = power_cut_since(ids)
-    seen = dict(Machine.objects.filter(pk__in=list(cut)).values_list("pk", "last_seen"))
-    return {pk for pk in cut if seen.get(pk) is not None and now - seen[pk] <= RESTART_WITHIN}
+    lately = [pk for pk, seen in last_seen.items() if seen is not None and now - seen <= RESTART_WITHIN]
+    return set(power_cut_since(lately))
 
 
 def is_offered(state, has_checked_in):
