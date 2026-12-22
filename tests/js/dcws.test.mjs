@@ -124,8 +124,7 @@ function loadPage() {
                 frame.contentDocument = webDoc("in");
                 frame.fireLoad = (doc) => {
                     frame.contentDocument = doc;
-                    const fns = frame.listeners.splice(0);
-                    for (const fn of fns) fn();
+                    for (const fn of frame.listeners) fn();
                 };
             }
         }
@@ -745,7 +744,7 @@ test("a login still waiting after 30 s, or a frame that cannot be read, is not l
     const f2 = other.el("wssh_if");
     other.advance(0);
     Object.defineProperty(f2, "contentDocument", { get() { throw new Error("SecurityError"); }, configurable: true });
-    f2.listeners.splice(0).forEach((fn) => fn());
+    f2.listeners.forEach((fn) => fn());
     other.advance(600000);
     assert.equal(f2.loads, 1);
 });
@@ -789,4 +788,48 @@ test("other lease records, and a visitor's line that looks like one, leave the l
     }
     assert.equal(page.line(), "");
     assert.equal(page.el("boot-check").innerHTML, OLD_LINE);
+});
+
+test("two presses before the frame loads are watched once: two retries, one hint", () => {
+    const page = loadPage();
+    const frame = page.el("wssh_if");
+    page.click("wssh-connect");
+    page.click("wssh-connect");
+    assert.equal(frame.listeners.length, 1, "one listener for the frame's loads");
+    assert.equal(frame.loads, 2);
+    frame.fireLoad(webDoc("failed"));  // the browser fires one load for the last navigation
+    page.advance(6500);
+    assert.equal(frame.loads, 3);
+    frame.fireLoad(webDoc("failed"));
+    page.advance(6500);
+    assert.equal(frame.loads, 4);
+    frame.fireLoad(webDoc("failed"));
+    page.advance(600000);
+    assert.equal(frame.loads, 4, "two retries after the last press, no more");
+    assert.equal(page.log().match(/trying again \(1 of 2\)/g).length, 1);
+    assert.equal(page.log().match(/terminal: it did not log in again\n/g).length, 1);
+});
+
+test("a load the page did not start is not watched", () => {
+    const page = loadPage();
+    const frame = page.el("wssh_if");
+    page.click("wssh-connect");
+    frame.fireLoad(webDoc("in"));
+    page.advance(2000);
+    frame.fireLoad(webDoc("failed"));  // e.g. webssh's own page navigating the frame later
+    page.advance(600000);
+    assert.equal(frame.loads, 1);
+    assert.doesNotMatch(page.log(), /terminal: /);
+});
+
+test("a terminal shown for a moment before webssh's error is not taken as logged in", () => {
+    const page = restartedPage(0);
+    const frame = page.el("wssh_if");
+    page.advance(0);
+    frame.fireLoad(webDoc("in"));  // sock.onopen made the terminal; onclose is about to remove it
+    frame.contentDocument = webDoc("failed");
+    page.advance(1000);
+    assert.match(page.log(), /trying again \(1 of 2\)/);
+    page.advance(6500);
+    assert.equal(frame.loads, 2);
 });

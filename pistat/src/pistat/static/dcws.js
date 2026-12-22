@@ -78,7 +78,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
     // can lose one of them: its page shows the form and "Websocket authentication failed." (webssh/handler.py:
     // 499-557, site issue 284). ssh-up reaches every open page at once, so after a restart each page waits a random
     // part of RELOAD_SPREAD_MS first; and a frame that shows webssh's error is loaded again after RETRY_MS and a
-    // random part of RELOAD_SPREAD_MS, at most RETRIES times, and then the visitor is told what to press.
+    // random part of RELOAD_SPREAD_MS, at most RETRIES times, and then the visitor is told what to press. A retry
+    // does not race: a login with its terminal open stays in its address's table (handler.py:551, as None), so a
+    // later login from that address joins the table instead of starting another.
     const RELOAD_SPREAD_MS = 5000;
     const RETRY_MS = 4000;
     const RETRIES = 2;
@@ -86,6 +88,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
     let reloadTimer = null;
     let watchTimer = null;
     let retries = 0;
+    let loadListener = false;  // one listener for the frame's loads, added at the first
+    let awaitingLoad = false;  // the next load is one this page started: watch its login
 
     function wssh_reload(spread){
         clearTimeout(reloadTimer);
@@ -104,7 +108,16 @@ function PiStatus(PiID, PiSwitch, PiName) {
         clearTimeout(watchTimer);
         watchTimer = null;
         const frame = document.getElementById("wssh_if");
-        frame.addEventListener('load', function(){ watch_login(frame, 0); }, { once: true });
+        if (!loadListener) {
+            loadListener = true;
+            frame.addEventListener('load', function(){
+                if (awaitingLoad) {
+                    awaitingLoad = false;
+                    watch_login(frame, 0, false);
+                }
+            });
+        }
+        awaitingLoad = true;  // loads pressed in quick succession are watched once: a load ends them all
         frame.src = frame.src;
     };
 
@@ -131,10 +144,16 @@ function PiStatus(PiID, PiSwitch, PiName) {
         return 'waiting';
     };
 
-    function watch_login(frame, waited){
+    // `seenIn`: the last look found a terminal. A refused login opens one for a moment (webssh's sock.onopen, then
+    // its onclose disposes it and shows the error: main.js), so a terminal counts only when two looks a second
+    // apart find it.
+    function watch_login(frame, waited, seenIn){
+        clearTimeout(watchTimer);
         watchTimer = null;
         const state = login_state(frame);
-        if (state === 'failed') {
+        if (state === 'in' && !seenIn) {
+            watchTimer = setTimeout(function(){ watch_login(frame, waited + 1000, true); }, 1000);
+        } else if (state === 'failed') {
             if (retries < RETRIES) {
                 retries++;
                 addTextAndScrollToBottom('terminal: it did not log in again; trying again (' + retries + ' of '
@@ -145,7 +164,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                 answer('page')('The terminal did not log in again: press "Reconnect the terminal".');
             }
         } else if (state === 'waiting' && waited < WATCH_MS) {
-            watchTimer = setTimeout(function(){ watch_login(frame, waited + 1000); }, 1000);
+            watchTimer = setTimeout(function(){ watch_login(frame, waited + 1000, false); }, 1000);
         }
     };
 
