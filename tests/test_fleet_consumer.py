@@ -463,6 +463,18 @@ def test_a_retained_status_is_not_told_to_the_board_page(monkeypatch):
     assert told == [("pi-sw2-p9", "online")]
 
 
+@pytest.mark.django_db
+def test_an_earlier_boots_will_is_not_told_to_the_board_page(monkeypatch):
+    _known_machine_seen_a_day_ago()
+    told = []
+    monkeypatch.setattr(consumer, "_bridge", lambda hostname, stage: told.append((hostname, stage)))
+    consumer.dispatch(PI + "status", b'{"online": true, "boot_id": "new", "uptime_s": 5}')
+    consumer.dispatch(PI + "status", b'{"online": false, "reason": "connection-lost", "boot_id": "old"}')
+    assert told == [("pi-sw2-p9", "online")] and Machine.objects.get(serial="abc").online
+    consumer.dispatch(PI + "status", b'{"online": false, "reason": "connection-lost", "boot_id": "new"}')
+    assert told[-1] == ("pi-sw2-p9", "offline (connection-lost)")
+
+
 @pytest.mark.parametrize("retain", [0, 1])
 def test_the_mqtt_callback_passes_the_retain_flag(monkeypatch, retain):
     from types import SimpleNamespace
