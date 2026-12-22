@@ -306,6 +306,54 @@ def restarting(last_seen, now=None):
     return set(power_cut_since(lately))
 
 
+def network_boot_handoff(record):
+    """Whether `record`, a port's link-down or the lease release it causes, is the step of a network boot in which
+    the Pi's own system takes the network port over from the boot firmware (site issue 282 point 3): its machine is
+    restarting after a power cut (a power-cycle release newer than its last beat, within RESTART_WITHIN: site issue
+    288), and this is the first link-down after the first IPv4 address the gateway ACKed it after its port came up
+    after the cut (_handoff_down). That ACK is the firmware's (it asks for the boot file); the system's driver then
+    resets the port, and asks for an address again. Seen on 22 Dec 2026 on acorn-linden: link up, the firmware's DHCP
+    7 s later, link down 15 s after that, link up 6 s later and the system's DHCP. Only that one: a later link-down
+    before the first beat (a crash, a flap) is not a step of a boot. A link-down of a Pi that is running is never one."""
+    if record.machine_id is None:
+        return False
+    if record.kind == "port":
+        if record.doc.get("link") != "down":
+            return False
+    elif not (record.kind == "lease" and record.doc.get("event") == "released"
+              and record.doc.get("cause") == "link-down"):
+        return False
+    seen = Machine.objects.filter(pk=record.machine_id).values_list("last_seen", flat=True).first()
+    if seen is None or record.at - seen > RESTART_WITHIN:
+        return False
+    cut = power_cut_since([record.machine_id]).get(record.machine_id)
+    if cut is None or cut > record.at:
+        return False
+    down = _handoff_down(record.machine_id, cut, record.at)
+    if down is None:
+        return False
+    if record.kind == "port":
+        return down.pk == record.pk
+    # the poller's release of that link-down: after it, and before the port came up again
+    return not GatewayRecord.objects.filter(machine_id=record.machine_id, kind="port", doc__link__in=["up", "bounced"],
+                                            at__gte=down.at, at__lte=record.at).exists()
+
+
+def _handoff_down(machine, cut, until):
+    """The port record of the network boot's handoff (network_boot_handoff) of `machine` after the power cut at `cut`,
+    up to `until`; or None: the first link-down after the first IPv4 ACK that came after the port's first link-up
+    after the cut."""
+    port = GatewayRecord.objects.filter(machine_id=machine, kind="port", at__gt=cut, at__lte=until)
+    up = port.filter(doc__link__in=["up", "bounced"]).order_by("at", "id").first()
+    if up is None:
+        return None
+    ack = (GatewayRecord.objects.filter(machine_id=machine, kind="lease", doc__family=4, doc__acked_at__isnull=False,
+                                        at__gte=up.at, at__lte=until).order_by("at", "id").first())
+    if ack is None:
+        return None
+    return port.filter(doc__link="down", at__gte=ack.at).order_by("at", "id").first()
+
+
 def is_offered(state, has_checked_in):
     """Whether a machine is offered to visitors: it has checked in recently
     (checked_in) and its FPGA check passed in the boot it is running now
