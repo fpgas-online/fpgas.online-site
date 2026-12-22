@@ -83,8 +83,8 @@ def test_each_button_says_what_it_acts_on(c):
     ids = {name: re.findall(r'<input id="([^"]+)"', group) for name, group in groups.items()}
     assert ids == {"The board": ["reset9"], "Its Raspberry Pi": ["pi-ping"],
                    "Only this page": ["refresh-video-player9", "wssh-connect", "reconnect9"]}
-    assert ("cuts its power and restores it: it starts again and is checked before it can be used, in two to three"
-            " minutes") in groups["The board"]
+    assert ("cuts its power and restores it: it starts again and is checked before it can be used, in one and a half"
+            " to three minutes, by board") in groups["The board"]
 
 
 @pytest.mark.django_db

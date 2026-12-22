@@ -106,7 +106,8 @@ def start_reason(serial, sent):
 
 
 def status(serial, payload, retained=False, port=""):
-    """Apply a status-topic payload (60 s beat, LWT, or shutdown notice).
+    """Apply a status-topic payload (60 s beat, LWT, or shutdown notice). None: an unknown machine, or an offline of
+    another boot than the one the machine is running, which changes nothing.
 
     `retained`: the broker's stored copy, replayed to the consumer when it
     subscribes (the Pi publishes its status and its will retained), so it
@@ -116,6 +117,16 @@ def status(serial, payload, retained=False, port=""):
     machine = Machine.objects.filter(serial=serial, verified_port=port).first()
     if machine is None:
         log.warning("status for unknown machine %s dropped", _named(serial, port))
+        return None
+    # An offline that names a boot is about that boot only. A Pi whose power is cut leaves its agent's session open
+    # at the broker until its keepalive runs out (1.5 x 60 s), and the broker then sends that boot's will, after the
+    # next boot's agent is online (site issue 286): applied, it took a board that had just passed off the list. An
+    # offline that names no boot (an agent from before fpgas.online-setup-pi put the boot in its will) is applied as
+    # it always was, and so is one of a machine whose boot the site does not know yet.
+    if (not payload.get("online") and "boot_id" in payload and machine.last_boot_id
+            and payload["boot_id"] != machine.last_boot_id):
+        log.info("%s: offline (%s) of boot %s ignored: it is running boot %s", _named(serial, port),
+                 payload.get("reason", "no reason"), payload["boot_id"], machine.last_boot_id)
         return None
     machine.online = bool(payload.get("online"))
     fields = ["online", "last_boot_id", "last_uptime_s", "last_start"]

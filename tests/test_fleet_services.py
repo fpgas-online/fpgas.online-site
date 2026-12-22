@@ -37,6 +37,34 @@ def test_status_drives_online_flag_and_ignores_unknown():
 
 
 @pytest.mark.django_db
+def test_an_offline_of_an_earlier_boot_changes_nothing_and_one_of_this_boot_or_of_none_is_applied():
+    """Site issue 286: the old boot's will comes after the new boot is online."""
+    register_document(DOC)
+    status("c36b093f773d46b8", {"online": True, "boot_id": "b1", "uptime_s": 61})
+    m = status("c36b093f773d46b8", {"online": True, "boot_id": "b2", "uptime_s": 20})  # the next boot
+    seen = m.last_seen
+    assert status("c36b093f773d46b8", {"online": False, "reason": "connection-lost", "boot_id": "b1"}) is None
+    m = Machine.objects.get()
+    assert m.online and m.last_boot_id == "b2" and m.last_seen == seen
+    assert status("c36b093f773d46b8", {"online": False, "reason": "shutdown", "boot_id": "b1"},
+                  retained=True) is None  # the broker's stored copy of it, at a consumer's restart
+    assert Machine.objects.get().online
+    m = status("c36b093f773d46b8", {"online": False, "reason": "connection-lost", "boot_id": "b2"})
+    assert m.online is False and m.last_boot_id == "b2"
+    status("c36b093f773d46b8", {"online": True, "boot_id": "b2", "uptime_s": 80})
+    m = status("c36b093f773d46b8", {"online": False, "reason": "connection-lost"})  # an agent from before the fix
+    assert m.online is False
+
+
+@pytest.mark.django_db
+def test_an_offline_naming_a_boot_of_a_machine_whose_boot_is_not_known_yet_is_applied():
+    register_document(DOC)
+    Machine.objects.update(online=True, last_boot_id="")
+    m = status("c36b093f773d46b8", {"online": False, "reason": "connection-lost", "boot_id": "b1"})
+    assert m is not None and m.online is False and m.last_boot_id == "b1"
+
+
+@pytest.mark.django_db
 def test_boot_event_recorded_with_stage_and_boot_id():
     register_document(DOC)
     ev = boot_event("c36b093f773d46b8",

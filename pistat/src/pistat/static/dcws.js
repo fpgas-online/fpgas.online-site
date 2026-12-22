@@ -34,10 +34,10 @@ function PiStatus(PiID, PiSwitch, PiName) {
                 } else if (Array.isArray(json[PiID])) {
                     // /snmp/toggle answers {"<port>": ["off", "on"]}
                     addTextAndScrollToBottom(what + ': the power was cut and restored. The board starts again and is '
-                        + 'checked before it can be used, which takes two to three minutes. The terminal and the camera '
+                        + 'checked before it can be used, which takes one and a half to three minutes, by board. The terminal and the camera '
                         + 'connect again by themselves; if one does not, use its button under "Only this page".');
                     tell('The power was cut and restored. The board starts again and is checked before it can be used, '
-                        + 'which takes two to three minutes.');
+                        + 'which takes one and a half to three minutes, by board.');
                     restarting('Restarting: its power was cut');
                 }
                 console.log(json);
@@ -206,6 +206,15 @@ function PiStatus(PiID, PiSwitch, PiName) {
     let settleTimer = null;
     let offlineTimer = null;
     let asked = 0;  // the server's line last asked for: an older answer, or one after a new state began, is dropped
+    // Right after a boot check reports, the site may not offer the board yet: it goes by the Pi's own word as well,
+    // which can come up to a minute later (an earlier boot's will taken for this one's: site issue 286). So a "not
+    // offered" answer within CHECKED_MS of the report, or one the page cannot read, is asked again every RECHECK_MS,
+    // and the line says what the page knows (the check finished) until the site's own line comes, or CHECKED_MS pass
+    // and it says what the site says.
+    // The report carries no result, so the line does not say the check passed.
+    const CHECKED_MS = 120000;
+    const RECHECK_MS = 5000;
+    let recheckTimer = null;
 
     function utc_now(){
         return new Date().toISOString().slice(11, 19);
@@ -230,17 +239,22 @@ function PiStatus(PiID, PiSwitch, PiName) {
         went_down();
         clearTimeout(offlineTimer);
         offlineTimer = null;
+        clearTimeout(recheckTimer);
+        recheckTimer = null;
         if (since === null || !since.startsWith('Restarting')) {
             since = what + ' at ' + utc_now() + ' UTC';
         }
         show_state();
     };
 
-    function server_state(){
+    // `checked`: the boot check has just reported (fpga-verified), so a "not offered" answer is asked again for a while.
+    function server_state(checked = false){
         clearTimeout(settleTimer);
         settleTimer = null;
         clearTimeout(offlineTimer);
         offlineTimer = null;
+        clearTimeout(recheckTimer);
+        recheckTimer = null;
         since = null;
         const line = state_line();
         if (line === null) {
@@ -248,32 +262,61 @@ function PiStatus(PiID, PiSwitch, PiName) {
         }
         const mine = ++asked;
         const current = function(){ return mine === asked && since === null; };
+        let rechecks = checked ? CHECKED_MS / RECHECK_MS : 0;
+        const finished = checked ? utc_now() : null;
         const say = function(text){
             if (current()) {
                 line.textContent = text + ' (' + utc_now() + ' UTC): load this page again'
                     + (text.startsWith('The board is not offered') ? ' to see why.' : '.');
             }
         };
-        fetch(window.location.pathname + window.location.search, { cache: 'no-store' })
+        // within the two minutes after a report, an answer that is not the site's line is asked again
+        const again = function(){
+            if (rechecks <= 0) {
+                return false;
+            }
+            if (current()) {
+                rechecks--;
+                line.textContent = 'Its boot check finished at ' + finished + " UTC; this line shows the board's "
+                    + 'state within two minutes.';
+                recheckTimer = setTimeout(ask, RECHECK_MS);
+            }
+            return true;
+        };
+        const ask = function(){
+          recheckTimer = null;
+          fetch(window.location.pathname + window.location.search, { cache: 'no-store' })
           .then(function(response){
             if (response.status === 404) {  // the page of a board that is not offered just now (away.py)
-                say('The board is not offered just now');
+                if (!again()) {
+                    say('The board is not offered just now');
+                }
                 return;
             }
             if (!response.ok) {
-                say("Could not read the board's state");
+                if (!again()) {
+                    say("Could not read the board's state");
+                }
                 return;
             }
             return response.text().then(function(html){
                 const fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('boot-check');
                 if (fresh === null) {
-                    say("Could not read the board's state");
+                    if (!again()) {
+                        say("Could not read the board's state");
+                    }
                 } else if (current()) {
                     line.innerHTML = fresh.innerHTML;
                 }
             });
           })
-          .catch(function(){ say("Could not read the board's state"); });
+          .catch(function(){
+              if (!again()) {
+                  say("Could not read the board's state");
+              }
+          });
+        };
+        ask();
     };
 
     // `cause`: the gateway's lease record says why the port's lease was released. "power-cycle" is published only
@@ -285,7 +328,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
         if (status === 'lease' && cause === 'power-cycle') {
             restarting('Restarting: its power was cut');
         } else if (status === 'fpga-verified') {
-            server_state();
+            server_state(true);
         } else if (status.startsWith('offline')) {
             went_down();
             // a deploy restarts the site's broker, and every Pi is offline and online again within seconds,
