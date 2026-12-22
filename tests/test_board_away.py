@@ -357,6 +357,26 @@ def test_the_lists_queries_do_not_grow_with_the_boards_that_are_away(c, django_a
         assert c.get("/fpgas/").content.decode().count("(starting)") == 22
 
 
+def test_the_lists_queries_do_not_grow_with_the_boards_whose_power_was_cut(c, django_assert_num_queries):
+    """power_cut_since: one query for all the restarting boards (site issue 288)."""
+    def cut_pis(ports):
+        for port in ports:
+            board = ("acorn", "cle-215+", {"dna": f"0x{port:016x}"})
+            m = verified_pi(f"pi-sw2-p{port}", board, serial=f"pi{port}")
+            Machine.objects.filter(pk=m.pk).update(last_seen=ago(seconds=30))
+            GatewayRecord.objects.create(site="welland", kind="lease", switch=2, port=port, hostname=f"pi-sw2-p{port}",
+                                         machine=m, at=ago(seconds=20),
+                                         doc={"event": "released", "cause": "power-cycle", "family": 4,
+                                              "acked_at": None})
+
+    cut_pis(range(1, 3))
+    with CaptureQueriesContext(connection) as two:
+        assert c.get("/fpgas/").content.decode().count("(restarting)") == 2
+    cut_pis(range(3, 23))
+    with django_assert_num_queries(len(two)):
+        assert c.get("/fpgas/").content.decode().count("(restarting)") == 22
+
+
 def not_ready_line(c):
     html = c.get("/fpgas/").content.decode()
     return html.split('<p id="not-ready">')[1].split("</p>")[0] if "not-ready" in html else ""
