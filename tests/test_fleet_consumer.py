@@ -788,3 +788,35 @@ def test_an_ipv6_ack_alone_is_not_the_firmwares():
     v6 = [(s, k, {**d, "family": 6, "address": "fd00::41"} if d is ACKED else d) for s, k, d in BOOT]
     lines = [consumer._gateway_text(r) for r in _boot(m, start, v6)]
     assert not any("expected step of a network boot" in line for line in lines)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_failed_look_for_the_handoff_keeps_the_bare_line_logs_it_and_the_next_record_goes_on(monkeypatch, caplog):
+    """Review of site PR 292: the look at the records (services.network_boot_handoff) runs for every gateway record
+    as it reaches the page. If it raises, the page still gets that record's line, without the note; the error is
+    logged; and the next record is bridged as usual."""
+    import asyncio
+    import logging
+
+    from asgiref.sync import sync_to_async
+    from channels.layers import get_channel_layer
+
+    def broken(record):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(services, "network_boot_handoff", broken)
+
+    async def listen_and_fire():
+        layer = get_channel_layer()
+        page = await layer.new_channel()
+        await layer.group_add("pistat_pi-sw2-p9", page)
+        results = [await sync_to_async(send)("port", PORT), await sync_to_async(send)("lease", LEASE)]
+        return results, [await asyncio.wait_for(layer.receive(page), timeout=1) for _ in range(2)]
+
+    with caplog.at_level(logging.ERROR, logger="fleet.consumer"):
+        results, got = asyncio.run(listen_and_fire())
+    assert [m["message"] for m in got] == ["switch: link down", "dhcp: old 10.2.9.2 88:a2:9e:45:85:77"]
+    assert GatewayRecord.objects.count() == 2  # both stored
+    failed = [r for r in caplog.records if "network boot's handoff" in r.getMessage()]
+    assert len(failed) == 2 and all(r.exc_info and "database is locked" in str(r.exc_info[1]) for r in failed)
+    assert results == ["gw/port", "gw/lease"]
