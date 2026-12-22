@@ -83,12 +83,15 @@ function PiStatus(PiID, PiSwitch, PiName) {
     // visitors' terminals. So the frame is loaded again only when this page saw the board go down in the last
     // DOWN_MS (a Reset, "offline", the start of a boot: went_down), whatever the line says by then; otherwise
     // wssh.connect(), which logs a frame in whose login failed while the board was down and leaves a live one alone.
+    // A broker's restart (offline, then online within seconds) shortens the window to AFTER_BLIP_MS rather than
+    // ending it: in a real boot the Pi's agent may be back online before sshd is up.
     const DOWN_MS = 600000;
+    const AFTER_BLIP_MS = 120000;
     let downTimer = null;
 
-    function went_down(){
+    function went_down(ms = DOWN_MS){
         clearTimeout(downTimer);
-        downTimer = setTimeout(function(){ downTimer = null; }, DOWN_MS);
+        downTimer = setTimeout(function(){ downTimer = null; }, ms);
     };
 
     function wssh_back(){
@@ -201,6 +204,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
                 show_state(status);
             }
         } else if (status === 'online' && since === null) {
+            if (offlineTimer !== null && downTimer !== null) {
+                went_down(AFTER_BLIP_MS);
+            }
             clearTimeout(offlineTimer);  // back within BLIP_MS: nothing to say
             offlineTimer = null;
         } else if (status === 'online' && since.startsWith('Offline')) {
@@ -208,6 +214,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
         } else if (BOOT_STARTS.has(status) && (since === null || !since.startsWith('Restarting'))) {
             restarting('Restarting: its Raspberry Pi started again');
         } else if (since !== null && status !== 'lease' && status !== 'port') {
+            if (since.startsWith('Restarting')) {
+                went_down();  // a boot's step: its ssh-up may come more than DOWN_MS after the Reset
+            }
             show_state(status);
         }
     };

@@ -617,3 +617,24 @@ test("an ssh-up long after the board was last seen going down leaves the termina
     page.says("ssh-up");  // sshd restarted on the running board
     assert.equal(page.el("wssh_if").loads, 0);
 });
+
+test("after the broker's restart, an sshd restart two minutes on leaves the terminal alone", () => {
+    const page = pageWithLine();
+    page.says("offline (connection-lost)");
+    page.advance(3000);
+    page.says("online");
+    page.advance(120000);
+    page.says("ssh-up");
+    assert.equal(page.el("wssh_if").loads, 0);
+});
+
+test("a boot slower than ten minutes still logs the terminal in again: each step renews the window", () => {
+    const page = pageWithLine();
+    page.says("network-online");
+    for (let i = 0; i < 4; i++) {
+        page.advance(240000);
+        page.says("fpga-test-started");
+    }
+    page.says("ssh-up");
+    assert.equal(page.el("wssh_if").loads, 1);
+});
