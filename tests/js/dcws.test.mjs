@@ -62,10 +62,21 @@ class FakeWebSocket {
     }
 }
 
+// webssh's page (webssh 1.6.3 templates/index.html, static/js/main.js) as the board page reads it: "in" a terminal
+// (an xterm in #terminal), "failed" its error in #status with its form shown again, "waiting" neither yet
+function webDoc(state) {
+    return {
+        querySelector: (sel) => (sel === "#terminal .xterm" ? (state === "in" ? {} : null)
+            : sel === ".form-container" ? { style: { display: state === "failed" ? "block" : "none" } } : null),
+        getElementById: (id) => (id === "status"
+            ? { textContent: state === "failed" ? "Websocket authentication failed." : "" } : null),
+    };
+}
+
 function loadPage() {
     const page = {
         sockets: [], timers: [], now: 0, nextTimer: 1, elements: new Map(), fetches: [], answers: {}, logged: [],
-        asked: [], confirms: true, window: { location: { host: "example.test", pathname: `/fpgas/${PI_NAME}.html`, search: "" } },
+        asked: [], confirms: true, random: 0.5, window: { location: { host: "example.test", pathname: `/fpgas/${PI_NAME}.html`, search: "" } },
     };
 
     page.setTimeout = (fn, ms = 0) => {
@@ -103,10 +114,19 @@ function loadPage() {
                 innerHTML: "",
             });
             if (id === "wssh_if") {
-                // a frame (re)loads each time its src is set, the same value included
+                // a frame (re)loads each time its src is set, the same value included; a test fires its load event
+                // with the document webssh's page then shows (webDoc)
                 const frame = page.elements.get(id);
                 let src = frame.src;
                 Object.defineProperty(frame, "src", { get: () => src, set: (v) => { src = v; frame.loads++; } });
+                frame.listeners = [];
+                frame.addEventListener = (type, fn) => { if (type === "load") frame.listeners.push(fn); };
+                frame.contentDocument = webDoc("in");
+                frame.fireLoad = (doc) => {
+                    frame.contentDocument = doc;
+                    const fns = frame.listeners.splice(0);
+                    for (const fn of fns) fn();
+                };
             }
         }
         return page.elements.get(id);
@@ -152,7 +172,7 @@ function loadPage() {
             return page.confirms;
         },
         JSON,
-        Math,
+        Math: Object.assign(Object.create(Math), { random: () => page.random }),
         Date,
     });
     vm.runInContext(readFileSync(DCWS, "utf8"), context, { filename: DCWS });
@@ -286,10 +306,10 @@ test("a finished reset says in words what happens next, and the switch's answer 
     page.answers["/snmp/toggle"] = { status: 200, json: answer };
     page.click(`reset${PI}`);
     await new Promise((resolve) => setImmediate(resolve));
-    assert.match(page.log(), /UTC: reset: the power was cut and restored\. The board is back in about two minutes/);
+    assert.match(page.log(), /UTC: reset: the power was cut and restored\. The board starts again and is checked before it can be used, which takes two to three minutes/);
     assert.doesNotMatch(page.log(), /off then on/);
     assert.ok(page.logged.includes(answer));
-    assert.match(page.el("reset-answer").textContent, /^The power was cut and restored\. The board is back in about two minutes/);
+    assert.match(page.el("reset-answer").textContent, /^The power was cut and restored\. The board starts again and is checked before it can be used, which takes two to three minutes\.$/);
 });
 
 test("an empty box sends nothing to anybody", () => {
@@ -423,6 +443,7 @@ test("when ssh is back after a restart, the open terminal logs in again, though 
     frame.contentWindow.wssh.connect = () => { connects++; };  // webssh while CONNECTED: a no-op
     page.sockets[0].onmessage({ data: JSON.stringify({ message: "piview: network-online", status: "network-online" }) });
     page.sockets[0].onmessage({ data: JSON.stringify({ message: "piview: ssh-up", status: "ssh-up" }) });
+    page.advance(5000);  // after a random part of 5 s (site issue 284)
     assert.equal(frame.loads, 1, "the frame is loaded again");
     assert.equal(frame.src, before, "from the same address: the same host, user and title");
     assert.equal(connects, 0, "not left to wssh.connect(), which ignores a terminal it thinks is connected");
@@ -603,8 +624,10 @@ test("a page that only saw the board go offline (another visitor's Reset) logs i
         page.advance(20000);
         for (const status of between) page.says(status);  // the Pi's agent may be back before sshd
         page.says("ssh-up");
+        page.advance(5000);
         assert.equal(page.el("wssh_if").loads, 1, JSON.stringify(between));
         page.says("ssh-up");  // once for one restart
+        page.advance(5000);
         assert.equal(page.el("wssh_if").loads, 1);
     }
 });
@@ -636,5 +659,134 @@ test("a boot slower than ten minutes still logs the terminal in again: each step
         page.says("fpga-test-started");
     }
     page.says("ssh-up");
+    page.advance(5000);
     assert.equal(page.el("wssh_if").loads, 1);
+});
+
+// site issue 284: pages from one address whose terminals log in at the same moment race in webssh's per-address table
+// (webssh/handler.py:499-557), and all but one show the form and "Websocket authentication failed."
+function restartedPage(random) {
+    const page = pageWithLine();
+    page.random = random;
+    page.says("network-online");
+    page.says("ssh-up");
+    return page;
+}
+
+test("after a restart each page loads its terminal after its own random part of 5 s, not all at once", () => {
+    for (const [random, at] of [[0, 0], [0.2, 1000], [0.999, 4995]]) {
+        const page = restartedPage(random);
+        const frame = page.el("wssh_if");
+        if (at > 0) {
+            page.advance(at - 1);
+            assert.equal(frame.loads, 0, `not before ${at} ms`);
+        }
+        page.advance(1);
+        assert.equal(frame.loads, 1, `at ${at} ms`);
+    }
+});
+
+test("a terminal that logs in is left alone", () => {
+    const page = restartedPage(0);
+    const frame = page.el("wssh_if");
+    page.advance(0);
+    frame.fireLoad(webDoc("waiting"));
+    page.advance(2000);
+    frame.contentDocument = webDoc("in");
+    page.advance(60000);
+    assert.equal(frame.loads, 1);
+    assert.doesNotMatch(page.log(), /terminal: /);
+    assert.equal(page.el("page-answer").textContent ?? "", "");
+});
+
+test("a terminal that shows webssh's error is loaded again twice, then the visitor is told what to press", () => {
+    const page = restartedPage(0.5);  // the spread: 2.5 s
+    const frame = page.el("wssh_if");
+    page.advance(2500);
+    assert.equal(frame.loads, 1);
+    frame.fireLoad(webDoc("failed"));
+    assert.match(page.log(), /terminal: it did not log in again; trying again \(1 of 2\)/);
+    page.advance(4000 + 2500 - 1);
+    assert.equal(frame.loads, 1, "after 4 s and a random part of 5 s");
+    page.advance(1);
+    assert.equal(frame.loads, 2);
+    frame.fireLoad(webDoc("failed"));
+    page.advance(6500);
+    assert.equal(frame.loads, 3);
+    assert.match(page.log(), /trying again \(2 of 2\)/);
+    frame.fireLoad(webDoc("failed"));
+    page.advance(600000);
+    assert.equal(frame.loads, 3, "no more than two retries");
+    assert.match(page.log(), /UTC: terminal: it did not log in again\n/);
+    assert.equal(page.el("page-answer").textContent, 'The terminal did not log in again: press "Reconnect the terminal".');
+});
+
+test("a retry that logs in stops there", () => {
+    const page = restartedPage(0);
+    const frame = page.el("wssh_if");
+    page.advance(0);
+    frame.fireLoad(webDoc("failed"));
+    page.advance(4000);
+    assert.equal(frame.loads, 2);
+    frame.fireLoad(webDoc("in"));
+    page.advance(600000);
+    assert.equal(frame.loads, 2);
+    assert.equal(page.el("page-answer").textContent ?? "", "");
+});
+
+test("a login still waiting after 30 s, or a frame that cannot be read, is not loaded again", () => {
+    const page = restartedPage(0);
+    const frame = page.el("wssh_if");
+    page.advance(0);
+    frame.fireLoad(webDoc("waiting"));
+    page.advance(600000);
+    assert.equal(frame.loads, 1);
+    const other = restartedPage(0);
+    const f2 = other.el("wssh_if");
+    other.advance(0);
+    Object.defineProperty(f2, "contentDocument", { get() { throw new Error("SecurityError"); }, configurable: true });
+    f2.listeners.splice(0).forEach((fn) => fn());
+    other.advance(600000);
+    assert.equal(f2.loads, 1);
+});
+
+test("the reconnect button loads the terminal at once, with the same retries", () => {
+    const page = loadPage();
+    const frame = page.el("wssh_if");
+    page.click("wssh-connect");
+    assert.equal(frame.loads, 1, "no random wait for a button");
+    frame.fireLoad(webDoc("failed"));
+    page.advance(4000 + 2500);
+    assert.equal(frame.loads, 2);
+    page.click("wssh-connect");  // pressed again: a fresh count of retries
+    assert.equal(frame.loads, 3);
+    for (let i = 0; i < 2; i++) {
+        frame.fireLoad(webDoc("failed"));
+        page.advance(6500);
+    }
+    assert.equal(frame.loads, 5);
+});
+
+test("the gateway's power-cycle lease record says Restarting on a page that did not press Reset", () => {
+    const page = pageWithLine();
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "dhcp: released 10.0.0.1 m (power-cycle)",
+        status: "lease", cause: "power-cycle" }) });
+    assert.match(page.line(), /^Restarting: its power was cut at \d\d:\d\d:\d\d UTC\./);
+    page.says("ssh-up");
+    page.advance(5000);
+    assert.equal(page.el("wssh_if").loads, 1, "and the terminal comes back");
+});
+
+test("other lease records, and a visitor's line that looks like one, leave the line as it is", () => {
+    const page = pageWithLine();
+    for (const data of [
+        { message: "dhcp: released 10.0.0.1 m (link-down)", status: "lease", cause: "link-down" },
+        { message: "dhcp: add 10.0.0.1 m", status: "lease" },
+        { message: "visitor: dhcp: released 10.0.0.1 m (power-cycle)" },
+        { message: "visitor: x", cause: "power-cycle" },
+    ]) {
+        page.sockets[0].onmessage({ data: JSON.stringify(data) });
+    }
+    assert.equal(page.line(), "");
+    assert.equal(page.el("boot-check").innerHTML, OLD_LINE);
 });

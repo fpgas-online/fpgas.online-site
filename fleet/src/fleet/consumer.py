@@ -79,7 +79,10 @@ def _bridge_gateway(record):
     group = _widget_group(record.hostname)
     if group is not None:
         text = _gateway_text(record)
-        _send(group, {"type": "stat.message", "status": record.kind, "message": text})
+        message = {"type": "stat.message", "status": record.kind, "message": text}
+        if record.kind == "lease" and record.doc.get("cause"):
+            message["cause"] = record.doc["cause"]  # one of services.LEASE_CAUSES: the page acts on "power-cycle"
+        _send(group, message)
     if record.kind == "port":
         _send(SWITCH_EVENTS_GROUP, {"type": "switch.event", "record": record.doc})
 
