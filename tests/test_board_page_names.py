@@ -144,6 +144,7 @@ def test_a_board_with_a_note_shows_it_on_the_list_and_only_under_that_board(c):
     verified_pi("pi-sw2-p10", ("acorn", "cle-215+"))
     html = c.get("/fpgas/").content.decode()
     assert html.count("Reset brings the bootloader back") == 1
+    assert html.count("the board is ready when the status log says fpga-verified") == 1
     assert "no design can be loaded" not in html
 
 
