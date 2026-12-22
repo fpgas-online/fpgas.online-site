@@ -1157,3 +1157,53 @@ def test_a_pi_whose_revision_cannot_be_read_is_never_taken_for_a_host_without_a_
     m.save()
     assert _by_serial(Client(HTTP_HOST="welland.fpgas.online").get("/fleet/").content.decode())[
         "10000000bbbb0021"]["State"] == "!"
+
+
+# --- a Pi restarting after a power cut (site issue 290) ------------------------------------------------------------
+
+def power_cut(m, seconds_ago):
+    """The gateway's record that a Reset cut the power of m's port (fpgas.online-poe, cause power-cycle)."""
+    from pibfpgas.pis import Pi
+
+    place = Pi.from_hostname(m.hostname)
+    GatewayRecord.objects.create(site="welland", kind="lease", switch=place.switch, port=place.port,
+                                 hostname=m.hostname, machine=m,
+                                 at=timezone.now() - datetime.timedelta(seconds=seconds_ago),
+                                 doc={"event": "released", "cause": "power-cycle", "family": 4, "acked_at": None})
+
+
+def test_a_restarting_condition_is_unknown():
+    now = timezone.now()
+    assert condition("pass", False, now, now, restarting=True) == UNKNOWN
+    assert condition("pass", False, now, now) == ATTENTION
+
+
+def test_a_pi_whose_power_was_cut_since_it_last_spoke_is_checking_and_reads_restarting(db):
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"], seen_ago=0.5)
+    assert fpga.hosts()[0].condition == OPERATIONAL
+    power_cut(m, 10)
+    row, = fpga.hosts()
+    assert (row.condition, row.condition_title, row.why) == (UNKNOWN, "restarting",
+                                                             "its power was cut, and it is restarting")
+    c = Client(HTTP_HOST="welland.fpgas.online")
+    entry, = c.get("/fleet/registry.json").json()["machines"]
+    assert entry["condition"] == "checking" and entry["offered"] is False
+    html = c.get("/fleet/").content.decode()
+    assert 'title="restarting: its power was cut, and it is restarting"' in html
+    assert '<span class="mgmt-sr"> restarting</span>' in html and '<span class="mgmt-sr"> needs attention</span>' not in html
+
+
+def test_a_power_cut_from_before_the_pis_last_beat_changes_nothing(db):
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"], seen_ago=0.1)
+    power_cut(m, 60)
+    row, = fpga.hosts()
+    assert (row.condition, row.condition_title, row.restarting) == (OPERATIONAL, "operational", False)
+
+
+@pytest.mark.parametrize("seen_minutes, expected", [(16, ATTENTION), (60 * 7, MISSING)])
+def test_a_pi_that_never_came_back_after_a_power_cut_is_attention_or_missing_again(seen_minutes, expected, db):
+    """The bound is RESTART_WITHIN after its last beat, as on its page."""
+    m = pi("pi-sw2-p46", REAL["pi-sw2-p46"], seen_ago=seen_minutes)
+    power_cut(m, seen_minutes * 60 - 10)
+    row, = fpga.hosts()
+    assert (row.condition, row.restarting) == (expected, False) and row.condition_title != "restarting"
