@@ -249,4 +249,7 @@ def test_the_fomu_page_links_how_to_load_a_design_at_the_top(c):
     load = html.index("How to load your own design onto this Fomu")
     assert load < html.index('class="whep-live"')
     assert "user/boards/fomu-evt/load.html" in html[html.rindex("<a ", 0, load):load]
+    links = html.split("<h1>Useful links</h1>")[1]
+    steps = links.index("How to load a design onto it from this page")
+    assert "user/boards/fomu-evt/load.html" in links[links.rindex("<a ", 0, steps):steps]
     assert "cannot load" not in html and "no design can be loaded" not in html

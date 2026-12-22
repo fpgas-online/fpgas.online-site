@@ -77,8 +77,8 @@ BOARD_PAGES = {
     },
     "fomu": {
         "demos": False,
-        "note": "A design loads through its bootloader over USB. After a load it runs your design and leaves USB:"
-                " Reset brings the bootloader back.",
+        "note": "A design loads through its bootloader over USB. A design without a USB core of its own leaves USB"
+                " after the load: Reset brings the bootloader back, ready again in about a minute and a half.",
         "load": ("How to load your own design onto this Fomu", f"{DOCS}/user/boards/fomu-evt/load.html"),
         "links": ("Fomu EVT", (
             ("The Fomu EVT here, and what its page offers", f"{DOCS}/user/boards/fomu-evt/about.html"),
