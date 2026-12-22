@@ -69,12 +69,36 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     // The terminal logs in again by loading its frame again: the frame's address holds the host, the user and the
     // title, and webssh logs in from it as it loads (webssh 1.6.3, static/js/main.js:850-853); the old page's socket
-    // closes as it goes, and with it the gateway's ssh connection to the old boot. Not wssh.connect(): it does nothing
-    // unless webssh's socket has closed (main.js:756), and a power cut closes nothing, so after a Reset the page kept
-    // the old boot's screen (site issue 282 point 1).
-    function wssh_connect(){
+    // closes as it goes, and with it the gateway's ssh connection to the old boot. wssh.connect() is not enough: it
+    // does nothing unless webssh's socket has closed (main.js:756), and a power cut closes nothing, so after a Reset
+    // the page kept the old boot's screen (site issue 282 point 1). The button always does this; ssh-up does it only
+    // after this page saw the board restart (wssh_back).
+    function wssh_reload(){
         const frame = document.getElementById("wssh_if");
         frame.src = frame.src;
+    };
+
+    // ssh-up comes after each start of ssh.service (fpgas.online-setup-pi onpi/fleet/stage-dropins/ssh-up.conf binds
+    // its stage to ssh.service): a restart of sshd on a running board sends it as well, and must not end the
+    // visitors' terminals. So the frame is loaded again only when this page saw the board go down in the last
+    // DOWN_MS (a Reset, "offline", the start of a boot: went_down), whatever the line says by then; otherwise
+    // wssh.connect(), which logs a frame in whose login failed while the board was down and leaves a live one alone.
+    const DOWN_MS = 600000;
+    let downTimer = null;
+
+    function went_down(){
+        clearTimeout(downTimer);
+        downTimer = setTimeout(function(){ downTimer = null; }, DOWN_MS);
+    };
+
+    function wssh_back(){
+        if (downTimer !== null) {
+            clearTimeout(downTimer);
+            downTimer = null;
+            wssh_reload();
+        } else {
+            document.getElementById("wssh_if").contentWindow.wssh.connect();
+        }
     };
 
     // The line under the title says how the board stands (#boot-check, which the server writes as the page loads).
@@ -83,8 +107,12 @@ function PiStatus(PiID, PiSwitch, PiName) {
     // (site issue 282 point 2). The stages are the Pi's (fpgas.online-setup-pi onpi/fleet), which fleet.consumer
     // sends here as `status`.
     const BOOT_STARTS = new Set(["network-online", "pi-identified"]);  // once a boot: a running board sends neither
+    const SETTLE_MS = 300000;  // the server's line again when no step has come for this long
+    const BLIP_MS = 60000;  // "offline" is shown only when no "online" follows within this
     let since = null;  // what the board is doing and since when, while this page says it; null: the server's line
     let settleTimer = null;
+    let offlineTimer = null;
+    let asked = 0;  // the server's line last asked for: an older answer, or one after a new state began, is dropped
 
     function utc_now(){
         return new Date().toISOString().slice(11, 19);
@@ -94,20 +122,21 @@ function PiStatus(PiID, PiSwitch, PiName) {
         return document.getElementById("boot-check");
     };
 
-    function show_state(last){
+    function show_state(last, settle_ms = SETTLE_MS){
         const line = state_line();
         if (line === null || since === null) {
             return;
         }
         line.textContent = since + (last ? '; last step: ' + last + ' at ' + utc_now() + ' UTC' : '')
             + '. This line says when it is ready again.';
-        // the server's line again if no result comes: a deploy restarts the site's broker, and every Pi goes
-        // offline and online again without a restart
         clearTimeout(settleTimer);
-        settleTimer = setTimeout(server_state, 300000);
+        settleTimer = setTimeout(server_state, settle_ms);
     };
 
     function restarting(what){
+        went_down();
+        clearTimeout(offlineTimer);
+        offlineTimer = null;
         if (since === null || !since.startsWith('Restarting')) {
             since = what + ' at ' + utc_now() + ' UTC';
         }
@@ -117,39 +146,65 @@ function PiStatus(PiID, PiSwitch, PiName) {
     function server_state(){
         clearTimeout(settleTimer);
         settleTimer = null;
+        clearTimeout(offlineTimer);
+        offlineTimer = null;
         since = null;
         const line = state_line();
         if (line === null) {
             return;
         }
-        const failed = function(){
-            line.textContent = "Could not read the board's state (" + utc_now() + ' UTC): load this page again.';
+        const mine = ++asked;
+        const current = function(){ return mine === asked && since === null; };
+        const say = function(text){
+            if (current()) {
+                line.textContent = text + ' (' + utc_now() + ' UTC): load this page again'
+                    + (text.startsWith('The board is not offered') ? ' to see why.' : '.');
+            }
         };
         fetch(window.location.pathname + window.location.search, { cache: 'no-store' })
           .then(function(response){
+            if (response.status === 404) {  // the page of a board that is not offered just now (away.py)
+                say('The board is not offered just now');
+                return;
+            }
             if (!response.ok) {
-                failed();
+                say("Could not read the board's state");
                 return;
             }
             return response.text().then(function(html){
                 const fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('boot-check');
-                if (fresh === null) {  // the page of a board that is not offered (away.py) has no such line
-                    line.textContent = 'The board is not offered just now (' + utc_now()
-                        + ' UTC): load this page again to see why.';
-                } else {
+                if (fresh === null) {
+                    say("Could not read the board's state");
+                } else if (current()) {
                     line.innerHTML = fresh.innerHTML;
                 }
             });
           })
-          .catch(failed);
+          .catch(function(){ say("Could not read the board's state"); });
     };
 
     function follow_board(status){
         if (status === 'fpga-verified') {
             server_state();
-        } else if (status.startsWith('offline') && since === null) {
-            since = 'Offline: its Raspberry Pi stopped answering at ' + utc_now() + ' UTC';
-            show_state();
+        } else if (status.startsWith('offline')) {
+            went_down();
+            // a deploy restarts the site's broker, and every Pi is offline and online again within seconds,
+            // without a restart: "Offline" only when that is not what this is
+            if (since === null && offlineTimer === null) {
+                const at = utc_now();
+                offlineTimer = setTimeout(function(){
+                    offlineTimer = null;
+                    since = 'Offline: its Raspberry Pi stopped answering at ' + at + ' UTC';
+                    show_state();
+                }, BLIP_MS);
+            } else if (since !== null) {
+                show_state(status);
+            }
+        } else if (status === 'online' && since === null) {
+            clearTimeout(offlineTimer);  // back within BLIP_MS: nothing to say
+            offlineTimer = null;
+        } else if (status === 'online' && since.startsWith('Offline')) {
+            show_state(status, BLIP_MS);  // the server's line again soon, unless a boot starts
         } else if (BOOT_STARTS.has(status) && (since === null || !since.startsWith('Restarting'))) {
             restarting('Restarting: its Raspberry Pi started again');
         } else if (since !== null && status !== 'lease' && status !== 'port') {
@@ -263,7 +318,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
             // (fpgas.online-setup-pi onpi/fleet); a visitor's line has none
             if (data.status == "ssh-up") {
                 try {
-                    wssh_connect();
+                    wssh_back();
                 } catch (error) {  // a page without a terminal: the rest of the line's work still happens
                     console.error(error);
                 }
@@ -357,7 +412,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     document.getElementById("wssh-connect").onclick = function(e) {
         try {
-            wssh_connect();
+            wssh_reload();
             answer('page')('The terminal is connecting again.');
         } catch (error) {  // its frame has not loaded, or could not
             console.error(error);

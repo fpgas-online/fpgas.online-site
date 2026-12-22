@@ -130,12 +130,12 @@ function loadPage() {
             page.fetches.push({ url, body: init?.body, cache: init?.cache });
             const answer = page.answers[url] ?? { status: 200, json: { state: "on" } };
             if (answer.reject) return Promise.reject(new TypeError("Failed to fetch"));
-            return Promise.resolve({
+            return (answer.gate ?? Promise.resolve()).then(() => ({
                 ok: answer.status === 200,
                 status: answer.status,
                 json: () => Promise.resolve(answer.json),
                 text: () => Promise.resolve(answer.text),
-            });
+            }));
         },
         // just enough of one: the page's own HTML as the server sends it, an element by id
         DOMParser: class {
@@ -337,6 +337,7 @@ test("the terminal and the camera come back when the Pi reports the boot stage, 
     page.sockets[0].open();
     const calls = [];
     const frame = page.el("wssh_if");
+    frame.contentWindow.wssh.connect = () => calls.push("terminal");
     page.el(`video-player${PI}`).player.load = () => calls.push("camera");
     const says = (data) => page.sockets[0].onmessage({ data: JSON.stringify(data) });
     says({ message: "visitor: piview: ssh-up" });
@@ -345,8 +346,8 @@ test("the terminal and the camera come back when the Pi reports the boot stage, 
     assert.equal(frame.loads, 0);
     says({ message: "piview: ssh-up", status: "ssh-up" });
     says({ message: "piview: cam-streaming", status: "cam-streaming" });
-    assert.deepEqual(calls, ["camera"]);
-    assert.equal(frame.loads, 1);
+    assert.deepEqual(calls, ["terminal", "camera"]);
+    assert.equal(frame.loads, 0, "a board this page did not see restart: its live terminal is left alone");
     assert.match(page.log(), /UTC: visitor: piview: ssh-up/);
 });
 
@@ -420,6 +421,7 @@ test("when ssh is back after a restart, the open terminal logs in again, though 
     const before = frame.src;
     let connects = 0;
     frame.contentWindow.wssh.connect = () => { connects++; };  // webssh while CONNECTED: a no-op
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "piview: network-online", status: "network-online" }) });
     page.sockets[0].onmessage({ data: JSON.stringify({ message: "piview: ssh-up", status: "ssh-up" }) });
     assert.equal(frame.loads, 1, "the frame is loaded again");
     assert.equal(frame.src, before, "from the same address: the same host, user and title");
@@ -478,6 +480,8 @@ test("after a Reset the state line says the board is restarting, follows its boo
 test("a restart this page did not ask for (a root wave, the watchdog) also turns the line to restarting", () => {
     const page = pageWithLine();
     page.says("offline (connection-lost)");
+    assert.equal(page.line(), "", "not at once: it may be the broker's restart");
+    page.advance(60000);
     assert.match(page.line(), /^Offline: its Raspberry Pi stopped answering at \d\d:\d\d:\d\d UTC\./);
     page.says("network-online");
     assert.match(page.line(), /^Restarting: its Raspberry Pi started again at \d\d:\d\d:\d\d UTC\./);
@@ -498,14 +502,15 @@ test("lines of a running board leave the state line as it is", () => {
     assert.ok(!page.fetches.some((f) => f.url === PAGE));
 });
 
-test("when no result comes, the line is the server's again five minutes after the last step", async () => {
+test("when the Pi is back online without a restart, the line is the server's again a minute later", async () => {
     // a deploy restarts the broker: every Pi goes offline and online again without a restart
     const page = pageWithLine();
     page.says("offline (connection-lost)");
     page.advance(60000);
+    assert.match(page.line(), /^Offline: /);
     page.says("online");
     assert.match(page.line(), /last step: online at/);
-    page.advance(299999);
+    page.advance(59999);
     assert.ok(!page.fetches.some((f) => f.url === PAGE));
     page.advance(1);
     await settle();
@@ -514,8 +519,11 @@ test("when no result comes, the line is the server's again five minutes after th
 
 test("a result the page cannot show says to load the page again", async () => {
     for (const [answer, says] of [
-        [{ status: 200, text: "<html><body><p>Not offered just now</p></body></html>" },
+        // away.py answers a board that is not offered with its own page, as a 404
+        [{ status: 404, text: "<html><body><p>Restarting: back in about two minutes</p></body></html>" },
             /^The board is not offered just now \(\d\d:\d\d:\d\d UTC\): load this page again to see why\.$/],
+        [{ status: 200, text: "<html><body><p>something else</p></body></html>" },
+            /^Could not read the board's state \(\d\d:\d\d:\d\d UTC\): load this page again\.$/],
         [{ status: 503, text: "busy" }, /^Could not read the board's state \(\d\d:\d\d:\d\d UTC\): load this page again\.$/],
         [{ reject: true }, /^Could not read the board's state \(\d\d:\d\d:\d\d UTC\): load this page again\.$/],
     ]) {
@@ -535,4 +543,77 @@ test("a page without a terminal still follows the board when ssh is back", () =>
     page.says("network-online");
     page.says("ssh-up");
     assert.match(page.line(), /last step: ssh-up at/);
+});
+
+test("ssh-up from a restart of sshd on a running board leaves the visitors' terminals as they are", () => {
+    const page = pageWithLine();
+    let connects = 0;
+    page.el("wssh_if").contentWindow.wssh.connect = () => { connects++; };
+    page.says("ssh-up");
+    assert.equal(page.el("wssh_if").loads, 0);
+    assert.equal(connects, 1, "wssh.connect(): logs in a frame whose login failed, a no-op for a live one");
+    assert.equal(page.line(), "");
+});
+
+test("the Pi offline and online again within a minute (the broker's restart) changes nothing", () => {
+    const page = pageWithLine();
+    page.says("offline (connection-lost)");
+    page.advance(5000);
+    page.says("online");
+    page.advance(3600000);
+    assert.equal(page.line(), "");
+    assert.equal(page.el("boot-check").innerHTML, OLD_LINE);
+    assert.ok(!page.fetches.some((f) => f.url === PAGE));
+});
+
+test("the server's answer is dropped when a new restart began while it was on its way", async () => {
+    const page = pageWithLine();
+    let release;
+    page.answers[PAGE].gate = new Promise((resolve) => { release = resolve; });
+    page.says("network-online");
+    page.says("fpga-verified");
+    page.says("offline (connection-lost)");
+    page.says("pi-identified");  // the board restarts again before the answer comes
+    release();
+    await settle();
+    await settle();
+    assert.match(page.line(), /^Restarting: its Raspberry Pi started again at/);
+    assert.equal(page.el("boot-check").innerHTML, OLD_LINE, "the old answer did not write the line");
+});
+
+test("of two answers on their way, the older one is dropped even when it comes last", async () => {
+    const page = pageWithLine();
+    let release;
+    page.answers[PAGE] = { status: 200, text: '<p id="boot-check">older</p>',
+        gate: new Promise((resolve) => { release = resolve; }) };
+    page.says("fpga-verified");
+    page.answers[PAGE] = { status: 200, text: '<p id="boot-check">newer</p>' };
+    page.says("fpga-verified");
+    await settle();
+    release();
+    await settle();
+    await settle();
+    assert.equal(page.el("boot-check").innerHTML, "newer");
+});
+
+test("a page that only saw the board go offline (another visitor's Reset) logs its terminal in again", () => {
+    for (const between of [[], ["online"], ["online", "port"]]) {
+        const page = pageWithLine();
+        page.says("offline (connection-lost)");
+        page.advance(20000);
+        for (const status of between) page.says(status);  // the Pi's agent may be back before sshd
+        page.says("ssh-up");
+        assert.equal(page.el("wssh_if").loads, 1, JSON.stringify(between));
+        page.says("ssh-up");  // once for one restart
+        assert.equal(page.el("wssh_if").loads, 1);
+    }
+});
+
+test("an ssh-up long after the board was last seen going down leaves the terminal alone", () => {
+    const page = pageWithLine();
+    page.says("offline (connection-lost)");
+    page.says("online");  // the broker's restart
+    page.advance(600000);
+    page.says("ssh-up");  // sshd restarted on the running board
+    assert.equal(page.el("wssh_if").loads, 0);
 });
