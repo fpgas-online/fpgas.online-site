@@ -357,6 +357,26 @@ def test_the_lists_queries_do_not_grow_with_the_boards_that_are_away(c, django_a
         assert c.get("/fpgas/").content.decode().count("(starting)") == 22
 
 
+def test_the_lists_queries_do_not_grow_with_the_boards_whose_power_was_cut(c, django_assert_num_queries):
+    """power_cut_since: one query for all the restarting boards (site issue 288)."""
+    def cut_pis(ports):
+        for port in ports:
+            board = ("acorn", "cle-215+", {"dna": f"0x{port:016x}"})
+            m = verified_pi(f"pi-sw2-p{port}", board, serial=f"pi{port}")
+            Machine.objects.filter(pk=m.pk).update(last_seen=ago(seconds=30))
+            GatewayRecord.objects.create(site="welland", kind="lease", switch=2, port=port, hostname=f"pi-sw2-p{port}",
+                                         machine=m, at=ago(seconds=20),
+                                         doc={"event": "released", "cause": "power-cycle", "family": 4,
+                                              "acked_at": None})
+
+    cut_pis(range(1, 3))
+    with CaptureQueriesContext(connection) as two:
+        assert c.get("/fpgas/").content.decode().count("(restarting)") == 2
+    cut_pis(range(3, 23))
+    with django_assert_num_queries(len(two)):
+        assert c.get("/fpgas/").content.decode().count("(restarting)") == 22
+
+
 def not_ready_line(c):
     html = c.get("/fpgas/").content.decode()
     return html.split('<p id="not-ready">')[1].split("</p>")[0] if "not-ready" in html else ""
@@ -438,3 +458,51 @@ def test_the_page_and_the_list_say_the_same_of_a_board(c, then):
         assert named == {HOST: state}
     else:
         assert named == {}
+
+
+def cut(m, **span):
+    """The gateway's record that the power of m's port was cut by a Reset (fpgas.online-poe, cause power-cycle)."""
+    GatewayRecord.objects.create(site="welland", kind="lease", switch=2, port=46, hostname=HOST, mac="98:fe:54:13:e0:75",
+                                 machine=m, at=ago(**span), doc={"event": "released", "cause": "power-cycle",
+                                                                 "family": 4, "acked_at": None})
+
+
+def test_a_power_cut_ends_the_offer_at_once_and_the_page_says_the_board_restarts(c):
+    """Site issue 288: the Pi beat 20 s ago, so it still counts as checked in, but its power was cut since."""
+    m = acorn(last_seen=ago(seconds=20))
+    assert c.get(PAGE).status_code == 200
+    cut(m, seconds=10)
+    html = page(c)
+    assert "<h1>acorn-holly is restarting</h1>" in html and RELOAD in html
+    assert "Its power was cut <time" in html and ", so it is restarting: that takes about two minutes" in html
+    assert "last heard" not in html and "away-reset" not in html
+    assert [(board["hostname"], board["state"], board["cut"]) for board in away.not_ready([])] == [
+        (HOST, away.RESTARTING, True)]
+    assert '<a href="pi-sw2-p46.html">acorn-holly</a> (restarting)' in c.get("/fpgas/").content.decode()
+
+
+def test_after_a_power_cut_the_next_boots_first_beat_and_pass_offer_the_board_again(c):
+    m = acorn(last_seen=ago(seconds=50))
+    cut(m, seconds=40)
+    link(m, "up", seconds=30)
+    assert "Its power was cut <time" in page(c) and "and its network connection came up" in page(c)
+    Machine.objects.filter(pk=m.pk).update(last_seen=timezone.now(), last_boot_id="b2")  # the new boot's first beat
+    assert "is starting" in page(c)
+    verifying(m, boot_id="b2")
+    verified(m, "pass", boot_id="b2")
+    assert c.get(PAGE).status_code == 200
+
+
+def test_a_power_cut_from_before_the_last_beat_does_not_end_the_offer(c):
+    m = acorn(last_seen=ago(seconds=5))
+    cut(m, seconds=30)  # a Reset of an earlier boot
+    assert c.get(PAGE).status_code == 200
+
+
+def test_a_board_that_never_came_back_after_a_power_cut_is_said_to_be_missing_not_restarting(c):
+    """What bounds "restarting": RESTART_WITHIN after the Pi was last heard (away_state), and a port that came up
+    after that only for RESTART_WITHIN (link_up_since)."""
+    m = acorn(last_seen=timezone.now() - RESTART_WITHIN - datetime.timedelta(minutes=1))
+    cut(m, minutes=15, seconds=50)
+    html = page(c)
+    assert "switched off or has a fault" in html and "restarting" not in html and "http-equiv" not in html

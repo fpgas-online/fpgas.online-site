@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, replace
 
 from django.conf import settings
-from django.db.models import F, Max, Min, OuterRef, Q, Subquery, TextField
+from django.db.models import Exists, F, Max, Min, OuterRef, Q, Subquery, TextField
 from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -266,10 +266,31 @@ def checked_in(machines=None):
     """The ids of the machines that are online and whose last status
     beat (the Pi's fleet agent sends one every 60 s) came within
     CHECKED_IN_WITHIN: a Pi that died without its last will being heard
-    stays `online`, but stops beating. `machines`: of those machine ids only."""
+    stays `online`, but stops beating. `machines`: of those machine ids only.
+
+    Nor one whose port's power was cut since it last spoke (power_cut_since): the gateway's lease record "released
+    (power-cycle)" comes only after the switch confirmed the port off (fpgas.online-poe snmp_switch/views.py), while
+    the Pi's own word goes on counting until its will or its next boot's first beat, 30 to 90 s on (site issue 288).
+    Its next boot's first beat makes it checked in again."""
     since = timezone.now() - CHECKED_IN_WITHIN
     asked = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
-    return set(asked.filter(online=True, last_seen__gte=since).values_list("pk", flat=True))
+    return set(asked.filter(online=True, last_seen__gte=since).exclude(Exists(_cut_since_spoke()))
+               .values_list("pk", flat=True))
+
+
+def _cut_since_spoke():
+    """The power-cycle lease records of OuterRef("pk")'s port that came after it last spoke."""
+    return GatewayRecord.objects.filter(machine=OuterRef("pk"), kind="lease", doc__event="released",
+                                        doc__cause="power-cycle", at__gt=OuterRef("last_seen"))
+
+
+def power_cut_since(machines):
+    """{machine id: when its port's power was last cut} of those machines whose power was cut since they last spoke
+    (checked_in leaves them out)."""
+    cuts = (GatewayRecord.objects.filter(machine__in=machine_ids(machines), kind="lease", doc__event="released",
+                                         doc__cause="power-cycle", at__gt=F("machine__last_seen"))
+            .values("machine").annotate(cut=Max("at")).values_list("machine", "cut"))
+    return dict(cuts)
 
 
 def is_offered(state, has_checked_in):
