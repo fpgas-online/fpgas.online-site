@@ -65,7 +65,7 @@ class FakeWebSocket {
 function loadPage() {
     const page = {
         sockets: [], timers: [], now: 0, nextTimer: 1, elements: new Map(), fetches: [], answers: {}, logged: [],
-        asked: [], confirms: true, window: { location: { host: "example.test" } },
+        asked: [], confirms: true, window: { location: { host: "example.test", pathname: `/fpgas/${PI_NAME}.html`, search: "" } },
     };
 
     page.setTimeout = (fn, ms = 0) => {
@@ -97,7 +97,17 @@ function loadPage() {
                 scrollHeight: 0,
                 player: { load() {} },
                 contentWindow: { wssh: { connect() {} } },
+                src: id === "wssh_if" ? "https://example.test/wssh/?hostname=10.0.0.1&title=" + PI_NAME : undefined,
+                loads: 0,
+                textContent: "",
+                innerHTML: "",
             });
+            if (id === "wssh_if") {
+                // a frame (re)loads each time its src is set, the same value included
+                const frame = page.elements.get(id);
+                let src = frame.src;
+                Object.defineProperty(frame, "src", { get: () => src, set: (v) => { src = v; frame.loads++; } });
+            }
         }
         return page.elements.get(id);
     };
@@ -117,13 +127,24 @@ function loadPage() {
         setTimeout: page.setTimeout,
         clearTimeout: page.clearTimeout,
         fetch: (url, init) => {
-            page.fetches.push({ url, body: init?.body });
+            page.fetches.push({ url, body: init?.body, cache: init?.cache });
             const answer = page.answers[url] ?? { status: 200, json: { state: "on" } };
+            if (answer.reject) return Promise.reject(new TypeError("Failed to fetch"));
             return Promise.resolve({
                 ok: answer.status === 200,
                 status: answer.status,
                 json: () => Promise.resolve(answer.json),
+                text: () => Promise.resolve(answer.text),
             });
+        },
+        // just enough of one: the page's own HTML as the server sends it, an element by id
+        DOMParser: class {
+            parseFromString(html) {
+                return { getElementById: (id) => {
+                    const m = html.match(new RegExp(`<p id="${id}">([\\s\\S]*?)</p>`));
+                    return m ? { innerHTML: m[1] } : null;
+                } };
+            }
         },
         console: { log: (value) => page.logged.push(value), error() {} },
         confirm: (question) => {
@@ -315,15 +336,17 @@ test("the terminal and the camera come back when the Pi reports the boot stage, 
     const page = loadPage();
     page.sockets[0].open();
     const calls = [];
-    page.el("wssh_if").contentWindow.wssh.connect = () => calls.push("terminal");
+    const frame = page.el("wssh_if");
     page.el(`video-player${PI}`).player.load = () => calls.push("camera");
     const says = (data) => page.sockets[0].onmessage({ data: JSON.stringify(data) });
     says({ message: "visitor: piview: ssh-up" });
     says({ message: "piview: fpga-verifying", status: "fpga-verifying" });
     assert.deepEqual(calls, []);
+    assert.equal(frame.loads, 0);
     says({ message: "piview: ssh-up", status: "ssh-up" });
     says({ message: "piview: cam-streaming", status: "cam-streaming" });
-    assert.deepEqual(calls, ["terminal", "camera"]);
+    assert.deepEqual(calls, ["camera"]);
+    assert.equal(frame.loads, 1);
     assert.match(page.log(), /UTC: visitor: piview: ssh-up/);
 });
 
@@ -344,7 +367,7 @@ test("the buttons for only this page say what they did, and the video's starts t
     assert.match(said(), /has not started yet/);
     page.click("wssh-connect");
     assert.equal(said(), "The terminal is connecting again.");
-    page.el("wssh_if").contentWindow = {};
+    page.elements.set("wssh_if", null);  // the page has no terminal
     page.click("wssh-connect");
     assert.match(said(), /^The terminal has not loaded/);
     page.click(`reconnect${PI}`);
@@ -385,3 +408,131 @@ for (const [status, error] of [
         assert.equal(page.el("reset-answer").textContent, `The reset did not work: ${error}`);
     });
 }
+
+// site issue 282 point 1. webssh 1.6.3's wssh.connect() does nothing unless its socket has closed (static/js/main.js:
+// 756, "This client is already connnected."), and a power cut closes nothing: the gateway's ssh connection to the old
+// boot waits on TCP. So the page loads the terminal's frame again, which closes the old socket and logs in anew from
+// the frame's own address (main.js:850-853).
+test("when ssh is back after a restart, the open terminal logs in again, though its old session never closed", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    const frame = page.el("wssh_if");
+    const before = frame.src;
+    let connects = 0;
+    frame.contentWindow.wssh.connect = () => { connects++; };  // webssh while CONNECTED: a no-op
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "piview: ssh-up", status: "ssh-up" }) });
+    assert.equal(frame.loads, 1, "the frame is loaded again");
+    assert.equal(frame.src, before, "from the same address: the same host, user and title");
+    assert.equal(connects, 0, "not left to wssh.connect(), which ignores a terminal it thinks is connected");
+});
+
+test("the reconnect button loads the terminal again even when its old session never closed", () => {
+    const page = loadPage();
+    page.click("wssh-connect");
+    assert.equal(page.el("wssh_if").loads, 1);
+    assert.equal(page.el("page-answer").textContent, "The terminal is connecting again.");
+});
+
+// site issue 282 point 2: the line under the title follows the board, from the power cut to the new check's result,
+// without a reload.
+const SERVER_LINE = 'Passed its <a href="/docs/check">boot check</a> just now, and has been running since.';
+const OLD_LINE = 'Passed its <a href="/docs/check">boot check</a> 1 h ago, and has been running since.';
+const PAGE = `/fpgas/${PI_NAME}.html`;
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+function pageWithLine() {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.el("boot-check").innerHTML = OLD_LINE;
+    page.el("boot-check").textContent = "";
+    page.says = (status, message = `piview: ${status}`) =>
+        page.sockets[0].onmessage({ data: JSON.stringify({ message, status }) });
+    page.line = () => page.el("boot-check").textContent;
+    page.answers[PAGE] = { status: 200, text: `<html><body><p id="boot-check">${SERVER_LINE}</p></body></html>` };
+    return page;
+}
+
+test("after a Reset the state line says the board is restarting, follows its boot, and then shows the new result",
+    async () => {
+    const page = pageWithLine();
+    page.answers["/snmp/toggle"] = { status: 200, json: { [PI]: ["off", "on"] } };
+    page.click(`reset${PI}`);
+    page.sockets[1].open();
+    await settle();
+    assert.match(page.line(), /^Restarting: its power was cut at \d\d:\d\d:\d\d UTC\. This line says when it is ready/);
+    page.says("port", "switch: link up");
+    page.says("offline (connection-lost)");
+    page.says("ssh-up");
+    assert.match(page.line(), /^Restarting: its power was cut at \d\d:\d\d:\d\d UTC; last step: ssh-up at \d\d:\d\d:\d\d UTC\./);
+    page.says("fpga-verifying");
+    assert.match(page.line(), /last step: fpga-verifying at/);
+    assert.ok(!page.fetches.some((f) => f.url === PAGE), "the server's line is not asked for before the result");
+    page.says("fpga-verified");
+    await settle();
+    const asked = page.fetches.filter((f) => f.url === PAGE);
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].cache, "no-store");
+    assert.equal(page.el("boot-check").innerHTML, SERVER_LINE, "the line is the server's again, as a reload shows it");
+});
+
+test("a restart this page did not ask for (a root wave, the watchdog) also turns the line to restarting", () => {
+    const page = pageWithLine();
+    page.says("offline (connection-lost)");
+    assert.match(page.line(), /^Offline: its Raspberry Pi stopped answering at \d\d:\d\d:\d\d UTC\./);
+    page.says("network-online");
+    assert.match(page.line(), /^Restarting: its Raspberry Pi started again at \d\d:\d\d:\d\d UTC\./);
+    const fresh = pageWithLine();
+    fresh.says("pi-identified");
+    assert.match(fresh.line(), /^Restarting: its Raspberry Pi started again at/);
+});
+
+test("lines of a running board leave the state line as it is", () => {
+    const page = pageWithLine();
+    for (const [status, message] of [["lease", "dhcp: renew 10.0.0.1"], ["port", "switch: link up"], ["online", "piview: online"],
+        ["cam-streaming", "piview: cam-streaming"], ["ssh-up", "piview: ssh-up"], [undefined, "visitor: piview: network-online"]]) {
+        page.says(status, message);
+    }
+    assert.equal(page.line(), "");
+    assert.equal(page.el("boot-check").innerHTML, OLD_LINE);
+    page.advance(3600000);
+    assert.ok(!page.fetches.some((f) => f.url === PAGE));
+});
+
+test("when no result comes, the line is the server's again five minutes after the last step", async () => {
+    // a deploy restarts the broker: every Pi goes offline and online again without a restart
+    const page = pageWithLine();
+    page.says("offline (connection-lost)");
+    page.advance(60000);
+    page.says("online");
+    assert.match(page.line(), /last step: online at/);
+    page.advance(299999);
+    assert.ok(!page.fetches.some((f) => f.url === PAGE));
+    page.advance(1);
+    await settle();
+    assert.equal(page.el("boot-check").innerHTML, SERVER_LINE);
+});
+
+test("a result the page cannot show says to load the page again", async () => {
+    for (const [answer, says] of [
+        [{ status: 200, text: "<html><body><p>Not offered just now</p></body></html>" },
+            /^The board is not offered just now \(\d\d:\d\d:\d\d UTC\): load this page again to see why\.$/],
+        [{ status: 503, text: "busy" }, /^Could not read the board's state \(\d\d:\d\d:\d\d UTC\): load this page again\.$/],
+        [{ reject: true }, /^Could not read the board's state \(\d\d:\d\d:\d\d UTC\): load this page again\.$/],
+    ]) {
+        const page = pageWithLine();
+        page.answers[PAGE] = answer;
+        page.says("fpga-verifying");
+        page.says("fpga-verified");
+        await settle();
+        await settle();
+        assert.match(page.line(), says);
+    }
+});
+
+test("a page without a terminal still follows the board when ssh is back", () => {
+    const page = pageWithLine();
+    page.elements.set("wssh_if", null);
+    page.says("network-online");
+    page.says("ssh-up");
+    assert.match(page.line(), /last step: ssh-up at/);
+});

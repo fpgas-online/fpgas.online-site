@@ -26,7 +26,8 @@ Everything written on the host is gone after it, uploads included. The page asks
 ## Check
 
 On welland, the status log says that the power was cut and restored, and then shows the host's boot messages. The same words appear beside the button. The terminal and the camera connect
-again by themselves; if one does not, press its button under "Only this page". On tinytapeout.fpgas.online, the status log shows
+again by themselves; if one does not, press its button under "Only this page". The line under the board's name says that
+it is restarting, with its last step, and shows the new boot check's result when the check reports, without a reload. On tinytapeout.fpgas.online, the status log shows
 `power-cycle: done`, and the status pill shows the board again; the page loads itself again after about five minutes. While the board is being checked, its address says that it is starting or being checked, and loads itself again until the board is ready. Press the button a second time only if the page tells you to.
 
 ## If it fails
