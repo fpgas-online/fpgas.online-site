@@ -553,7 +553,7 @@ test("a result the page cannot show says to load the page again", async () => {
         page.says("fpga-verified");
         await settle();
         await settle();
-        for (let i = 0; answer.status === 404 && i < 24; i++) {  // asked again for two minutes first (site issue 286)
+        for (let i = 0; i < 24; i++) {  // asked again for two minutes first (site issue 286)
             page.advance(5000);
             await settle();
             await settle();
@@ -571,7 +571,7 @@ test("a 'not offered' answer right after the check reports is asked again, and t
     page.says("fpga-verified");
     await settle();
     await settle();
-    assert.match(page.line(), /^Its boot check finished at \d\d:\d\d:\d\d UTC; this line shows the result within two minutes\.$/);
+    assert.match(page.line(), /^Its boot check finished at \d\d:\d\d:\d\d UTC; this line shows the board's state within two minutes\.$/);
     assert.doesNotMatch(page.line(), /passed|not offered/);
     page.advance(5000);
     await settle();
@@ -911,4 +911,25 @@ test("a terminal shown for a moment before webssh's error is not taken as logged
     assert.match(page.log(), /trying again \(1 of 2\)/);
     page.advance(6500);
     assert.equal(frame.loads, 2);
+});
+
+test("a fetch error or an unreadable answer while it asks again is asked again too", async () => {
+    const page = pageWithLine();
+    page.answers[PAGE] = { status: 404, text: "<html><body><p>not offered</p></body></html>" };
+    page.says("fpga-verified");
+    await settle();
+    await settle();
+    for (const answer of [{ reject: true }, { status: 503, text: "busy" },
+        { status: 200, text: "<html><body><p>something else</p></body></html>" }]) {
+        page.answers[PAGE] = answer;
+        page.advance(5000);
+        await settle();
+        await settle();
+        assert.match(page.line(), /^Its boot check finished at/, JSON.stringify(answer));
+    }
+    page.answers[PAGE] = { status: 200, text: `<html><body><p id="boot-check">${SERVER_LINE}</p></body></html>` };
+    page.advance(5000);
+    await settle();
+    await settle();
+    assert.equal(page.el("boot-check").innerHTML, SERVER_LINE);
 });

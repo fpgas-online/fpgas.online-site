@@ -208,8 +208,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
     let asked = 0;  // the server's line last asked for: an older answer, or one after a new state began, is dropped
     // Right after a boot check reports, the site may not offer the board yet: it goes by the Pi's own word as well,
     // which can come up to a minute later (an earlier boot's will taken for this one's: site issue 286). So a "not
-    // offered" answer within CHECKED_MS of the report is asked again every RECHECK_MS, and the line says what the page
-    // knows (the check finished) until the site's own line comes, or CHECKED_MS pass and it says what the site says.
+    // offered" answer within CHECKED_MS of the report, or one the page cannot read, is asked again every RECHECK_MS,
+    // and the line says what the page knows (the check finished) until the site's own line comes, or CHECKED_MS pass
+    // and it says what the site says.
     // The report carries no result, so the line does not say the check passed.
     const CHECKED_MS = 120000;
     const RECHECK_MS = 5000;
@@ -269,37 +270,51 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     + (text.startsWith('The board is not offered') ? ' to see why.' : '.');
             }
         };
+        // within the two minutes after a report, an answer that is not the site's line is asked again
+        const again = function(){
+            if (rechecks <= 0) {
+                return false;
+            }
+            if (current()) {
+                rechecks--;
+                line.textContent = 'Its boot check finished at ' + finished + " UTC; this line shows the board's "
+                    + 'state within two minutes.';
+                recheckTimer = setTimeout(ask, RECHECK_MS);
+            }
+            return true;
+        };
         const ask = function(){
           recheckTimer = null;
           fetch(window.location.pathname + window.location.search, { cache: 'no-store' })
           .then(function(response){
-            if (response.status === 404 && rechecks > 0) {
-                if (current()) {
-                    rechecks--;
-                    line.textContent = 'Its boot check finished at ' + finished + ' UTC; this line shows the result '
-                        + 'within two minutes.';
-                    recheckTimer = setTimeout(ask, RECHECK_MS);
+            if (response.status === 404) {  // the page of a board that is not offered just now (away.py)
+                if (!again()) {
+                    say('The board is not offered just now');
                 }
                 return;
             }
-            if (response.status === 404) {  // the page of a board that is not offered just now (away.py)
-                say('The board is not offered just now');
-                return;
-            }
             if (!response.ok) {
-                say("Could not read the board's state");
+                if (!again()) {
+                    say("Could not read the board's state");
+                }
                 return;
             }
             return response.text().then(function(html){
                 const fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('boot-check');
                 if (fresh === null) {
-                    say("Could not read the board's state");
+                    if (!again()) {
+                        say("Could not read the board's state");
+                    }
                 } else if (current()) {
                     line.innerHTML = fresh.innerHTML;
                 }
             });
           })
-          .catch(function(){ say("Could not read the board's state"); });
+          .catch(function(){
+              if (!again()) {
+                  say("Could not read the board's state");
+              }
+          });
         };
         ask();
     };
