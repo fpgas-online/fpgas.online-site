@@ -305,10 +305,10 @@ test("a finished reset says in words what happens next, and the switch's answer 
     page.answers["/snmp/toggle"] = { status: 200, json: answer };
     page.click(`reset${PI}`);
     await new Promise((resolve) => setImmediate(resolve));
-    assert.match(page.log(), /UTC: reset: the power was cut and restored\. The board starts again and is checked before it can be used, which takes two to three minutes/);
+    assert.match(page.log(), /UTC: reset: the power was cut and restored\. The board starts again and is checked before it can be used, which takes one and a half to three minutes, by board/);
     assert.doesNotMatch(page.log(), /off then on/);
     assert.ok(page.logged.includes(answer));
-    assert.match(page.el("reset-answer").textContent, /^The power was cut and restored\. The board starts again and is checked before it can be used, which takes two to three minutes\.$/);
+    assert.match(page.el("reset-answer").textContent, /^The power was cut and restored\. The board starts again and is checked before it can be used, which takes one and a half to three minutes, by board\.$/);
 });
 
 test("an empty box sends nothing to anybody", () => {
@@ -553,8 +553,87 @@ test("a result the page cannot show says to load the page again", async () => {
         page.says("fpga-verified");
         await settle();
         await settle();
+        for (let i = 0; answer.status === 404 && i < 24; i++) {  // asked again for two minutes first (site issue 286)
+            page.advance(5000);
+            await settle();
+            await settle();
+        }
         assert.match(page.line(), says);
     }
+});
+
+// site issue 286: right after the check reports, the site may not offer the board for up to a minute
+test("a 'not offered' answer right after the check reports is asked again, and the line says what the page knows",
+    async () => {
+    const page = pageWithLine();
+    page.answers[PAGE] = { status: 404, text: "<html><body><p>not offered</p></body></html>" };
+    page.says("fpga-verifying");
+    page.says("fpga-verified");
+    await settle();
+    await settle();
+    assert.match(page.line(), /^Its boot check finished at \d\d:\d\d:\d\d UTC; this line shows the result within two minutes\.$/);
+    assert.doesNotMatch(page.line(), /passed|not offered/);
+    page.advance(5000);
+    await settle();
+    await settle();
+    assert.equal(page.fetches.filter((f) => f.url === PAGE).length, 2, "asked again after 5 s");
+    page.answers[PAGE] = { status: 200, text: `<html><body><p id="boot-check">${SERVER_LINE}</p></body></html>` };
+    page.advance(5000);
+    await settle();
+    await settle();
+    assert.equal(page.el("boot-check").innerHTML, SERVER_LINE, "the site's own line when it comes");
+    page.advance(600000);
+    await settle();
+    assert.equal(page.fetches.filter((f) => f.url === PAGE).length, 3, "and no more asking");
+});
+
+test("after two minutes of 'not offered' the line says what the site says", async () => {
+    const page = pageWithLine();
+    page.answers[PAGE] = { status: 404, text: "<html><body><p>not offered</p></body></html>" };
+    page.says("fpga-verified");
+    await settle();
+    await settle();
+    for (let i = 0; i < 23; i++) {
+        page.advance(5000);
+        await settle();
+        await settle();
+    }
+    assert.match(page.line(), /^Its boot check finished at/, "still asking at 115 s");
+    page.advance(5000);
+    await settle();
+    await settle();
+    assert.match(page.line(), /^The board is not offered just now \(\d\d:\d\d:\d\d UTC\): load this page again to see why\.$/);
+    assert.equal(page.fetches.filter((f) => f.url === PAGE).length, 25);
+    page.advance(600000);
+    await settle();
+    assert.equal(page.fetches.filter((f) => f.url === PAGE).length, 25);
+});
+
+test("a 'not offered' answer that is not right after a report is said at once", async () => {
+    const page = pageWithLine();
+    page.answers[PAGE] = { status: 404, text: "<html><body><p>not offered</p></body></html>" };
+    page.says("offline (connection-lost)");
+    page.advance(60000);
+    page.says("online");
+    page.advance(60000);  // the line settles back to the server's
+    await settle();
+    await settle();
+    assert.match(page.line(), /^The board is not offered just now/);
+});
+
+test("a restart while it asks again stops the asking", async () => {
+    const page = pageWithLine();
+    page.answers[PAGE] = { status: 404, text: "<html><body><p>not offered</p></body></html>" };
+    page.says("fpga-verified");
+    await settle();
+    await settle();
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "dhcp: released 10.0.0.1 m (power-cycle)",
+        status: "lease", cause: "power-cycle" }) });
+    assert.match(page.line(), /^Restarting: its power was cut/);
+    page.advance(60000);  // twelve re-asks' worth, and less than the line's own settling (5 min)
+    await settle();
+    assert.equal(page.fetches.filter((f) => f.url === PAGE).length, 1);
+    assert.match(page.line(), /^Restarting: /);
 });
 
 test("a page without a terminal still follows the board when ssh is back", () => {

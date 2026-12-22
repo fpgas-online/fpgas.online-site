@@ -21,7 +21,7 @@ Everything written on the host is gone after it, uploads included. The page asks
 
 1. On welland or ps1, press **Reset**, in the box "The board", and confirm. ps1 runs the version its operator has deployed, so its page may name the button or answer differently.
 2. On tinytapeout.fpgas.online, press **Power-cycle board** instead, and confirm. The button is there only on a board whose power the site can switch.
-3. Wait two to three minutes: the host starts again, and the board is checked before it can be used.
+3. Wait one and a half to three minutes, by board: the host starts again, and the board is checked before it can be used. A Pi 5 Acorn host takes about 90 s, the Fomu's Pi 3B+ about 100 s, and a Pi 4 Tiny Tapeout FPGA host about three minutes.
 
 ## Check
 
