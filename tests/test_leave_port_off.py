@@ -39,6 +39,10 @@ def poe(monkeypatch):
             raise state["refuse"]
         return {"ref": (switch, port), "off_at": OFF_AT, "due": OFF_AT + 10, "id": "owed-7", "by": "test"}
 
+    def owed_on(switch, port):
+        calls.append(("owed_on", switch, port))
+        return state.get("record")
+
     def switch_on(switch, port, why):
         calls.append(("switch_on", switch, port, why))
         return {"ref": (switch, port), "at": OFF_AT + 3, "owed": {"id": "owed-7"}}
@@ -46,7 +50,8 @@ def poe(monkeypatch):
     switches = types.SimpleNamespace(PoeNotABoardPort=type("PoeNotABoardPort", (Exception,), {}),
                                      PoeRequestError=type("PoeRequestError", (Exception,), {}),
                                      PoeConfigError=type("PoeConfigError", (Exception,), {}))
-    modules = {"leave_off": types.SimpleNamespace(leave_off=leave_off, switch_on=switch_on, Refused=Refused,
+    modules = {"leave_off": types.SimpleNamespace(leave_off=leave_off, switch_on=switch_on, owed_on=owed_on,
+                                                  Refused=Refused,
                                                   SwitchFailed=SwitchFailed),
                "owed": types.SimpleNamespace(FINISH_AFTER=15), "switches": switches}
     monkeypatch.setattr(leave_port_off, "poe", modules.__getitem__)
@@ -152,10 +157,77 @@ def test_poes_port_errors_are_said(poe):
         leave_off()
 
 
-def test_switch_on_needs_no_label_and_no_records(poe):
+RECORD = {"due": OFF_AT + 10, "by": "test", "id": "owed-7"}
+
+
+def test_switch_on_acts_where_a_power_cycle_owes_the_port_an_on_and_says_whose_port_it_is(poe):
+    machine("80ba29ff33528664", "pi-sw2-p38")
+    poe.state["record"] = RECORD
     said = run("--switch", "2", "--port", "38", "--switch-on")
-    assert poe.calls == [("switch_on", 2, 38, leave_port_off.WHY)]
-    assert said == "switch 2 port 38: switched on at 00:50:11 UTC, and the switch poller's owed on removed\n"
+    assert poe.calls == [("owed_on", 2, 38), ("switch_on", 2, 38, leave_port_off.WHY)]
+    assert said.splitlines() == [
+        "switch 2 port 38: the site's records place 'Pi 5 1 GB 80ba29ff33528664' on it",
+        "owed-on record owed-7",
+        "switch 2 port 38: switched on at 00:50:11 UTC, and the switch poller's owed on removed",
+    ]
+
+
+def test_switch_on_needs_no_label_where_the_record_is(poe):
+    poe.state["record"] = RECORD
+    said = run("--switch", "2", "--port", "38", "--switch-on")
+    assert "the site's records place no machine on it" in said
+    assert poe.calls[-1][0] == "switch_on"
+
+
+def test_switch_on_refuses_a_port_no_power_cycle_owes_an_on(poe):
+    """A port a person switched off on purpose is not this tool's to switch on."""
+    machine("80ba29ff33528664", "pi-sw2-p38")
+    with pytest.raises(CommandError, match=r"no power cycle owes this port an on: use the management page if you mean "
+                                           r"to switch it on"):
+        run("--switch", "2", "--port", "38", "--switch-on", "--label", "Pi 5 1 GB 80ba29ff33528664")
+    assert poe.calls == [("owed_on", 2, 38)]
+
+
+def test_even_without_record_switches_on_where_the_label_matches(poe):
+    machine("80ba29ff33528664", "pi-sw2-p38")
+    said = run("--switch", "2", "--port", "38", "--switch-on", "--even-without-record",
+               "--label", "Pi 5 1 GB 80ba29ff33528664")
+    assert poe.calls == [("owed_on", 2, 38), ("switch_on", 2, 38, leave_port_off.WHY)]
+    assert "no owed-on record: switched on for --even-without-record, the label matching" in said
+
+
+@pytest.mark.parametrize("label, said", [
+    (None, r"--even-without-record needs --label"),
+    ("Pi 5 1 GB 80ba29ff33528665", r"is 'Pi 5 1 GB 80ba29ff33528664', not 'Pi 5 1 GB 80ba29ff33528665'"),
+])
+def test_even_without_record_refuses_without_the_matching_label(poe, label, said):
+    machine("80ba29ff33528664", "pi-sw2-p38")
+    with pytest.raises(CommandError, match=said):
+        run("--switch", "2", "--port", "38", "--switch-on", "--even-without-record", *(("--label", label) if label else ()))
+    assert poe.calls == [("owed_on", 2, 38)]
+
+
+def test_even_without_record_refuses_a_port_with_no_machine_in_the_sites_records(poe):
+    with pytest.raises(CommandError, match=r"is not in the site's records, not 'Pi 5 1 GB 80ba29ff33528664'"):
+        run("--switch", "2", "--port", "38", "--switch-on", "--even-without-record",
+            "--label", "Pi 5 1 GB 80ba29ff33528664")
+    assert poe.calls == [("owed_on", 2, 38)]
+
+
+def test_even_without_record_goes_only_with_switch_on(poe):
+    machine("80ba29ff33528664", "pi-sw2-p38")
+    with pytest.raises(CommandError, match="only with --switch-on"):
+        run("--switch", "2", "--port", "38", "--leave-it-off", "--even-without-record",
+            "--label", "Pi 5 1 GB 80ba29ff33528664")
+    assert poe.calls == []
+
+
+def test_the_record_lookups_refusal_is_said(poe):
+    def refused(switch, port):
+        raise Refused("switch 1 is the legacy switch")
+    leave_port_off.poe("leave_off").owed_on = refused
+    with pytest.raises(CommandError, match="refused, nothing was sent to the switch: switch 1 is the legacy switch"):
+        run("--switch", "2", "--port", "38", "--switch-on")
 
 
 def test_the_help_says_it_is_a_test_tool_and_that_the_operator_checks_first():

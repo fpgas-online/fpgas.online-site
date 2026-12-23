@@ -22,6 +22,13 @@ def poe(name):
     return importlib.import_module(f"snmp_switch.{name}")
 
 
+def label_on(switch, port):
+    """The label of the machine the site's records place on the port, or None when they place none."""
+    host = f"pi-sw{switch}-p{port}"
+    machine = newest_machines([host]).get(host)
+    return None if machine is None else pi_label(machine)
+
+
 def refusal(switch, port, label):
     """Why the port may not be left off, or None: the machine the site's records place on the port must carry
     exactly `label`, and be not offered, with no boards and no hold."""
@@ -47,7 +54,9 @@ class Command(BaseCommand):
             "the first half of a Reset, and leaves the on to the switch poller. It refuses unless the machine that "
             "the site's records place on the port carries exactly LABEL, is not offered, has reported no boards and "
             "has none on hold. The operator first checks with the board tool that nobody uses the Pi. --switch-on "
-            "switches the port on at once, whatever the site's records say: the way out of a test.")
+            "switches the port on at once where a power cycle owes it an on (as --leave-it-off leaves it): the way "
+            "out of a test. With no such record it refuses, unless --even-without-record is given with --label and "
+            "the label matches, for a record that was lost after a --leave-it-off.")
 
     def add_arguments(self, parser):
         parser.add_argument("--switch", type=int, required=True, help="the switch's index, e.g. 2")
@@ -56,11 +65,33 @@ class Command(BaseCommand):
         action = parser.add_mutually_exclusive_group(required=True)
         action.add_argument("--leave-it-off", action="store_true", help="switch the port off and leave the on to "
                                                                         "the switch poller")
-        action.add_argument("--switch-on", action="store_true", help="switch the port on now")
+        action.add_argument("--switch-on", action="store_true", help="switch the port on now, where a power "
+                                                                     "cycle owes it an on")
+        parser.add_argument("--even-without-record", action="store_true",
+                            help="with --switch-on and --label: switch it on though no power cycle owes it an on (the "
+                                 "record was lost after a --leave-it-off)")
 
-    def handle(self, switch, port, label, leave_it_off, switch_on, **options):
+    def handle(self, switch, port, label, leave_it_off, switch_on, even_without_record, **options):
         on_line = f"manage.py leave_port_off --switch {switch} --port {port} --switch-on"
+        if even_without_record and not switch_on:
+            raise CommandError("--even-without-record goes only with --switch-on")
         if switch_on:
+            found = label_on(switch, port)
+            self.stdout.write(f"switch {switch} port {port}: the site's records place "
+                              + (repr(found) if found else "no machine") + " on it")
+            record = self._poe(lambda m: m.owed_on(switch, port))
+            if record is not None:
+                self.stdout.write(f"owed-on record {record['id']}")
+            elif not even_without_record:
+                raise CommandError("nothing was sent to the switch: no power cycle owes this port an on: use the "
+                                   "management page if you mean to switch it on")
+            elif not label:
+                raise CommandError("nothing was sent to the switch: --even-without-record needs --label")
+            elif found != label:
+                raise CommandError(f"nothing was sent to the switch: the machine on switch {switch} port {port} is "
+                                   + (repr(found) if found else "not in the site's records") + f", not {label!r}")
+            else:
+                self.stdout.write("no owed-on record: switched on for --even-without-record, the label matching")
             done = self._poe(lambda m: m.switch_on(switch, port, WHY))
             owed = "and the switch poller's owed on removed" if done.get("owed") else "(no owed on was recorded)"
             self.stdout.write(f"switch {switch} port {port}: switched on at {clock(done['at'])}, {owed}")
