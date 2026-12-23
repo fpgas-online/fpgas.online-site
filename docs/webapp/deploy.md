@@ -90,6 +90,7 @@ inventory's value on every run. Any other line stays, so a setting added by hand
 | `/etc/fpgas-mqtt/` | The gateway services' broker login, from `mqtt_credentials`: the password, made once and readable by root only, and the options files `mosquitto_pub` and `mosquitto_sub` read it from. The broker sends an anonymous client, as every Pi is, nothing, and takes from it only Pi records (issue 258) | `fleet_broker` is true |
 | `/etc/fpgas-online-fleet-consumer-id` | The source of `FLEET_MQTT`'s client id: made once on the gateway, readable by root only, and never changed by the role. The consumer does not start without one (issue 258) | `fleet_broker` is true |
 | the same file, from `site` | `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` | `fleet_broker` is true and `switches` is defined |
+| the same file, from `site` | `SNMP_SWITCH_OWED_ON_FINISHER`: `True` where the inventory's `site_snmp_switch_owed_on_finisher` says the switch poller switches on the port a Reset left off, otherwise `False`. A run with `true` on a host where the poller does not run stops before anything is written | `fleet_broker` is true and `switches` is defined |
 | the same file, from `ttsite` | `TTSITE_HOST`, `TTSITE_COMMANDER_VERSION`, `TTSITE_COMMANDER_LEGACY_VERSION`, `TTSITE_LIBRARY_BASE_URL` | `tt_boards` is defined |
 | `/srv/www/pib/.secret_key` | The source of `SECRET_KEY`: made once on the gateway, and never changed by the role | always |
 | `/etc/environment` | `FPGAS_NETCONSOLE_DIR` | always |
