@@ -234,3 +234,19 @@ def test_the_help_says_it_is_a_test_tool_and_that_the_operator_checks_first():
     help_text = leave_port_off.Command.help
     assert "TEST TOOL" in help_text
     assert "The operator first checks with the board tool that nobody uses the Pi" in help_text
+
+
+def test_the_stand_ins_have_the_names_of_the_pinned_poe():
+    """What the command uses of fpgas.online-poe is there in the pinned version, under the same names."""
+    import inspect
+
+    from snmp_switch import leave_off, owed, switches
+
+    for name in ("leave_off", "switch_on", "owed_on", "Refused", "SwitchFailed"):
+        assert hasattr(leave_off, name), name
+    assert list(inspect.signature(leave_off.leave_off).parameters)[:3] == ["switch", "port", "why"]
+    assert list(inspect.signature(leave_off.switch_on).parameters) == ["switch", "port", "why"]
+    assert list(inspect.signature(leave_off.owed_on).parameters) == ["switch", "port"]
+    assert isinstance(owed.FINISH_AFTER, (int, float))
+    for name in ("PoeNotABoardPort", "PoeRequestError", "PoeConfigError"):
+        assert hasattr(switches, name), name
