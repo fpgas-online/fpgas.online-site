@@ -235,3 +235,14 @@ Name the board by its label: the name, the value under it, or both, in any capit
 - when a check reads no value and calls the board by another type, it is not the held type, and it is offered. An Acorn card is reported as `acorn` with its DNA by both of fpgas.online's images, the normal one and the fallback; another type comes from another PCI ID (rpi-hwid calls a PCIe Screamer `pcileech`).
 
 A test that relies on the hold has to know how its board is reported at each step: a card that answers on PCIe at none (it is dark) is a case of its own.
+
+## Test the switch poller's power-on after a Reset
+
+Where the gateway switches a port back on by itself after a Reset (fpgas.online-poe's `SNMP_SWITCH_OWED_ON_FINISHER`), the switch poller switches it on when that does not happen. `leave_port_off` is a test tool for that: it switches one port off, as a Reset's first half, and leaves the on to the poller. Run it on the gateway, in `/srv/www/pib/`, as the user the switch poller runs as, with the poller's environment (`/etc/fpgas/poe.env`), and first check with the board tool that nobody uses the Pi:
+
+```
+venv/bin/python manage.py leave_port_off --switch 2 --port 38 --label "Pi 5 1 GB 80ba29ff33528664" --leave-it-off
+venv/bin/python manage.py leave_port_off --switch 2 --port 38 --switch-on
+```
+
+`--leave-it-off` refuses, and sends nothing to the switch, unless the machine the site's records place on the port carries exactly that label, is not offered, has reported no boards and has none on hold. It prints when the power went off and when its on is due, in UTC, the record of the owed on, and the line that switches the port on by hand. `--switch-on` switches the port on at once, whatever the site's records say: the way out of a test.
