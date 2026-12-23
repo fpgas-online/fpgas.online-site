@@ -88,11 +88,11 @@ def is_boot_check(event):
     if machine.events.filter(stage=event.stage, boot_id=event.boot_id, id__lt=event.id).exists():
         return False
     if machine.booted_at is None or timezone.now() - machine.booted_at > BOOT_CHECK_WITHIN:
-        log.error("%s (%s): the first check of this start says %r, but the start was at %s, more than %s ago or not"
+        log.error("%.100r (%.100r): the first check of this start says %r, but the start was at %s, more than %s ago or not"
                   " known: no power cycle", machine.serial, machine.hostname, WHY, machine.booted_at, BOOT_CHECK_WITHIN)
         return False
     if timezone.now() - event.ts > REPORT_WITHIN:
-        log.error("%s (%s): the first check of this start says %r, but it is of %s, more than %s ago: the Pi may have"
+        log.error("%.100r (%.100r): the first check of this start says %r, but it is of %s, more than %s ago: the Pi may have"
                   " started again since, no power cycle", machine.serial, machine.hostname, WHY, event.ts, REPORT_WITHIN)
         return False
     return True
@@ -117,7 +117,7 @@ def power_cycle_once(event):
     machine = event.machine
     if card_restarted(event.detail) is not False or not is_boot_check(event):
         return None
-    who = f"{machine.serial} ({machine.hostname})"
+    who = f"{machine.serial!r:.100} ({machine.hostname!r:.100})"  # as the messages gave them
     if switched_off():
         log.error("%s: %s, and %s says to leave it", who, WHY, settings.FLEET_NO_POWER_CYCLE_FILE)
         return None
@@ -174,7 +174,7 @@ def finish_interrupted():
     from snmp_switch.switches import open_port, requested_port
 
     for record in SitePowerCycle.objects.filter(result=SitePowerCycle.STARTED).select_related("machine"):
-        what = f"{record.machine.serial} (switch {record.switch} port {record.port})"
+        what = f"{record.machine.serial!r:.100} (switch {record.switch} port {record.port})"
         if timezone.now() - record.at > TOO_OLD:
             log.error("%s: the power cycle of %s was never finished; its port is left as it is", what, record.at)
             _finish(record, SitePowerCycle.ABANDONED)
