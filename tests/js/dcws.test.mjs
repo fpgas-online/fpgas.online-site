@@ -1225,3 +1225,31 @@ test("an on this page did not see the cut of leaves the line alone, and so do ti
     line(page, "snmp: set power on, by the Reset", { event: "on", at: at(20, 9, 26), by: "reset" });
     assert.doesNotMatch(page.line(), /switched on again/, "an on is not joined to a cut the gateway did not time");
 });
+
+test("an on after the line went back to the server's is not said, whatever came between", async () => {
+    const page = pageWithLine();
+    line(page, "snmp: set power off at 20:09:16 UTC; on due at 20:09:26 UTC",
+        { event: "off", at: at(20, 9, 16), due: at(20, 9, 26) });
+    page.says("offline (connection-lost)");  // steps of the restart do not replace the cut's line
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "dhcp: released", status: "lease", cause: "power-cycle" }) });
+    assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC, and comes back on by itself/);
+    page.says("fpga-verified");  // the check reported: the line is the server's again, and the cut is forgotten
+    await settle();
+    assert.equal(page.el("boot-check").innerHTML, SERVER_LINE);
+    const text = page.line();
+    line(page, "snmp: set power on at 20:09:26 UTC, by the Reset", { event: "on", at: at(20, 9, 26), by: "reset" });
+    assert.equal(page.el("boot-check").innerHTML, SERVER_LINE, "the server's line stands");
+    assert.equal(page.line(), text);
+});
+
+test("a second answer to a heartbeat already answered does not restart the wait", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.advance(HEARTBEAT);
+    const n = page.sockets[0].beats[0];
+    answer(page.sockets[0], n);  // the next heartbeat is due 25 s from now
+    page.advance(HEARTBEAT - 5000);
+    answer(page.sockets[0], n);  // a repeat of that answer, 20 s later
+    page.advance(5000);
+    assert.equal(page.sockets[0].beats.length, 2, "the next heartbeat still goes 25 s after the first answer");
+});

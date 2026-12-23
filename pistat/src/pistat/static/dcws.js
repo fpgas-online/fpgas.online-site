@@ -304,8 +304,10 @@ function PiStatus(PiID, PiSwitch, PiName) {
             powerCut = { at: at, due: epoch_clock(power.due) };
             since = cut_words();
             show_state();
-        } else if ((power.event === 'on' || power.event === 'on-failed') && powerCut !== null
-                   && since !== null && since.startsWith('Restarting: its power was cut')) {
+        } else if ((power.event === 'on' || power.event === 'on-failed') && powerCut !== null) {
+            // powerCut is set only with the line it words, which nothing else replaces while it is set: restarting()
+            // keeps a "Restarting" line, "Offline" comes only from the server's line (since === null), and
+            // server_state() forgets both together. So an on is said only on the line of the cut this page saw.
             if (power.event === 'on') {
                 powerCut.on = at;
             } else {
