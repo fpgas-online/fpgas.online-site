@@ -92,6 +92,11 @@
       says("The reset did not work: the switch did not cut the power.");
       return;
     }
+    if (Object.values(answer)[0][1] === "pending") { // the gateway switches it back on by itself after a pause
+      says("The power is cut, and comes back on by itself in a few seconds. If that helps, the board is back in about five minutes, its check included. This page goes on by itself when the board answers.");
+      wait();
+      return;
+    }
     says("The power was cut and restored. If that helps, the board is back in about five minutes, its check included. This page goes on by itself when the board answers.");
     wait();
   });

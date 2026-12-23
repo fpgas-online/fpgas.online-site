@@ -170,26 +170,47 @@ function mount() {
           body: JSON.stringify({ port: d.port, switch: Number(d.switch) }),
         });
         if (r.ok) {
+          // {"<port>": ["off", "pending"]}: the gateway switches the power back on by itself after a pause, and says
+          // so in this page's log ("snmp: set power on at ..."); ["off", "on"]: the request itself switched it on
+          let states = [];
+          try {
+            states = Object.values(await r.json())[0] || [];
+          } catch {
+            // no JSON: the site said it was done, which is all there is
+          }
+          const pending = states[1] === 'pending';
           // what the page offers was decided when it was loaded. Two minutes for the Pi to start and three for the
           // check; a page loaded before they are over loads itself again until the board is back (ttsite/board.html)
-          const done = 'The power was cut and restored. The board starts and is checked, which takes about five minutes. This page loads again then.';
+          const done = pending
+            ? 'The power is cut, and comes back on by itself in a few seconds. The board then starts and is checked, which takes about five minutes. This page loads again then.'
+            : 'The power was cut and restored. The board starts and is checked, which takes about five minutes. This page loads again then.';
           setTimeout(() => {
             if (inUse()) answer('The board should be ready. Load this page again when you have finished here.');
             else location.reload();
           }, 5 * 60 * 1000);
-          appendLog('power-cycle: done. ' + done);
+          appendLog((pending ? 'power-cycle: the power is cut. ' : 'power-cycle: done. ') + done);
           answer(done);
         } else {
           // a refusal (not a board this site offers, power-cycled a moment
           // ago, switch not answering) says why as JSON {"error": ...}
           let why = '';
+          let reason = '';
           try {
-            why = (await r.json()).error || '';
+            const refusal = await r.json();
+            why = refusal.error || '';
+            reason = refusal.reason || '';
           } catch {
             // not JSON (an nginx error page): the status is all there is
           }
           appendLog(`power-cycle refused (HTTP ${r.status})` + (why ? ': ' + why : ''));
-          answer('The power-cycle did not work: ' + (why || 'HTTP ' + r.status));
+          // a 429 says why: "held", the hold after somebody's power cycle; "locked", one being made at this moment
+          if (r.status === 429 && reason === 'held') {
+            answer('Not needed: somebody power-cycled this board a moment ago, and it is starting again. Press the button again only if it has not come back in five minutes.');
+          } else if (r.status === 429 && reason === 'locked') {
+            answer('Not needed: somebody is power-cycling this board at this moment, and it starts again by itself.');
+          } else {
+            answer('The power-cycle did not work: ' + (why || 'HTTP ' + r.status));
+          }
         }
       } catch (e) {
         appendLog('power-cycle: failed: ' + e);
