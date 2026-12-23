@@ -287,6 +287,58 @@ test("reset reconnects at once and its log line goes out on the new socket", () 
     assert.equal(page.live().length, 1);
 });
 
+// site issue 302: replacing an open socket on Reset left the board's group for a moment, and the gateway's
+// "snmp: set power off" line, sent about half a second after the Reset, reached every page but the one that pressed it
+test("reset keeps an open socket, so the gateway's lines after it reach this page too", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.click(`reset${PI}`);
+    assert.equal(page.sockets.length, 1, "no new socket");
+    assert.equal(page.live()[0], page.sockets[0]);
+    assert.deepEqual(page.sockets[0].sent, ["pressed Reset"]);
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1, "the Reset is sent at once");
+    // the gateway's line, as it comes after the toggle
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "snmp: set power off at 20:09:16 UTC; on due at 20:09:26 UTC" }) });
+    assert.match(page.log(), /UTC: snmp: set power off at 20:09:16 UTC; on due at 20:09:26 UTC$/m);
+});
+
+test("reset with a socket that is not open sends the Reset only once the new socket is open", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.sockets[0].serverClose();
+    page.click(`reset${PI}`);
+    assert.equal(page.sockets.length, 2);
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 0, "not before the socket is open");
+    page.advance(2999);
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 0);
+    page.sockets[1].open();
+    assert.ok(page.sockets[1].sent.includes("pressed Reset"), JSON.stringify(page.sockets[1].sent));
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1, "sent as the socket opens");
+    page.advance(10000);
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1, "once, not again at the cap");
+});
+
+test("reset with a socket that never opens is sent anyway after 3 s, and only once", () => {
+    const page = loadPage();
+    page.click(`reset${PI}`);  // the first socket has not opened
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 0);
+    page.advance(2999);
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 0);
+    page.advance(1);
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1, "sent at the cap");
+    page.live()[0].open();
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1, "and not again when it opens");
+});
+
+test("a Reset said no to sends nothing later either, when the socket opens or at the cap", () => {
+    const page = loadPage();
+    page.confirms = false;
+    page.click(`reset${PI}`);
+    page.advance(5000);
+    page.live()[0].open();
+    assert.ok(!page.fetches.some((f) => f.url === "/snmp/toggle"));
+});
+
 test("reset asks first, and a visitor who says no changes nothing for anybody", () => {
     const page = loadPage();
     page.sockets[0].open();
@@ -507,7 +559,7 @@ test("after a Reset the state line says the board is restarting, follows its boo
     const page = pageWithLine();
     page.answers["/snmp/toggle"] = { status: 200, json: { [PI]: ["off", "on"] } };
     page.click(`reset${PI}`);
-    page.sockets[1].open();
+    assert.equal(page.sockets.length, 1, "the open socket is kept (site issue 302)");
     await settle();
     assert.match(page.line(), /^Restarting: its power was cut at \d\d:\d\d:\d\d UTC\. This line says when it is ready/);
     page.says("port", "switch: link up");
