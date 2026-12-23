@@ -37,6 +37,10 @@ WHY = "the Acorn's FPGA did not restart with its Pi"
 MAX_ATTEMPTS = 3
 # How long after a Pi's start its boot check has reported.
 BOOT_CHECK_WITHIN = datetime.timedelta(minutes=15)
+# How far back the gateway's records must show the port's restart, and how long one site power cycle of a port keeps
+# the next away: a boot check comes within BOOT_CHECK_WITHIN of the Pi's start, whose link came up up to a few minutes
+# before that (its network boot).
+RESTART_SEEN_WITHIN = BOOT_CHECK_WITHIN + datetime.timedelta(minutes=5)
 # How old a report may be, by its own time. One can wait, on the Pi or at the broker, while the site is away, and an older
 # one may be of a boot that is over. Few Pis start again and have their boards checked in less time than this.
 REPORT_WITHIN = datetime.timedelta(minutes=2)
@@ -133,14 +137,14 @@ def power_cycle_once(event):
         log.error("%s: %s, but its name is no port of a switch this site can power cycle", who, WHY)
         return None
     switch, port, now = int(m["switch"]), int(m["port"]), timezone.now()
-    if not services.port_restarted(switch, port, now - BOOT_CHECK_WITHIN):
+    if not services.port_restarted(switch, port, now - RESTART_SEEN_WITHIN):
         log.error("%s: %s, but the gateway's records show no start of switch %s port %s in the last %s: no power"
-                  " cycle", who, WHY, switch, port, BOOT_CHECK_WITHIN)
+                  " cycle", who, WHY, switch, port, RESTART_SEEN_WITHIN)
         return None
-    if SitePowerCycle.objects.filter(switch=switch, port=port, at__gt=now - BOOT_CHECK_WITHIN).exclude(
+    if SitePowerCycle.objects.filter(switch=switch, port=port, at__gt=now - RESTART_SEEN_WITHIN).exclude(
             result=SitePowerCycle.NOT_SENT).exists():
         log.error("%s: %s, but the site power cycled switch %s port %s less than %s ago: no power cycle", who, WHY,
-                  switch, port, BOOT_CHECK_WITHIN)
+                  switch, port, RESTART_SEEN_WITHIN)
         return None
 
     # the fpgas-online-poe package (pibfpgas.checks E002)

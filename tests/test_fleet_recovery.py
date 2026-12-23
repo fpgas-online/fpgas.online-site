@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import re
 
 import pytest
 from django.core.management import call_command
@@ -13,7 +14,7 @@ from pibfpgas.checks import poe_package_can_cycle_a_port
 from snmp_switch import switches
 from snmp_switch import views as poe
 
-from fleet import consumer, recovery, services
+from fleet import consumer, recovery
 
 from .fleet_pis import machine as registered
 
@@ -46,9 +47,10 @@ def machine(serial, hostname="", boot_id="b2"):
 def gateway_start(m, minutes=3):
     """The gateway's records of `m`'s start that many minutes ago: its switch port came up, then the Pi took an
     address (services.port_restarted)."""
-    where = services.port_of(m.hostname)
-    if where is None:
+    found = re.fullmatch(r"pi-sw([0-9]+)-p([0-9]+)", m.hostname.split(".")[0])
+    if found is None:
         return
+    where = int(found[1]), int(found[2])
     at = timezone.now() - datetime.timedelta(minutes=minutes)
     common = {"site": "welland", "switch": where[0], "port": where[1], "hostname": m.hostname.split(".")[0]}
     GatewayRecord.objects.create(kind="port", at=at, doc={"link": "up"}, **common)
@@ -77,7 +79,7 @@ def boots(m, *details):
     cycles are moved back past BOOT_CHECK_WITHIN, as the boots of a Pi are minutes apart."""
     for detail in details:
         SitePowerCycle.objects.filter(machine__isnull=False).update(
-            at=timezone.now() - recovery.BOOT_CHECK_WITHIN - datetime.timedelta(minutes=1))
+            at=timezone.now() - recovery.RESTART_SEEN_WITHIN - datetime.timedelta(minutes=1))
         m.boots = getattr(m, "boots", 2) + 1
         boot(m, f"b{m.boots}")
         report(m, detail, f"b{m.boots}")

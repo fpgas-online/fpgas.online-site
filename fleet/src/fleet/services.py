@@ -41,12 +41,6 @@ def fingerprint(doc):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def port_of(hostname):
-    """(switch, port) of a per-port host name, pi-sw<switch>-p<port> (with or without its domain), or None."""
-    m = ports.PORT.fullmatch((hostname or "").split(".")[0])
-    return (int(m["switch"]), int(m["port"])) if m else None
-
-
 def port_restarted(switch, port, since):
     """Whether the gateway's own records (its switch poller's and its DHCP server's, which only the gateway may
     publish) show that switch port coming up (a link "up", or "bounced": down and up between two of the poller's

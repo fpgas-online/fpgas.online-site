@@ -63,7 +63,10 @@ def check(serial, detail=KEPT, boot_id="z1"):
     ("nothing", False),
     ("link down only", False),
     ("link up, no address", False),
-    ("started 20 min ago", False),
+    ("started 19 min ago", True),  # a check 15 min after a start whose network boot took 4 min
+    ("started 21 min ago", False),
+    ("address before the link-up record, and again after", True),
+    ("address only before the link-up record", False),
     ("another port started", False),
 ])
 def test_recovery_power_cycles_a_port_only_when_the_gateway_saw_it_start_in_the_window(cycled, gateway, power_cycled):
@@ -77,8 +80,15 @@ def test_recovery_power_cycles_a_port_only_when_the_gateway_saw_it_start_in_the_
         record("lease", 42, 2.9, event="add", acked_at=timezone.now().isoformat())
     elif gateway == "link up, no address":
         started(42, acked=False)
-    elif gateway == "started 20 min ago":
-        started(42, minutes=20)
+    elif gateway == "started 19 min ago":
+        started(42, minutes=19)
+    elif gateway == "started 21 min ago":
+        started(42, minutes=21)
+    elif gateway.startswith("address"):  # the poller's record of the link-up came after the Pi's first ACK
+        record("lease", 42, 3.05, event="add", acked_at=timezone.now().isoformat())
+        record("port", 42, 3, link="up")
+        if gateway.endswith("and again after"):
+            record("lease", 42, 2.5, event="add", acked_at=timezone.now().isoformat())
     elif gateway == "another port started":
         started(43)
     pi("a1", "pi-sw2-p42")
@@ -108,6 +118,20 @@ def test_a_power_cycle_the_switch_did_not_take_does_not_use_the_window(cycled, m
     check("a1")
     assert list(SitePowerCycle.objects.values_list("result", flat=True)) == [SitePowerCycle.NOT_SENT]
     monkeypatch.setattr(poe, "cycle_port", lambda *port: cycled.append(port) or ["off", "on"])
+    Machine.objects.filter(serial="a1").update(online=False)
+    pi("a2", "pi-sw2-p42")
+    check("a2")
+    assert cycled == [(2, 42, recovery.WHY)]
+
+
+@pytest.mark.parametrize("result", [SitePowerCycle.STARTED, SitePowerCycle.FAILED, SitePowerCycle.DONE])
+def test_a_site_power_cycle_that_may_have_cut_the_power_keeps_the_next_away_for_the_window(cycled, result):
+    """One the switch did not confirm may have cut the power all the same: the next attempt waits for a boot check
+    after the window (recovery.RESTART_SEEN_WITHIN), as a confirmed one does."""
+    started(42)
+    pi("a1", "pi-sw2-p42")
+    check("a1")
+    SitePowerCycle.objects.update(result=result)
     Machine.objects.filter(serial="a1").update(online=False)
     pi("a2", "pi-sw2-p42")
     check("a2")
