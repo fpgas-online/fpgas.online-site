@@ -20,7 +20,7 @@ cssselect2==0.10.1
 daphne==4.2.3
 django==5.2.20 ; python_full_version < '3.12'
 django==6.1.4 ; python_full_version >= '3.12'
-fpgas-online-poe @ git+https://github.com/fpgas-online/fpgas.online-poe.git@eaa8c3bc6a938f393abdc2b3deb7af077da97f03
+fpgas-online-poe @ git+https://github.com/fpgas-online/fpgas.online-poe.git@badd02095e4e1ca571e9eba3d5a3dff31df5e7f9
 gunicorn==26.2.0
 h11==0.16.0
 hyperlink==21.0.0

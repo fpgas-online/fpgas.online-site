@@ -477,7 +477,8 @@ def test_a_second_toggle_inside_the_hold_is_a_429_and_the_switch_is_not_called(s
     assert r.status_code == 429
     assert 1 <= int(r["Retry-After"]) <= 60
     assert r.json() == {"error": f"switch 2 port 46 was switched a moment ago; "
-                                 f"try again in {r['Retry-After']} seconds. Nothing was sent to the switch"}
+                                 f"try again in {r['Retry-After']} seconds. Nothing was sent to the switch",
+                        "reason": "held"}
     assert switch_calls == CYCLE_SW2_P46
     # the limit is per port: the next board along is not held up
     assert post(WELLAND, "/snmp/toggle", {"port": "45", "switch": 2}).status_code == 200
