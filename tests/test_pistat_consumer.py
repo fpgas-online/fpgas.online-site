@@ -9,6 +9,10 @@ from channels.layers import get_channel_layer
 from channels.testing import WebsocketCommunicator
 from pistat.consumers import MAX_HEARTBEAT, PiStatConsumer
 
+# channels closes old database connections as each event is handled, as tests/test_pistat_routing.py says: without
+# this a connection an earlier test left open in the worker thread makes that check fail.
+pytestmark = pytest.mark.django_db(transaction=True)
+
 PI = "pi-sw2-p41"
 
 
