@@ -34,7 +34,7 @@ def test_board_js_names_the_switch_and_prints_why_a_power_cycle_was_refused():
     refusal (403 not a board, 429 too soon) says why as JSON {"error": ...}."""
     js = (STATIC / "board.js").read_text()
     assert "switch: Number(d.switch)" in js
-    assert "(await r.json()).error" in js
+    assert "why = refusal.error" in js  # the 429 reason is read from the same answer (tests/js/tt-board.test.mjs)
     assert "power-cycle refused (HTTP ${r.status})" in js
 
 
