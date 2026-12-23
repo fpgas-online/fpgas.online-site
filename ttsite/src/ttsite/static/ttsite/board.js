@@ -203,11 +203,11 @@ function mount() {
             // not JSON (an nginx error page): the status is all there is
           }
           appendLog(`power-cycle refused (HTTP ${r.status})` + (why ? ': ' + why : ''));
-          // a 429 says why: "held", the hold after somebody's power cycle; "locked", one being made at this moment
+          // a 429 says why: "held", the hold after the port's power was switched; "locked", it is being switched now
           if (r.status === 429 && reason === 'held') {
-            answer('Not needed: somebody power-cycled this board a moment ago, and it is starting again. Press the button again only if it has not come back in five minutes.');
+            answer('Not done: this board\'s power was switched a moment ago. Press the button again only if the board has not come back in five minutes.');
           } else if (r.status === 429 && reason === 'locked') {
-            answer('Not needed: somebody is power-cycling this board at this moment, and it starts again by itself.');
+            answer('Not done: this board\'s power is being switched at this moment. Press the button again only if the board has not come back in five minutes.');
           } else {
             answer('The power-cycle did not work: ' + (why || 'HTTP ' + r.status));
           }

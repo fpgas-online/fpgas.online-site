@@ -28,15 +28,16 @@ function PiStatus(PiID, PiSwitch, PiName) {
             return response.json().then(function(json){
                 if (!response.ok) {
                     addTextAndScrollToBottom(what + ' failed (' + response.status + '): ' + json.error);
-                    // a 429 says why (fpgas.online-poe): "held", the hold after somebody's power cycle; "locked", one
-                    // being made at this moment. Either way the board is starting again, and another cut would
-                    // cut that start short.
+                    // a 429 says why (fpgas.online-poe): "held", the hold after the port's power was switched (a Reset,
+                    // or the management pages); "locked", it is being switched at this moment. After a Reset another
+                    // cut would cut the board's start short.
                     if (response.status === 429 && json.reason === 'held') {
-                        tell('Not needed: somebody reset this board a moment ago, and it is starting again. The status '
-                            + 'log shows its start; press Reset again only if the board has not come back in three minutes.');
+                        tell('Not done: this board\'s power was switched a moment ago, by a Reset or from the management '
+                            + 'pages. The status log shows what happened; press Reset again only if the board has not come '
+                            + 'back in three minutes.');
                     } else if (response.status === 429 && json.reason === 'locked') {
-                        tell('Not needed: somebody is resetting this board at this moment, and it starts again by itself. '
-                            + 'The status log shows its start.');
+                        tell('Not done: this board\'s power is being switched at this moment. The status log shows what '
+                            + 'happens; press Reset again only if the board has not come back in three minutes.');
                     } else {
                         tell('The ' + what + ' did not work: ' + json.error);
                     }

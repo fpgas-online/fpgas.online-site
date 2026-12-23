@@ -324,10 +324,10 @@ test("a reset whose power comes back by itself says the power is cut, not restor
 });
 
 for (const [reason, said] of [
-    ["held", /^Not needed: somebody reset this board a moment ago, and it is starting again\. .*press Reset again only if the board has not come back in three minutes\.$/],
-    ["locked", /^Not needed: somebody is resetting this board at this moment, and it starts again by itself\. /],
+    ["held", /^Not done: this board's power was switched a moment ago, by a Reset or from the management pages\. .*press Reset again only if the board has not come back in three minutes\.$/],
+    ["locked", /^Not done: this board's power is being switched at this moment\. .*press Reset again only if the board has not come back in three minutes\.$/],
 ]) {
-    test(`a reset refused as ${reason} says that the board is starting anyway, and the log keeps the reason`, async () => {
+    test(`a reset refused as ${reason} says that the power was or is being switched, and the log keeps the reason`, async () => {
         const page = loadPage();
         page.sockets[0].open();
         const error = "switch 2 port 33 was switched a moment ago";

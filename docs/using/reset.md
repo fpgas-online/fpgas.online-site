@@ -34,7 +34,7 @@ it is restarting, with its last step, and shows the new boot check's result when
 
 | What you see | Likely cause | Fix |
 |---|---|---|
-| `reset failed (429)`, or `power-cycle refused (HTTP 429)`, with "Not needed: somebody reset this board a moment ago" or "somebody is resetting this board at this moment" beside the button | somebody else reset the board, and it is starting again | wait for its boot messages; press it again only if the board has not come back in three minutes (five on tinytapeout.fpgas.online) |
+| `reset failed (429)`, or `power-cycle refused (HTTP 429)`, with "Not done: this board's power was switched a moment ago" or "is being switched at this moment" beside the button | somebody else reset the board, or switched its power from the management pages | look at the status log; press it again only if the board has not come back in three minutes (five on tinytapeout.fpgas.online) |
 | `reset failed (429)`, or `power-cycle refused (HTTP 429)`, with no such words | the board was power-cycled a moment ago | wait, then press it again |
 | `snmp: the switch did not confirm switching the power back on` | the switch did not confirm the second half of the reset | wait: the site tries again by itself and says `snmp: set power on at`; if the log says `the port may still be off`, press the button again |
 | `reset failed`, or `power-cycle refused`, with another reason | the reason it gives | press it again later; if it repeats, the site cannot cycle this board |
