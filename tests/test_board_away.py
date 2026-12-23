@@ -506,3 +506,139 @@ def test_a_board_that_never_came_back_after_a_power_cut_is_said_to_be_missing_no
     cut(m, minutes=15, seconds=50)
     html = page(c)
     assert "switched off or has a fault" in html and "restarting" not in html and "http-equiv" not in html
+
+
+# Site issue 303: the restarting page says what fpgas.online-poe's records of the power cycle say, and nothing else.
+# The records are written by poe's own code (snmp_switch.owed), on the switches file of a per-port-VLAN site.
+POWER_SWITCHES = """switches:
+  - index: 2
+    model: s3300
+    mgmt_host: 192.0.2.2
+    access_ports: 48
+    gateway_trunk_port: 51
+    downstream_trunk_ports: []
+    house_uplink_port: 52
+"""
+
+
+@pytest.fixture
+def port46(tmp_path, monkeypatch):
+    """HOST's port, as poe names it, on a site whose switches file has switch 2."""
+    from snmp_switch.switches import requested_port
+
+    cfg = tmp_path / "switches.yml"
+    cfg.write_text(POWER_SWITCHES)
+    monkeypatch.setenv("FPGAS_SWITCHES_CONFIG", str(cfg))
+    return requested_port({"port": 46, "switch": 2})
+
+
+def restarting_acorn():
+    return acorn(online=False, last_seen=ago(minutes=1))
+
+
+def power_line(html):
+    import re
+    from html import unescape
+
+    found = re.findall(r'<p id="away-power">(.*?)</p>', html, re.S)
+    assert len(found) <= 1
+    return unescape(found[0]) if found else None  # as a visitor reads it
+
+
+def clock(seconds_from_now):
+    return (timezone.now() + datetime.timedelta(seconds=seconds_from_now)).strftime("%H:%M:%S UTC")
+
+
+def test_while_the_power_cycle_owes_the_port_its_on_the_page_says_when_it_comes_back(c, port46):
+    from snmp_switch import owed
+
+    restarting_acorn()
+    rec = owed.record(port46, 10, "reset")
+    due = datetime.datetime.fromtimestamp(rec["due"], datetime.timezone.utc).strftime("%H:%M:%S UTC")
+    assert power_line(page(c)) == f"Its power comes back on by itself at {due}."
+
+
+def test_an_on_that_is_late_is_said_to_be_due_and_coming_not_done(c, port46):
+    from django.core.cache import caches
+    from snmp_switch import owed
+
+    restarting_acorn()
+    rec = owed.record(port46, 10, "reset")
+    rec["due"] = timezone.now().timestamp() - 20
+    caches["poe"].set(owed.record_key(port46), rec)
+    line = power_line(page(c))
+    assert line == f"Its power was due back on at {clock(-20)}, and the site switches it on by itself."
+    assert "switched on again" not in line
+
+
+@pytest.mark.parametrize("by, words", [
+    ("reset", "by the Reset"),
+    ("cycle", "by the site's power cycle"),
+    ("poller", "by the switch poller"),
+    ("hand", "by hand"),
+])
+def test_after_the_on_the_page_says_when_and_who_switched_it_on(c, port46, by, words):
+    from snmp_switch import owed
+
+    restarting_acorn()
+    rec = owed.record(port46, 10, "reset")
+    owed.clear(port46)
+    owed.finished(port46, rec, timezone.now().timestamp() - 40, by)
+    line = power_line(page(c))
+    assert line.startswith("Its power was switched on again <time ")
+    assert line.endswith(f">40 s ago</time>, {words}.")
+
+
+def test_a_later_cut_the_gateway_recorded_means_the_kept_on_is_not_said(c, port46):
+    from snmp_switch import owed
+
+    m = restarting_acorn()
+    rec = owed.record(port46, 10, "reset")
+    owed.clear(port46)
+    owed.finished(port46, rec, timezone.now().timestamp() - 300, "reset")
+    # the cycle's own release, a moment after its on (a cycle whose on comes in its request): still the same cycle
+    GatewayRecord.objects.create(site="welland", kind="lease", switch=2, port=46, hostname=HOST, machine=m,
+                                 at=ago(seconds=290), doc={"event": "released", "cause": "power-cycle", "family": 4,
+                                                           "acked_at": None})
+    assert "switched on again" in power_line(page(c))
+    # a cut a minute later, which poe did not make (the fleet watchdog, the switch's own interface)
+    GatewayRecord.objects.create(site="welland", kind="lease", switch=2, port=46, hostname=HOST, machine=m,
+                                 at=ago(seconds=240), doc={"event": "released", "cause": "power-cycle", "family": 4,
+                                                           "acked_at": None})
+    assert power_line(page(c)) is None
+
+
+def test_with_no_record_the_page_says_nothing_of_the_power(c, port46):
+    restarting_acorn()
+    assert power_line(page(c)) is None
+
+
+def test_records_that_cannot_be_read_leave_the_page_as_it_was(c, settings, caplog):
+    restarting_acorn()  # no switches file: poe's configuration is incomplete
+    html = page(c)
+    assert power_line(html) is None and "is not answering just now" in html
+    assert "the power cycle records could not be read" in caplog.text
+
+
+def test_a_store_that_is_not_set_leaves_the_page_as_it_was(c, port46, settings, caplog):
+    settings.SNMP_SWITCH_RATE_LIMIT_CACHE = None
+    restarting_acorn()
+    assert power_line(page(c)) is None
+    assert "SNMP_SWITCH_RATE_LIMIT_CACHE is not set" in caplog.text
+
+
+@pytest.mark.parametrize("rec", [{"on_at": "yesterday", "by": "reset"}, {"on_at": None, "by": "reset"},
+                                 {"on_at": 1798150166.0, "by": "somebody"}, {"by": "reset"}])
+def test_a_kept_cycle_that_does_not_say_when_and_by_whom_is_not_said(c, port46, rec):
+    from django.core.cache import caches
+    from snmp_switch import owed
+
+    restarting_acorn()
+    caches["poe"].set(owed.finished_key(port46), {"off_at": None, "why": "reset", "id": "x", **rec})
+    assert power_line(page(c)) is None
+
+
+def test_a_board_that_does_not_come_back_by_itself_does_not_ask_for_the_records(c, monkeypatch):
+    acorn(last_boot_id="b2", last_seen=ago(minutes=20))  # its check never reported: not one of the waiting states
+    monkeypatch.setattr(away, "power_cycle_records", lambda pi: pytest.fail("asked"))
+    page(c)
