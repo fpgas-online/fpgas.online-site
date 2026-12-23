@@ -121,6 +121,13 @@ test("the answer is read as confirmation, hold or error", () => {
   assert.deepEqual(PB.readAnswer(429, { error: "x" }, "37", "switch 2 port 9"),
     { kind: "held", seconds: 37, text: "switch 2 port 9 was switched a moment ago; it can be switched again in 37 s" });
   assert.equal(PB.readAnswer(429, {}, null, "port 9").seconds, 1);
+  // the PoE service's reason: "held" as before; "locked" while the port is being switched
+  assert.equal(PB.readAnswer(429, { error: "x", reason: "held" }, "60", "switch 2 port 9").text,
+    "switch 2 port 9 was switched a moment ago; it can be switched again in 60 s");
+  assert.deepEqual(PB.readAnswer(429, { error: "x", reason: "locked" }, "5", "switch 2 port 9"),
+    { kind: "held", seconds: 5, text: "switch 2 port 9 is being switched at this moment; it can be switched again in 5 s" });
+  assert.equal(PB.readAnswer(429, { reason: "locked" }, "5", "switch 2 port 9", "link").text,
+    "the link of switch 2 port 9 is being switched at this moment; it can be switched again in 5 s");
   assert.deepEqual(PB.readAnswer(403, { error: "not a board" }, null, "port 9"),
     { kind: "error", text: "port 9: not a board (HTTP 403)" });
   // a 200 without a state is not a confirmation
