@@ -86,18 +86,26 @@
       says(`The reset did not work: ${answer.error}`);
       return;
     }
-    if (Object.values(answer)[0][0] !== "off") { // the two states the switch reported, after "off" and after "on"
-      console.error(answer);
-      button.disabled = false;
-      says("The reset did not work: the switch did not cut the power.");
-      return;
-    }
-    if (Object.values(answer)[0][1] === "pending") { // the gateway switches it back on by itself after a pause
+    // the two states the switch reported for the port, after "off" and after "on": a cut and an on are said only from
+    // exactly ["off", "pending"] (the gateway switches it back on by itself after a pause) or ["off", "on"] (site issue 310)
+    const states = answer !== null && typeof answer === "object" ? Object.values(answer)[0] : undefined;
+    const exactly = (off, on) => Array.isArray(states) && states.length === 2 && states[0] === off && states[1] === on;
+    if (exactly("off", "pending")) {
       says("The power is cut, and comes back on by itself in a few seconds. If that helps, the board is back in about five minutes, its check included. This page goes on by itself when the board answers.");
       wait();
       return;
     }
-    says("The power was cut and restored. If that helps, the board is back in about five minutes, its check included. This page goes on by itself when the board answers.");
-    wait();
+    if (exactly("off", "on")) {
+      says("The power was cut and restored. If that helps, the board is back in about five minutes, its check included. This page goes on by itself when the board answers.");
+      wait();
+      return;
+    }
+    console.error(answer);
+    button.disabled = false;
+    if (Array.isArray(states) && states[0] === "on") {
+      says("The reset did not work: the switch did not cut the power.");
+      return;
+    }
+    says(`Not known whether the power was cut: the site's answer was ${JSON.stringify(answer)}. Press Reset again only if the board has not come back in five minutes.`);
   });
 })();
