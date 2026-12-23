@@ -426,6 +426,33 @@ function PiStatus(PiID, PiSwitch, PiName) {
     let retryDelay = 1000;
     let stableTimer = null;
     const pending = [];
+    // Waiting for the log's socket to open (when_open): each is called once, by onopen or at its cap.
+    const openWaiters = [];
+    // The longest a Reset waits for the socket to open before it is sent anyway: a site whose socket does not open
+    // still gets its Reset, and this page then misses the gateway's lines, as before.
+    const OPEN_WAIT_MS = 3000;
+    function socket_open(){
+        return logSocket !== null && logSocket.readyState === WebSocket.OPEN;
+    };
+    // `fn` once the log's socket is open (at once if it is), or after OPEN_WAIT_MS. The server joins a socket to the
+    // board's group before it accepts it (pistat.consumers), so from onopen on the socket gets every line sent to the
+    // board's page.
+    function when_open(fn){
+        if (socket_open()) {
+            fn();
+            return;
+        }
+        let done = false;
+        const go = function(){
+            if (!done) {
+                done = true;
+                clearTimeout(cap);
+                fn();
+            }
+        };
+        const cap = setTimeout(go, OPEN_WAIT_MS);
+        openWaiters.push(go);
+    };
 
     function send(message){
         const payload = JSON.stringify({ 'message': message });
@@ -466,6 +493,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
             check_status();
             while (pending.length > 0) {
                 socket.send(pending.shift());
+            }
+            while (openWaiters.length > 0) {
+                openWaiters.shift()();
             }
         };
 
@@ -534,26 +564,32 @@ function PiStatus(PiID, PiSwitch, PiName) {
             return;
         }
 
-        // A fresh socket now, rather than whenever the backoff would next
-        // retry, so none of the boot messages are missed.
-        connect();
+        // A socket that is open is kept: replacing it leaves the board's group for a moment, and the gateway's
+        // "snmp: set power off" line, sent about half a second after the Reset, then reached every page but this
+        // one (site issue 302). One that is not open is made again now, rather than whenever the backoff would
+        // next retry, and the Reset waits for it to open (at most OPEN_WAIT_MS), so none of the lines are missed.
+        if (!socket_open()) {
+            connect();
+        }
 
         // to everyone with the page open: their terminal is about to go
         send('pressed Reset');
         const tell = answer('reset');
         tell('Cutting the power…');
 
-        fetch('/snmp/toggle', {
-          method: 'POST',
-          headers: { "Content-type": "application/json; charset=UTF-8" },
-          body: poe_body()
-          }
-        )
-          .then(show_poe_result('reset', tell))
-          .catch(function(error){
-            addTextAndScrollToBottom('reset failed: ' + error);
-            tell('The site gave no answer that can be read: the power may or may not have been cut.');
-          });
+        when_open(function(){
+            fetch('/snmp/toggle', {
+              method: 'POST',
+              headers: { "Content-type": "application/json; charset=UTF-8" },
+              body: poe_body()
+              }
+            )
+              .then(show_poe_result('reset', tell))
+              .catch(function(error){
+                addTextAndScrollToBottom('reset failed: ' + error);
+                tell('The site gave no answer that can be read: the power may or may not have been cut.');
+              });
+        });
     };
 
     document.getElementById('status'+PiID).onclick = function(e) {
