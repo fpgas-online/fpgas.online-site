@@ -23,6 +23,12 @@ function PiStatus(PiID, PiSwitch, PiName) {
     // with a 4xx/5xx otherwise. Put either in the status box, so a refused
     // power cycle no longer looks like a successful one. The box says what a
     // power cycle means for a visitor; the answer itself is in the console.
+    // Whether a power cycle's answer for the port ({"<port>": [off, on]}) is exactly [off, on]: the words for a cut
+    // and an on are said only from the answer's own fields (site issue 310).
+    function said(answer, off, on){
+        return Array.isArray(answer) && answer.length === 2 && answer[0] === off && answer[1] === on;
+    };
+
     function show_poe_result(what, tell = function(){}){
         return function(response){
             return response.json().then(function(json){
@@ -43,7 +49,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     }
                 } else if (json.state !== undefined) {
                     addTextAndScrollToBottom(what + ': PoE ' + json.state);
-                } else if (Array.isArray(json[PiID]) && json[PiID][1] === 'pending') {
+                } else if (said(json[PiID], 'off', 'pending')) {
                     // /snmp/toggle answers {"<port>": ["off", "pending"]} where the gateway switches the power back
                     // on by itself after a pause (fpgas.online-poe's finisher): the status log then says
                     // "snmp: set power on at ..." from the gateway, or that the switch did not confirm it.
@@ -54,7 +60,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     tell('The power is cut, and comes back on by itself in a few seconds. The board then starts again and '
                         + 'is checked before it can be used, which takes one and a half to three minutes, by board.');
                     restarting('Restarting: its power was cut');
-                } else if (Array.isArray(json[PiID])) {
+                } else if (said(json[PiID], 'off', 'on')) {
                     // /snmp/toggle answers {"<port>": ["off", "on"]} where the request itself switched it back on
                     addTextAndScrollToBottom(what + ': the power was cut and restored. The board starts again and is '
                         + 'checked before it can be used, which takes one and a half to three minutes, by board. The terminal and the camera '
@@ -62,6 +68,12 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     tell('The power was cut and restored. The board starts again and is checked before it can be used, '
                         + 'which takes one and a half to three minutes, by board.');
                     restarting('Restarting: its power was cut');
+                } else if (json[PiID] !== undefined) {
+                    // anything else says neither that the power was cut nor that it was restored (site issue 310)
+                    addTextAndScrollToBottom(what + ': the switch\'s answer was ' + JSON.stringify(json[PiID])
+                        + ', which says neither that the power was cut nor that it was restored.');
+                    tell('Not known whether the power was cut: the switch\'s answer was ' + JSON.stringify(json[PiID])
+                        + '. Press Reset again only if the board has not come back in three minutes.');
                 }
                 console.log(json);
             });
