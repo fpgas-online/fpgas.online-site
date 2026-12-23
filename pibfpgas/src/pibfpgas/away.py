@@ -204,7 +204,9 @@ def utc_clock(moment):
 
 def power_words(machine_id, pi, now):
     """What the page of a board that is restarting says of its port's power (site issue 303), from poe's records only,
-    so it never says an on that did not happen:
+    so it never says a cut or an on that the switch did not confirm. Each record says so by its "off_at", set only once
+    the switch confirmed the off (snmp_switch.owed.reschedule; a kept cycle whose off was not answered has none: site
+    issue 310), and nothing is said from a record without it:
     - while a power cycle owes the port an on: when that on is due ("power_due"), and whether that time has passed;
     - after the on: when the power was switched on again and by whom ("power_on", "power_by"), from the cycle poe
       kept, unless the gateway recorded a later cut of the port (a power-cycle lease release LATER_CUT_AFTER past it):
@@ -213,13 +215,15 @@ def power_words(machine_id, pi, now):
     pending, done = power_cycle_records(pi)
     if pending is not None:
         due = epoch_time(pending.get("due"))
-        return {"power_due": utc_clock(due), "power_due_passed": due <= now} if due else {}
+        if due is None or epoch_time(pending.get("off_at")) is None:
+            return {}  # the off is still being sent, or was never confirmed
+        return {"power_due": utc_clock(due), "power_due_passed": due <= now}
     if done is None:
         return {}
     on_at = epoch_time(done.get("on_at"))
     by = SWITCHED_ON_BY.get(done.get("by"))
-    if on_at is None or by is None:
-        return {}
+    if on_at is None or by is None or epoch_time(done.get("off_at")) is None:
+        return {}  # an off the switch did not answer: whether the power was cut is not known
     later = GatewayRecord.objects.filter(machine=machine_id, kind="lease", doc__event="released",
                                          doc__cause="power-cycle", at__gt=on_at + LATER_CUT_AFTER).exists()
     return {} if later else {"power_on": said_ago_time(on_at), "power_by": by}
