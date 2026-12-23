@@ -132,6 +132,16 @@ def power_cycle_once(event):
     if m is None:
         log.error("%s: %s, but its name is no port of a switch this site can power cycle", who, WHY)
         return None
+    switch, port, now = int(m["switch"]), int(m["port"]), timezone.now()
+    if not services.port_restarted(switch, port, now - BOOT_CHECK_WITHIN):
+        log.error("%s: %s, but the gateway's records show no start of switch %s port %s in the last %s: no power"
+                  " cycle", who, WHY, switch, port, BOOT_CHECK_WITHIN)
+        return None
+    if SitePowerCycle.objects.filter(switch=switch, port=port, at__gt=now - BOOT_CHECK_WITHIN).exclude(
+            result=SitePowerCycle.NOT_SENT).exists():
+        log.error("%s: %s, but the site power cycled switch %s port %s less than %s ago: no power cycle", who, WHY,
+                  switch, port, BOOT_CHECK_WITHIN)
+        return None
 
     # the fpgas-online-poe package (pibfpgas.checks E002)
     from snmp_switch.switches import PoeConfigError, PoeNotABoardPort, PoeRequestError

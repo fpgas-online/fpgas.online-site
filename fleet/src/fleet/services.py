@@ -41,6 +41,22 @@ def fingerprint(doc):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def port_of(hostname):
+    """(switch, port) of a per-port host name, pi-sw<switch>-p<port> (with or without its domain), or None."""
+    m = ports.PORT.fullmatch((hostname or "").split(".")[0])
+    return (int(m["switch"]), int(m["port"])) if m else None
+
+
+def port_restarted(switch, port, since):
+    """Whether the gateway's own records (its switch poller's and its DHCP server's, which only the gateway may
+    publish) show that switch port coming up (a link "up", or "bounced": down and up between two of the poller's
+    reads) and the Pi on it then taking an address, at or after `since`."""
+    records = GatewayRecord.objects.filter(switch=switch, port=port, at__gte=since)
+    up = (records.filter(kind="port", doc__link__in=["up", "bounced"])
+          .order_by("at", "id").values_list("at", flat=True).first())
+    return up is not None and records.filter(kind="lease", doc__acked_at__isnull=False, at__gte=up).exists()
+
+
 def register_document(doc, retained=False, port=""):
     """Ingest a registration document. Returns (machine, changed) where
     changed means the machine's latest snapshot moved to a different

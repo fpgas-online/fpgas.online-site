@@ -8,12 +8,12 @@ from django.core.management import call_command
 from django.test import Client
 from django.utils import timezone
 from fleet.management.commands import fleet_consumer
-from fleet.models import BoardHold, BootEvent, Machine, SitePowerCycle
+from fleet.models import BoardHold, BootEvent, GatewayRecord, Machine, SitePowerCycle
 from pibfpgas.checks import poe_package_can_cycle_a_port
 from snmp_switch import switches
 from snmp_switch import views as poe
 
-from fleet import consumer, recovery
+from fleet import consumer, recovery, services
 
 from .fleet_pis import machine as registered
 
@@ -36,10 +36,24 @@ def cycled(monkeypatch):
 
 
 def machine(serial, hostname="", boot_id="b2"):
-    """A Pi that has just started."""
+    """A Pi that has just started, as the gateway saw it: its port came up and it took an address."""
     m = registered(serial, hostname, boot_id)
     started(m, 3)
+    gateway_start(m)
     return m
+
+
+def gateway_start(m, minutes=3):
+    """The gateway's records of `m`'s start that many minutes ago: its switch port came up, then the Pi took an
+    address (services.port_restarted)."""
+    where = services.port_of(m.hostname)
+    if where is None:
+        return
+    at = timezone.now() - datetime.timedelta(minutes=minutes)
+    common = {"site": "welland", "switch": where[0], "port": where[1], "hostname": m.hostname.split(".")[0]}
+    GatewayRecord.objects.create(kind="port", at=at, doc={"link": "up"}, **common)
+    GatewayRecord.objects.create(kind="lease", at=at + datetime.timedelta(seconds=7), mac="2c:cf:67:00:00:01",
+                                 doc={"event": "add", "acked_at": at.isoformat()}, **common)
 
 
 def started(m, minutes):
@@ -59,8 +73,11 @@ def boot(m, boot_id):
 
 
 def boots(m, *details):
-    """Each detail as the report of one more boot of `m`."""
+    """Each detail as the report of one more boot of `m`, each in a window of its own: the site's earlier power
+    cycles are moved back past BOOT_CHECK_WITHIN, as the boots of a Pi are minutes apart."""
     for detail in details:
+        SitePowerCycle.objects.filter(machine__isnull=False).update(
+            at=timezone.now() - recovery.BOOT_CHECK_WITHIN - datetime.timedelta(minutes=1))
         m.boots = getattr(m, "boots", 2) + 1
         boot(m, f"b{m.boots}")
         report(m, detail, f"b{m.boots}")
