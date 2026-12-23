@@ -411,6 +411,20 @@ test("a reset whose power comes back by itself says the power is cut, not restor
     assert.match(page.el("reset-answer").textContent, /^The power is cut, and comes back on by itself in a few seconds\. The board then starts again and is checked before it can be used, which takes one and a half to three minutes, by board\.$/);
 });
 
+for (const answer of [["on", "pending"], [null, "pending"], ["off", null], ["off", "off"], ["on", "on"], ["off"], ["off", "pending", "x"], ["off", "on", "x"], "off"]) {
+    test(`a reset answered ${JSON.stringify(answer)} says neither a cut nor a restore`, async () => {
+        const page = loadPage();
+        page.sockets[0].open();
+        page.answers["/snmp/toggle"] = { status: 200, json: { [PI]: answer } };
+        page.click(`reset${PI}`);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.doesNotMatch(page.log(), /reset: the power (is|was) cut|cut and restored/);
+        assert.match(page.log(), /UTC: reset: the switch's answer was .*, which says neither that the power was cut nor that it was restored\.$/m);
+        assert.match(page.el("reset-answer").textContent, /^Not known whether the power was cut: /);
+        assert.equal(page.el("boot-check").textContent, "", "the state line does not say restarting");
+    });
+}
+
 for (const [reason, said] of [
     ["held", /^Not done: this board's power was switched a moment ago, by a Reset or from the management pages\. .*press Reset again only if the board has not come back in three minutes\.$/],
     ["locked", /^Not done: this board's power is being switched at this moment\. .*press Reset again only if the board has not come back in three minutes\.$/],

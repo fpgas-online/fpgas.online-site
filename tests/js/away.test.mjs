@@ -82,6 +82,25 @@ test("a reset that was not done says why, and can be pressed again", async () =>
   }
 });
 
+test("an answer that says neither a cut nor a restore says so, waits for nothing, and can be pressed again", async () => {
+  for (const answer of [{ 46: ["off", null] }, { 46: ["off", "off"] }, { 46: [null, "pending"] }, { 46: ["off"] }, { 46: ["off", "pending", "x"] }, { 46: ["off", "on", "x"] },
+                        { 46: "off" }, {}, [], null, 7]) {
+    const p = page({ ...CUT, json: async () => answer }, ["restarting"]);
+    await p.press();
+    assert.match(p.said(), /^Not known whether the power was cut: the site's answer was .*\. Press Reset again only if/,
+      JSON.stringify(answer));
+    assert.doesNotMatch(p.said(), /power (is|was) cut[,.]|restored/);
+    assert.deepEqual([p.button.disabled, p.looking()], [false, false], JSON.stringify(answer));
+  }
+});
+
+test("an answer cut and restored says so, and waits for the board", async () => {
+  const p = page(CUT, ["restarting"]);
+  await p.press();
+  assert.match(p.said(), /^The power was cut and restored\. If that helps/);
+  assert.equal(p.button.disabled, true);
+});
+
 test("after somebody else's reset the page waits, and offers no second one into the start", async () => {
   const p = page({ ok: false, status: 429, json: async () => ({ error: "switch 2 port 46 was switched a moment ago" }) }, ["restarting"]);
   await p.press();

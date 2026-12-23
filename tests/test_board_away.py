@@ -549,11 +549,20 @@ def clock(seconds_from_now):
     return (timezone.now() + datetime.timedelta(seconds=seconds_from_now)).strftime("%H:%M:%S UTC")
 
 
-def test_while_the_power_cycle_owes_the_port_its_on_the_page_says_when_it_comes_back(c, port46):
+def off_confirmed(ref, off_seconds=10):
+    """A power cycle's owed record as poe keeps it once the switch confirmed the off: written before the off is sent,
+    then moved to the switch's answer with its off_at (snmp_switch.views._cycle)."""
     from snmp_switch import owed
 
+    rec = owed.record(ref, off_seconds, "reset")
+    at = owed.now()
+    return owed.reschedule(ref, rec, at + off_seconds, at)
+
+
+def test_while_the_power_cycle_owes_the_port_its_on_the_page_says_when_it_comes_back(c, port46):
+
     restarting_acorn()
-    rec = owed.record(port46, 10, "reset")
+    rec = off_confirmed(port46)
     due = datetime.datetime.fromtimestamp(rec["due"], datetime.timezone.utc).strftime("%H:%M:%S UTC")
     assert power_line(page(c)) == f"Its power comes back on by itself at {due}."
 
@@ -563,7 +572,7 @@ def test_an_on_that_is_late_is_said_to_be_due_and_coming_not_done(c, port46):
     from snmp_switch import owed
 
     restarting_acorn()
-    rec = owed.record(port46, 10, "reset")
+    rec = off_confirmed(port46)
     rec["due"] = timezone.now().timestamp() - 20
     caches["poe"].set(owed.record_key(port46), rec)
     line = power_line(page(c))
@@ -581,7 +590,7 @@ def test_after_the_on_the_page_says_when_and_who_switched_it_on(c, port46, by, w
     from snmp_switch import owed
 
     restarting_acorn()
-    rec = owed.record(port46, 10, "reset")
+    rec = off_confirmed(port46)
     owed.clear(port46)
     owed.finished(port46, rec, timezone.now().timestamp() - 40, by)
     line = power_line(page(c))
@@ -593,7 +602,7 @@ def test_a_later_cut_the_gateway_recorded_means_the_kept_on_is_not_said(c, port4
     from snmp_switch import owed
 
     m = restarting_acorn()
-    rec = owed.record(port46, 10, "reset")
+    rec = off_confirmed(port46)
     owed.clear(port46)
     owed.finished(port46, rec, timezone.now().timestamp() - 300, "reset")
     # the cycle's own release, a moment after its on (a cycle whose on comes in its request): still the same cycle
@@ -634,7 +643,7 @@ def test_a_kept_cycle_that_does_not_say_when_and_by_whom_is_not_said(c, port46, 
     from snmp_switch import owed
 
     restarting_acorn()
-    caches["poe"].set(owed.finished_key(port46), {"off_at": None, "why": "reset", "id": "x", **rec})
+    caches["poe"].set(owed.finished_key(port46), {"off_at": 1798150150.0, "why": "reset", "id": "x", **rec})
     assert power_line(page(c)) is None
 
 
@@ -651,10 +660,33 @@ def test_a_store_value_that_is_not_poes_record_leaves_the_page_as_it_was(c, port
     from snmp_switch import owed
 
     restarting_acorn()
-    rec = owed.record(port46, 10, "reset")  # a good record beside the bad one is not trusted either
+    rec = off_confirmed(port46)  # a good record beside the bad one is not trusted either
     owed.clear(port46)
     owed.finished(port46, rec, timezone.now().timestamp() - 40, "reset")
     caches["poe"].set(getattr(owed, key)(port46), value)
     html = page(c)
     assert power_line(html) is None and "is not answering just now" in html
     assert "not poe's records" in caplog.text
+
+
+def test_while_the_off_is_being_sent_the_page_says_nothing_of_the_power(c, port46):
+    """Site issue 310: poe records the owed on before it sends the off; until the switch confirms it (off_at), the
+    power may not have been cut at all."""
+    from snmp_switch import owed
+
+    restarting_acorn()
+    owed.record(port46, 10, "reset")
+    assert power_line(page(c)) is None
+
+
+def test_a_kept_cycle_whose_off_was_not_answered_is_not_said_to_have_switched_the_power_on_again(c, port46):
+    """Site issue 310: an off the switch did not answer, then an on it confirmed: poe keeps the cycle without off_at,
+    and whether the power was cut is not known."""
+    from snmp_switch import owed
+
+    restarting_acorn()
+    rec = owed.record(port46, 10, "reset")  # never moved: the off had no answer
+    owed.clear(port46)
+    owed.finished(port46, rec, timezone.now().timestamp() - 40, "reset")
+    assert owed.last_cycle(port46)["off_at"] is None
+    assert power_line(page(c)) is None
