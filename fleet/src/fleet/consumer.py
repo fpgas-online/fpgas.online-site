@@ -49,7 +49,7 @@ def _bridge(hostname, stage):
                    "message": f"piview: {stage}"}
         async_to_sync(layer.group_send)(group, message)
     except Exception:
-        log.exception("widget bridge failed for %s (%s)", hostname, stage)
+        log.exception("widget bridge failed for %.100r (%.100r)", hostname, stage)
 
 
 def _send(group, message):
@@ -111,7 +111,7 @@ def _gateway(topic, kind, site, payload):
     try:
         record = services.gateway_record(site, kind, doc)
     except ValueError as exc:
-        log.warning("invalid gateway record on %.100r ignored: %.200r", topic, str(exc))
+        log.warning("invalid gateway record on %.100r ignored: %.300r", topic, str(exc))
         return "ignored"
     _bridge_gateway(record)
     return f"gw/{kind}"
@@ -119,10 +119,10 @@ def _gateway(topic, kind, site, payload):
 
 def _stamped(topic, payload, retained):
     """Route a message that the broker's listener for one port stamped. What is refused is logged with %r: the sender
-    chose everything after the stamp."""
+    chose everything after the stamp; cut short, as a topic can be long."""
     _, port, *rest = topic.split("/")
     if len(rest) == 4 and rest[0] == "fpgas" and rest[2] == "gw":
-        log.warning("%r refused: a record of the gateway does not come from a Pi's port", topic)
+        log.warning("%.100r refused: a record of the gateway does not come from a Pi's port", topic)
         return "refused"
     if len(rest) != 5 or rest[0] != "fpgas" or rest[2] != "pi" or rest[4] not in KINDS:
         return "ignored"
@@ -132,7 +132,7 @@ def _stamped(topic, payload, retained):
         doc = ports.load(payload)
         ports.check(kind, port, serial, doc)
     except ValueError as exc:
-        log.warning("%r refused: %r", topic, str(exc))
+        log.warning("%.100r refused: %.300r", topic, str(exc))
         return "refused"
     return _handle(kind, serial, doc, retained, port)
 

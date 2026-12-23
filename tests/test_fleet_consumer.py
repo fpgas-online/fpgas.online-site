@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 import pytest
 from django.utils import timezone
@@ -823,21 +824,103 @@ def test_a_failed_look_for_the_handoff_keeps_the_bare_line_logs_it_and_the_next_
     assert results == ["gw/port", "gw/lease"]
 
 
+LONG = "x" * 300
+
+
+def _one_short_line_each(caplog, *expected):
+    """Every fleet log line is one line and cut short, and each of `expected` is in one of them."""
+    lines = [r.getMessage() for r in caplog.records if r.name.startswith("fleet")]
+    assert all("\n" not in line and not re.search(r"(.)\1{119}", line) and len(line) < 600 for line in lines), lines
+    for words in expected:
+        assert any(words in line for line in lines), (words, lines)
+
+
 @pytest.mark.django_db
-@pytest.mark.parametrize("topic, payload", [
-    ("fpgas/welland/pi/a\nb/status", b"{"),
-    ("fpgas/welland/pi/a\nb/status", b"[1]"),
-    ("fpgas/welland/pi/a\nb/status", json.dumps({"online": True}).encode()),
-    ("fpgas/welland/pi/a\nb/event", json.dumps({"stage": "ssh-up", "boot_id": "b"}).encode()),
-    ("fpgas/welland/pi/a\nb/registration", json.dumps({"schema": 1, "machine": {"serial": "c"}}).encode()),
-    ("fpgas/welland/pi/" + "x" * 300 + "/status", json.dumps({"online": True}).encode()),
-    ("fpgas/welland/pi/" + "x" * 300 + "/status", json.dumps({"online": False, "start": "y" * 300}).encode()),
+@pytest.mark.parametrize("topic, payload, expected", [
+    ("fpgas/welland/pi/a\nb/status", b"{", "malformed JSON on"),
+    ("fpgas/welland/pi/a\nb/status", b"[1]", "non-object payload on"),
+    ("fpgas/welland/pi/a\nb/status", json.dumps({"online": True}).encode(), "status for unknown machine"),
+    ("fpgas/welland/pi/a\nb/event", json.dumps({"stage": "ssh-up", "boot_id": "b"}).encode(),
+     "boot event for unknown machine"),
+    ("fpgas/welland/pi/a\nb/registration", json.dumps({"schema": 1, "machine": {"serial": "c"}}).encode(),
+     "registration serial mismatch on"),
+    ("fpgas/welland/pi/" + "0" * 300 + "/registration",
+     json.dumps({"schema": 1, "machine": {"serial": "0" * 300}}).encode(), "registration with no serial on"),
+    ("fpgas/welland/pi/" + LONG + "/status", json.dumps({"online": True}).encode(), "status for unknown machine"),
+    ("fpgas/w\n" + LONG + "/gw/port", b"{", "malformed JSON on"),
+    ("fpgas/w\n" + LONG + "/gw/port", b"[1]", "non-object payload on"),
+    ("fpgas/w\n" + LONG + "/gw/port", json.dumps({"schema": 1, "hostname": "a\n" + LONG}).encode(),
+     "invalid gateway record on"),
 ])
-def test_log_lines_quote_the_topic_and_serial_from_messages(topic, payload, caplog, settings):
+def test_log_lines_quote_the_topic_and_serial_from_messages(topic, payload, expected, caplog, settings):
     """The topic and the serial in a log line come from the message: quoted, and cut short, as the other values are."""
     settings.FLEET_MQTT = {**settings.FLEET_MQTT, "port_prefix": False}
     with caplog.at_level(logging.DEBUG, logger="fleet"):
         consumer.dispatch(topic, payload)
-    lines = [r.getMessage() for r in caplog.records if r.name.startswith("fleet")]
-    assert lines, "nothing was logged"
-    assert all("\n" not in line and "x" * 120 not in line and len(line) < 400 for line in lines), lines
+    _one_short_line_each(caplog, expected)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("topic, expected", [
+    ("port/pi-sw2-p9/fpgas/w\n" + LONG + "/gw/lease", "refused: a record of the gateway"),
+    ("port/pi-sw2-p9/fpgas/welland/pi/a\n" + LONG + "/status", "refused: "),
+])
+def test_log_lines_of_stamped_messages_quote_the_topic(topic, expected, caplog, settings):
+    settings.FLEET_MQTT = {**settings.FLEET_MQTT, "port_prefix": True}
+    with caplog.at_level(logging.DEBUG, logger="fleet"):
+        assert consumer.dispatch(topic, json.dumps({"online": True}).encode()) == "refused"
+    _one_short_line_each(caplog, expected)
+
+
+@pytest.mark.django_db
+def test_log_lines_of_a_known_machine_quote_what_its_messages_gave(caplog, settings, monkeypatch, tmp_path):
+    """The serial and the host name of a machine, its start and its stage were all given by its messages."""
+    import datetime
+
+    from django.utils import timezone
+
+    settings.FLEET_MQTT = {**settings.FLEET_MQTT, "port_prefix": False}
+    off = tmp_path / "off"
+    off.write_text("")
+    settings.FLEET_NO_POWER_CYCLE_FILE = str(off)  # recovery stops at the switch, and says so with the machine's name
+
+    def broken():
+        raise RuntimeError("no layer")
+
+    monkeypatch.setattr(consumer, "get_channel_layer", broken)
+    serial, hostname = "a\n" + LONG, "pi-sw2-p9\n" + LONG
+    with caplog.at_level(logging.DEBUG, logger="fleet"):
+        consumer.dispatch(f"fpgas/welland/pi/{serial}/registration", json.dumps(
+            {"schema": 1, "machine": {"serial": serial}, "connection": {"site": "welland", "hostname": hostname}}
+        ).encode())
+        consumer.dispatch(f"fpgas/welland/pi/{serial}/status", json.dumps(
+            {"online": True, "boot_id": "b1", "uptime_s": 30, "start": "y\n" * 200}).encode())
+        consumer.dispatch(f"fpgas/welland/pi/{serial}/event", json.dumps(
+            {"stage": "fpga-verified", "boot_id": "b1", "ts": timezone.now().isoformat(), "detail": {
+                "result": "fail", "board0": "acorn cle-215+ fail", "board0_tests": "power-cycle=fail"}}).encode())
+        consumer.dispatch(f"fpgas/welland/pi/{serial}/status", json.dumps({"online": True, "boot_id": "b2"}).encode())
+        Machine.objects.update(booted_at=timezone.now() - datetime.timedelta(hours=1))  # a start long ago
+        consumer.dispatch(f"fpgas/welland/pi/{serial}/event", json.dumps(
+            {"stage": "fpga-verified", "boot_id": "b2", "ts": timezone.now().isoformat(), "detail": {
+                "result": "fail", "board0": "acorn cle-215+ fail", "board0_tests": "power-cycle=fail"}}).encode())
+    _one_short_line_each(caplog, "unreadable start", "widget bridge failed for", "says to leave it",
+                         "the first check of this start says")
+
+
+@pytest.mark.django_db
+def test_the_consumers_own_lines_quote_the_topic(caplog, monkeypatch):
+    from types import SimpleNamespace
+
+    from fleet.management.commands import fleet_consumer
+
+    msg = SimpleNamespace(topic="fpgas/welland/pi/a\n" + LONG + "/status", payload=b"{", retain=False)
+    monkeypatch.setattr(fleet_consumer.recovery, "finish_interrupted", lambda: None)
+    with caplog.at_level(logging.DEBUG, logger="fleet"):
+        fleet_consumer.on_message(None, None, msg)
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(fleet_consumer.consumer, "dispatch", broken)
+        fleet_consumer.on_message(None, None, msg)
+    _one_short_line_each(caplog, "-> ignored", "dispatch failed for")
