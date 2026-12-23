@@ -83,7 +83,7 @@ test("a reset that was not done says why, and can be pressed again", async () =>
 });
 
 test("an answer that says neither a cut nor a restore says so, waits for nothing, and can be pressed again", async () => {
-  for (const answer of [{ 46: ["off", null] }, { 46: ["off", "off"] }, { 46: [null, "pending"] }, { 46: ["off"] },
+  for (const answer of [{ 46: ["off", null] }, { 46: ["off", "off"] }, { 46: [null, "pending"] }, { 46: ["off"] }, { 46: ["off", "pending", "x"] }, { 46: ["off", "on", "x"] },
                         { 46: "off" }, {}, [], null, 7]) {
     const p = page({ ...CUT, json: async () => answer }, ["restarting"]);
     await p.press();

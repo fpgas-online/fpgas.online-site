@@ -411,7 +411,7 @@ test("a reset whose power comes back by itself says the power is cut, not restor
     assert.match(page.el("reset-answer").textContent, /^The power is cut, and comes back on by itself in a few seconds\. The board then starts again and is checked before it can be used, which takes one and a half to three minutes, by board\.$/);
 });
 
-for (const answer of [["on", "pending"], [null, "pending"], ["off", null], ["off", "off"], ["on", "on"], ["off"], "off"]) {
+for (const answer of [["on", "pending"], [null, "pending"], ["off", null], ["off", "off"], ["on", "on"], ["off"], ["off", "pending", "x"], ["off", "on", "x"], "off"]) {
     test(`a reset answered ${JSON.stringify(answer)} says neither a cut nor a restore`, async () => {
         const page = loadPage();
         page.sockets[0].open();
