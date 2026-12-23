@@ -25,9 +25,9 @@ Everything written on the host is gone after it, uploads included. The page asks
 
 ## Check
 
-On welland, the status log says that the power is cut and comes back on by itself. It then says `snmp: set power on at` with the time in UTC, and shows the host's boot messages. On ps1, or if the switch did not take the off, it says that the power was cut and restored. The line under the board's name says that the board is restarting, with its last step. It shows the new check's result when the check reports, without a reload.
+On welland, the status log says that the power is cut and comes back on by itself. It then says `snmp: set power on at` with the time in UTC, and shows the host's boot messages. On ps1, it says that the power was cut and restored. The line under the board's name says that the board is restarting, with its last step. It shows the new check's result when the check reports, without a reload.
 
-On tinytapeout.fpgas.online, the status log shows `power-cycle: the power is cut.`, followed by the words beside the button. Where the request itself switched the power back on, it shows `power-cycle: done` instead. The status pill shows the board again, and the page loads itself again after about five minutes. If you opened the **Linux shell** tab or chose a file to upload, it does not reload, and says "The board should be ready. Load this page again when you have finished here."
+On tinytapeout.fpgas.online, the status log shows `power-cycle: the power is cut.`, followed by the words beside the button. Where the request itself switched the power back on, it shows `power-cycle: done` instead. The status pill shows the board again, and the page loads itself again after about five minutes. If you opened the **Linux shell** tab or chose a file to upload, it does not reload. It says instead: "The board should be ready. Load this page again when you have finished here."
 
 The terminal and the camera connect again by themselves; if one does not, press its button under "Only this page". While the board is being checked, its address says that it is starting or being checked, and loads itself again until the board is ready. Press the button a second time only if the page tells you to. Some of these words do not yet reach every page, as the next paragraph says.
 
