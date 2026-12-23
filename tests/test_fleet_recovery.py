@@ -76,7 +76,7 @@ def boot(m, boot_id):
 
 def boots(m, *details):
     """Each detail as the report of one more boot of `m`, each in a window of its own: the site's earlier power
-    cycles are moved back past BOOT_CHECK_WITHIN, as the boots of a Pi are minutes apart."""
+    cycles are moved back past RESTART_SEEN_WITHIN, as the boots of a Pi are minutes apart."""
     for detail in details:
         SitePowerCycle.objects.filter(machine__isnull=False).update(
             at=timezone.now() - recovery.RESTART_SEEN_WITHIN - datetime.timedelta(minutes=1))
