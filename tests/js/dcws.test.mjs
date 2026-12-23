@@ -330,6 +330,34 @@ test("reset with a socket that never opens is sent anyway after 3 s, and only on
     assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1, "and not again when it opens");
 });
 
+test("the reconnect button pressed while a Reset waits sends the Reset once, when the newest socket opens", () => {
+    const page = loadPage();
+    page.click(`reset${PI}`);  // the first socket has not opened, so the Reset makes a new one
+    assert.equal(page.sockets.length, 2);
+    page.click(`reconnect${PI}`);
+    assert.equal(page.sockets.length, 3);
+    page.sockets[1].open();  // a replaced socket opening does nothing
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 0);
+    page.sockets[2].open();
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1);
+    page.advance(10000);
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1);
+});
+
+test("a socket that closes before it opens: the Reset goes when the retry opens, once", () => {
+    const page = loadPage();
+    page.click(`reset${PI}`);
+    page.sockets[0].serverClose();  // closed without ever opening
+    page.advance(1000);  // the retry
+    assert.equal(page.sockets.length, 2);
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 0);
+    page.sockets[1].open();
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1);
+    assert.ok(page.sockets[1].sent.includes("pressed Reset"), JSON.stringify(page.sockets[1].sent));
+    page.advance(10000);
+    assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1);
+});
+
 test("a Reset said no to sends nothing later either, when the socket opens or at the cap", () => {
     const page = loadPage();
     page.confirms = false;
