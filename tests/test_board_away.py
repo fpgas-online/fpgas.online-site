@@ -642,3 +642,19 @@ def test_a_board_that_does_not_come_back_by_itself_does_not_ask_for_the_records(
     acorn(last_boot_id="b2", last_seen=ago(minutes=20))  # its check never reported: not one of the waiting states
     monkeypatch.setattr(away, "power_cycle_records", lambda pi: pytest.fail("asked"))
     page(c)
+
+
+@pytest.mark.parametrize("value", ["garbage", [1, 2], 5])
+@pytest.mark.parametrize("key", ["record_key", "finished_key"])
+def test_a_store_value_that_is_not_poes_record_leaves_the_page_as_it_was(c, port46, caplog, key, value):
+    from django.core.cache import caches
+    from snmp_switch import owed
+
+    restarting_acorn()
+    rec = owed.record(port46, 10, "reset")  # a good record beside the bad one is not trusted either
+    owed.clear(port46)
+    owed.finished(port46, rec, timezone.now().timestamp() - 40, "reset")
+    caches["poe"].set(getattr(owed, key)(port46), value)
+    html = page(c)
+    assert power_line(html) is None and "is not answering just now" in html
+    assert "not poe's records" in caplog.text

@@ -179,10 +179,15 @@ def power_cycle_records(pi):
 
     try:
         ref = requested_port({"port": pi.port, "switch": pi.switch})
-        return owed.owed(ref), owed.last_cycle(ref)
+        records = owed.owed(ref), owed.last_cycle(ref)
     except (PoeConfigError, PoeNotABoardPort, PoeRequestError) as e:
         log.warning("%s: the power cycle records could not be read: %s", pi.hostname, e)
         return None, None
+    if any(r is not None and not isinstance(r, dict) for r in records):
+        # poe writes only dicts: anything else in the store is not its record, and neither record is then trusted
+        log.warning("%s: the power cycle records could not be read: not poe's records: %r", pi.hostname, records)
+        return None, None
+    return records
 
 
 def epoch_time(value):
