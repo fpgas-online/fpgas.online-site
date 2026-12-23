@@ -21,14 +21,17 @@ Everything written on the host is gone after it, uploads included. The page asks
 
 1. On welland or ps1, press **Reset**, in the box "The board", and confirm. ps1 runs the version its operator has deployed, so its page may name the button or answer differently.
 2. On tinytapeout.fpgas.online, press **Power-cycle board** instead, and confirm. The button is there only on a board whose power the site can switch.
-3. Wait one and a half to three minutes, by board: the host starts again, and the board is checked before it can be used. A Pi 5 Acorn host takes about 90 s, the Fomu's Pi 3B+ about 100 s, and a Pi 4 Tiny Tapeout FPGA host about three minutes.
+3. Wait one and a half to three minutes, by board: the host starts again, and the board is checked before it can be used. On welland the power stays off for about 10 s. With that off, a Pi 5 Acorn host's check passed about 96 s after the press, on 24 December 2026 ([the record](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-8007315686)). The Fomu's Pi 3B+ took about 100 s ([23 December 2026](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7955643324)), and a Pi 4 Tiny Tapeout FPGA host about three minutes (site commit `df91aac`). Both were measured before the off was that long.
 
 ## Check
 
-On welland, the status log says that the power was cut and restored, and then shows the host's boot messages. The same words appear beside the button. Where the site switches the power back on by itself after a pause, the log says instead that the power is cut and comes back on by itself, then `snmp: set power on at` with the time in UTC. The terminal and the camera connect
-again by themselves; if one does not, press its button under "Only this page". The line under the board's name says that
-it is restarting, with its last step, and shows the new boot check's result when the check reports, without a reload. On tinytapeout.fpgas.online, the status log shows
-`power-cycle: done`, and the status pill shows the board again; the page loads itself again after about five minutes. While the board is being checked, its address says that it is starting or being checked, and loads itself again until the board is ready. Press the button a second time only if the page tells you to.
+On welland, the status log says that the power is cut and comes back on by itself. It then says `snmp: set power on at` with the time in UTC, and shows the host's boot messages. On ps1, it says that the power was cut and restored. The line under the board's name says that the board is restarting, with its last step. It shows the new check's result when the check reports, without a reload.
+
+On tinytapeout.fpgas.online, the status log shows `power-cycle: the power is cut.`, followed by the words beside the button. Where the request itself switched the power back on, it shows `power-cycle: done` instead. The status pill shows the board again, and the page loads itself again after about five minutes. If you opened the **Linux shell** tab or chose a file to upload, it does not reload. It says instead: "The board should be ready. Load this page again when you have finished here."
+
+The terminal and the camera connect again by themselves; if one does not, press its button under "Only this page". While the board is being checked, its address says that it is starting or being checked, and loads itself again until the board is ready. Press the button a second time only if the page tells you to. Some of these words do not yet reach every page, as the next paragraph says.
+
+Only the page that pressed the button says that the power comes back on by itself. The power-on line does not say who switched it on ([site issue 305](https://github.com/fpgas-online/fpgas.online-site/issues/305)). The page that pressed it can miss its own power-off line ([issue 302](https://github.com/fpgas-online/fpgas.online-site/issues/302)). A page loaded during the restart has no status log ([issue 303](https://github.com/fpgas-online/fpgas.online-site/issues/303)). Another page open on the board may give the cut a second later in its state line than in its log ([issue 304](https://github.com/fpgas-online/fpgas.online-site/issues/304)).
 
 ## If it fails
 
