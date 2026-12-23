@@ -211,6 +211,31 @@ test("a power cycle says that the board is away for a while, in the log and besi
   assert.equal(p.reloads(), 1);
 });
 
+test("a power cycle whose power comes back by itself says the power is cut, not restored", async () => {
+  const p = await powerCycled({ ok: true, json: async () => ({ 35: ["off", "pending"] }) });
+  assert.match(p.log, /UTC: power-cycle: the power is cut\. The power is cut, and comes back on by itself in a few seconds\. .*about five minutes\. This page loads again then\.\n$/);
+  assert.doesNotMatch(p.log, /restored/);
+  assert.match(p.last, /^The power is cut, and comes back on by itself in a few seconds\. /);
+  assert.deepEqual(p.timers.map(([, ms]) => ms), [300000]);
+});
+
+test("a power cycle answered as before still says done", async () => {
+  const p = await powerCycled({ ok: true, json: async () => ({ 35: ["off", "on"] }) });
+  assert.match(p.log, /UTC: power-cycle: done\. The power was cut and restored\./);
+});
+
+for (const [reason, said] of [
+  ["held", /^Not done: this board's power was switched a moment ago\. Press the button again only if the board has not come back in five minutes\.$/],
+  ["locked", /^Not done: this board's power is being switched at this moment\. Press the button again only if the board has not come back in five minutes\.$/],
+]) {
+  test(`a power cycle refused as ${reason} says that the power was or is being switched, and the log keeps the reason`, async () => {
+    const p = await powerCycled({ ok: false, status: 429, json: async () => ({ error: "switched a moment ago", reason }) });
+    assert.match(p.last, said);
+    assert.match(p.log, /UTC: power-cycle refused \(HTTP 429\): switched a moment ago\n$/);
+    assert.deepEqual(p.timers, []);
+  });
+}
+
 test("five minutes after a power cycle the page stays when a file was chosen meanwhile", async () => {
   const files = [];
   const p = await powerCycled({ ok: true }, { elements: { file: { files } } });

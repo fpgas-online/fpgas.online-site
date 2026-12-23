@@ -154,9 +154,12 @@
     if (status === 429) {
       var wait = parseInt(retryAfter, 10);
       if (!(wait > 0)) { wait = 1; }
+      /* the PoE service says why (fpgas.online-poe): "locked", the port is being switched at this moment;
+         "held" (or no reason, from one before it said), the hold after a switch */
+      var now = body && body.reason === "locked";
       return {kind: "held", seconds: wait,
-              text: (link ? "the link of " : "") + where + " was switched a moment ago; it can be switched again in " +
-                    wait + " s"};
+              text: (link ? "the link of " : "") + where + (now ? " is being switched at this moment" :
+                    " was switched a moment ago") + "; it can be switched again in " + wait + " s"};
     }
     var why = body && typeof body.error === "string" && body.error ? body.error : "refused";
     return {kind: "error", text: where + ": " + why + " (HTTP " + status + ")"};

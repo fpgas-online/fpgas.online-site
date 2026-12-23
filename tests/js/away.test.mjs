@@ -91,6 +91,22 @@ test("after somebody else's reset the page waits, and offers no second one into 
   assert.equal(p.location.href, "/fpgas/pi-sw2-p46.html");
 });
 
+test("a reset whose power comes back by itself says the power is cut, and waits for the board", async () => {
+  const p = page({ ...CUT, json: async () => ({ 46: ["off", "pending"] }) }, ["restarting"]);
+  await p.press();
+  assert.match(p.said(), /^The power is cut, and comes back on by itself in a few seconds\. If that helps, the board is back in about five minutes/);
+  assert.equal(p.button.disabled, true);
+  await p.look();
+  assert.equal(p.location.href, "/fpgas/pi-sw2-p46.html");
+});
+
+test("a reset refused while another is being made waits too", async () => {
+  const p = page({ ok: false, status: 429, json: async () => ({ error: "switch 2 port 46 is being switched", reason: "locked" }) }, ["restarting"]);
+  await p.press();
+  assert.match(p.said(), /^Somebody reset this board a moment ago/);
+  assert.equal(p.button.disabled, true);
+});
+
 test("one look at a time", async () => {
   let answer;
   const p = page(CUT, [new Promise((resolve) => { answer = resolve; }), 200]);

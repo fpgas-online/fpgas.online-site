@@ -100,9 +100,13 @@ also has `"on"`, and the body for `/snmp/link` has `"enabled"`, each `true` or `
 |---|---|
 | 400 | The body is not valid JSON, or names no port of a configured switch |
 | 403 | The port cannot be switched ([below](#which-switch-ports-can-be-switched)), the body is not sent as JSON, or the request comes from another site's page |
-| 429 | The port was switched a moment ago; `Retry-After` gives the seconds to wait |
+| 429 | The port was switched a moment ago (`"reason": "held"`), or is being switched at this moment (`"reason": "locked"`); `Retry-After` gives the seconds to wait |
 | 502 | The switch did not answer or did not take the change; after `/snmp/toggle` the port may be left off, and the answer says so |
 | 503 | The switches are not configured on this gateway, or redis does not answer |
+
+`/snmp/toggle` answers 200 with the two states it set, `{"46": ["off", "on"]}`. Where the gateway switches the power back
+on by itself after a pause (fpgas.online-poe's `SNMP_SWITCH_OWED_ON_FINISHER`), it answers as soon as the power is off,
+with `{"46": ["off", "pending"]}`, and the board's status log then says when the power came back on, or that it did not.
 
 ## Which switch ports can be switched
 

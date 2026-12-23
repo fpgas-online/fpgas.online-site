@@ -311,6 +311,34 @@ test("a finished reset says in words what happens next, and the switch's answer 
     assert.match(page.el("reset-answer").textContent, /^The power was cut and restored\. The board starts again and is checked before it can be used, which takes one and a half to three minutes, by board\.$/);
 });
 
+// fpgas.online-poe's finisher: the answer comes once the power is off, and the gateway switches it on by itself
+test("a reset whose power comes back by itself says the power is cut, not restored", async () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.answers["/snmp/toggle"] = { status: 200, json: { [PI]: ["off", "pending"] } };
+    page.click(`reset${PI}`);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.match(page.log(), /UTC: reset: the power is cut, and comes back on by itself in a few seconds; this log says when\. The board then starts again and is checked before it can be used/);
+    assert.doesNotMatch(page.log(), /restored/);
+    assert.match(page.el("reset-answer").textContent, /^The power is cut, and comes back on by itself in a few seconds\. The board then starts again and is checked before it can be used, which takes one and a half to three minutes, by board\.$/);
+});
+
+for (const [reason, said] of [
+    ["held", /^Not done: this board's power was switched a moment ago, by a Reset or from the management pages\. .*press Reset again only if the board has not come back in three minutes\.$/],
+    ["locked", /^Not done: this board's power is being switched at this moment\. .*press Reset again only if the board has not come back in three minutes\.$/],
+]) {
+    test(`a reset refused as ${reason} says that the power was or is being switched, and the log keeps the reason`, async () => {
+        const page = loadPage();
+        page.sockets[0].open();
+        const error = "switch 2 port 33 was switched a moment ago";
+        page.answers["/snmp/toggle"] = { status: 429, json: { error, reason } };
+        page.click(`reset${PI}`);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.ok(page.log().includes(`reset failed (429): ${error}`), page.log());
+        assert.match(page.el("reset-answer").textContent, said);
+    });
+}
+
 test("an empty box sends nothing to anybody", () => {
     const page = loadPage();
     page.sockets[0].open();

@@ -28,11 +28,34 @@ function PiStatus(PiID, PiSwitch, PiName) {
             return response.json().then(function(json){
                 if (!response.ok) {
                     addTextAndScrollToBottom(what + ' failed (' + response.status + '): ' + json.error);
-                    tell('The ' + what + ' did not work: ' + json.error);
+                    // a 429 says why (fpgas.online-poe): "held", the hold after the port's power was switched (a Reset,
+                    // or the management pages); "locked", it is being switched at this moment. After a Reset another
+                    // cut would cut the board's start short.
+                    if (response.status === 429 && json.reason === 'held') {
+                        tell('Not done: this board\'s power was switched a moment ago, by a Reset or from the management '
+                            + 'pages. The status log shows what happened; press Reset again only if the board has not come '
+                            + 'back in three minutes.');
+                    } else if (response.status === 429 && json.reason === 'locked') {
+                        tell('Not done: this board\'s power is being switched at this moment. The status log shows what '
+                            + 'happens; press Reset again only if the board has not come back in three minutes.');
+                    } else {
+                        tell('The ' + what + ' did not work: ' + json.error);
+                    }
                 } else if (json.state !== undefined) {
                     addTextAndScrollToBottom(what + ': PoE ' + json.state);
+                } else if (Array.isArray(json[PiID]) && json[PiID][1] === 'pending') {
+                    // /snmp/toggle answers {"<port>": ["off", "pending"]} where the gateway switches the power back
+                    // on by itself after a pause (fpgas.online-poe's finisher): the status log then says
+                    // "snmp: set power on at ..." from the gateway, or that the switch did not confirm it.
+                    addTextAndScrollToBottom(what + ': the power is cut, and comes back on by itself in a few seconds; '
+                        + 'this log says when. The board then starts again and is checked before it can be used, which takes '
+                        + 'one and a half to three minutes, by board. The terminal and the camera connect again by themselves; '
+                        + 'if one does not, use its button under "Only this page".');
+                    tell('The power is cut, and comes back on by itself in a few seconds. The board then starts again and '
+                        + 'is checked before it can be used, which takes one and a half to three minutes, by board.');
+                    restarting('Restarting: its power was cut');
                 } else if (Array.isArray(json[PiID])) {
-                    // /snmp/toggle answers {"<port>": ["off", "on"]}
+                    // /snmp/toggle answers {"<port>": ["off", "on"]} where the request itself switched it back on
                     addTextAndScrollToBottom(what + ': the power was cut and restored. The board starts again and is '
                         + 'checked before it can be used, which takes one and a half to three minutes, by board. The terminal and the camera '
                         + 'connect again by themselves; if one does not, use its button under "Only this page".');
