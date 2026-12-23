@@ -27,6 +27,9 @@
 {% elif state == "elsewhere" %}
 <p>It is a Tiny Tapeout board, and those have a site of their own: <a href="{{ tt_url }}">go to the Tiny Tapeout site</a>.</p>
 {% endif %}
+{% comment %} The port's power, from the gateway's records of the power cycle only (away.power_words, site issue 303). {% endcomment %}
+{% if power_due %}<p id="away-power">{% if power_due_passed %}Its power was due back on at {{ power_due }}, and the site switches it on by itself.{% else %}Its power comes back on by itself at {{ power_due }}.{% endif %}</p>
+{% elif power_on %}<p id="away-power">Its power was switched on again {{ power_on }}, {{ power_by }}.</p>{% endif %}
 {% if state == "held" %}{% if reload_seconds %}<p>This page looks again by itself.</p>{% endif %}
 {% elif reload_seconds %}<p>This page looks again every {{ reload_seconds }} seconds and opens the board as soon as it is ready.</p>
 {% elif waiting %}<p><a href="/fpgas/{{ hostname }}.html">See whether the board is ready</a></p>{% endif %}

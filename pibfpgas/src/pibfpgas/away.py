@@ -4,9 +4,13 @@ A board's page, with its controls, exists only while its Pi has checked in and i
 (fleet.services.is_offered). Just after a Reset that is not so for some minutes, and a visitor who reloads then needs to
 read that the board is restarting, not that the address does not exist. The answer stays a 404 for a program."""
 
+import logging
+from datetime import datetime, timedelta
+from datetime import timezone as tz
+
 from django.shortcuts import render
 from django.utils import timezone
-from fleet.models import BootEvent, Machine
+from fleet.models import BootEvent, GatewayRecord, Machine
 from fleet.services import (
     RELOAD_SECONDS,
     RESTART_WITHIN,
@@ -25,6 +29,8 @@ from management.fpga import report_boards
 
 from .labels import label
 from .pis import Pi, page_hold, shown_here
+
+log = logging.getLogger(__name__)
 
 # What can be said about a registered Pi whose board has no page now.
 RESTARTING = "restarting"  # stopped checking in a short while ago: a Reset does that
@@ -149,6 +155,76 @@ def not_ready(cards):
     return sorted(found, key=lambda board: (board["name"], board["hostname"]))
 
 
+# Who switched a port's power on again, by fpgas.online-poe's name for it (snmp_switch.owed.BY_*), in the words of the
+# port's own status log lines (poe's README, "What a board page can state of a power cycle").
+SWITCHED_ON_BY = {
+    "reset": "by the Reset",
+    "cycle": "by the site's power cycle",
+    "poller": "by the switch poller",
+    "hand": "by hand",
+}
+# A power-cycle lease release this long after a kept cycle's on is a later cut: the kept on is then not the port's last,
+# and is not said. The cycle's own release comes after its off, which is before its on, or, where the on comes in the
+# same request, a moment after it (poe releases the lease in the background).
+LATER_CUT_AFTER = timedelta(seconds=30)
+
+
+def power_cycle_records(pi):
+    """(owed, last_cycle) of `pi`'s port, as fpgas.online-poe keeps them (snmp_switch.owed): the on a power cycle still
+    owes the port ({"due", ...}) and the last poe cycle that ended within its KEEP_FINISHED ({"on_at", "by", ...}),
+    each None when there is none. (None, None), logged, when they cannot be read: the page then says nothing of the
+    port's power, which is never untrue."""
+    from snmp_switch import owed
+    from snmp_switch.switches import PoeConfigError, PoeNotABoardPort, PoeRequestError, requested_port
+
+    try:
+        ref = requested_port({"port": pi.port, "switch": pi.switch})
+        records = owed.owed(ref), owed.last_cycle(ref)
+    except (PoeConfigError, PoeNotABoardPort, PoeRequestError) as e:
+        log.warning("%s: the power cycle records could not be read: %s", pi.hostname, e)
+        return None, None
+    if any(r is not None and not isinstance(r, dict) for r in records):
+        # poe writes only dicts: anything else in the store is not its record, and neither record is then trusted
+        log.warning("%s: the power cycle records could not be read: not poe's records: %r", pi.hostname, records)
+        return None, None
+    return records
+
+
+def epoch_time(value):
+    """A datetime of `value`, seconds since the epoch as poe keeps its times; None for anything else."""
+    if type(value) not in (int, float) or not 0 < value < 2**40:
+        return None
+    return datetime.fromtimestamp(value, tz.utc)
+
+
+def utc_clock(moment):
+    """"HH:MM:SS UTC", as the board page's status log gives every clock."""
+    return moment.strftime("%H:%M:%S UTC")
+
+
+def power_words(machine_id, pi, now):
+    """What the page of a board that is restarting says of its port's power (site issue 303), from poe's records only,
+    so it never says an on that did not happen:
+    - while a power cycle owes the port an on: when that on is due ("power_due"), and whether that time has passed;
+    - after the on: when the power was switched on again and by whom ("power_on", "power_by"), from the cycle poe
+      kept, unless the gateway recorded a later cut of the port (a power-cycle lease release LATER_CUT_AFTER past it):
+      that cycle is then not the port's last;
+    - nothing else, also when the records cannot be read."""
+    pending, done = power_cycle_records(pi)
+    if pending is not None:
+        due = epoch_time(pending.get("due"))
+        return {"power_due": utc_clock(due), "power_due_passed": due <= now} if due else {}
+    if done is None:
+        return {}
+    on_at = epoch_time(done.get("on_at"))
+    by = SWITCHED_ON_BY.get(done.get("by"))
+    if on_at is None or by is None:
+        return {}
+    later = GatewayRecord.objects.filter(machine=machine_id, kind="lease", doc__event="released",
+                                         doc__cause="power-cycle", at__gt=on_at + LATER_CUT_AFTER).exists()
+    return {} if later else {"power_on": said_ago_time(on_at), "power_by": by}
+
+
 def away(request, hostname, uploading=False):
     """The 404 answer for the address of a board that is not offered: which board it is, what its Pi is doing and how
     long that takes; or that no board has this address. `uploading`: the visitor sent a file, so it says first that
@@ -166,6 +242,7 @@ def away(request, hostname, uploading=False):
     hold = page_hold(machine["last_boards"], machine["holds"]) if state == HELD else None
     # the gateway's record that its power was cut since it last spoke (fleet.services.checked_in leaves it out)
     cut = power_cut_since([machine["machine"]]).get(machine["machine"]) if state == RESTARTING else None
+    power = power_words(machine["machine"], Pi.from_hostname(hostname), now) if state in WAITING else {}
     reload_seconds = None
     if state in WAITING:
         reload_seconds = RELOAD_SECONDS
@@ -189,5 +266,6 @@ def away(request, hostname, uploading=False):
                 "uploading": uploading,
                 "pi": Pi.from_hostname(hostname) if state in RESETTABLE else None,
                 "again_seconds": RELOAD_SECONDS,
+                **power,
                 },
             status=404)

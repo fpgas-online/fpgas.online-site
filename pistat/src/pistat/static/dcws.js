@@ -269,6 +269,54 @@ function PiStatus(PiID, PiSwitch, PiName) {
         }
         show_state();
     };
+    // What the gateway said of the port's power in its last cut, while the line says it (follow_power): the times
+    // the switch answered, "HH:MM:SS". `due`: when the gateway switches the power back on by itself; `on`: when it
+    // did; `failed`: when the switch did not confirm that on. null: the line goes by the page's own clock.
+    let powerCut = null;
+    function epoch_clock(epoch){
+        return (typeof epoch === 'number' && isFinite(epoch) && epoch > 0)
+            ? new Date(epoch * 1000).toISOString().slice(11, 19) : null;
+    };
+    function cut_words(){
+        const cut = powerCut;
+        return 'Restarting: its power was cut at ' + cut.at + ' UTC' + (
+            cut.on ? ' and switched on again at ' + cut.on + ' UTC'
+            : cut.failed ? '; the switch did not confirm switching it back on at ' + cut.failed
+                + ' UTC, and the site tries again'
+            : cut.due ? ', and comes back on by itself at ' + cut.due + ' UTC' : '');
+    };
+    // `power`: what fpgas.online-poe says happened to the port's power, on its power cycle lines ({"event": "off",
+    // "at", "due"}, {"event": "on", "at", "by"}, {"event": "on-failed", "at"}: poe's README, "What a board page can
+    // state of a power cycle"). Every page open on the board gets it, so each says when the power was cut, by the
+    // switch's answer and not by when the line reached it (site issue 304), and that it comes back on by itself, and
+    // when (issue 305). An on is said only from the gateway's line that it happened.
+    function follow_power(power){
+        const at = epoch_clock(power.at);
+        if (at === null) {
+            return;
+        }
+        if (power.event === 'off') {
+            went_down();
+            clearTimeout(offlineTimer);
+            offlineTimer = null;
+            clearTimeout(recheckTimer);
+            recheckTimer = null;
+            powerCut = { at: at, due: epoch_clock(power.due) };
+            since = cut_words();
+            show_state();
+        } else if ((power.event === 'on' || power.event === 'on-failed') && powerCut !== null) {
+            // powerCut is set only with the line it words, which nothing else replaces while it is set: restarting()
+            // keeps a "Restarting" line, "Offline" comes only from the server's line (since === null), and
+            // server_state() forgets both together. So an on is said only on the line of the cut this page saw.
+            if (power.event === 'on') {
+                powerCut.on = at;
+            } else {
+                powerCut.failed = at;
+            }
+            since = cut_words();
+            show_state();
+        }
+    };
 
     // `checked`: the boot check has just reported (fpga-verified), so a "not offered" answer is asked again for a while.
     function server_state(checked = false){
@@ -279,6 +327,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
         clearTimeout(recheckTimer);
         recheckTimer = null;
         since = null;
+        powerCut = null;
         const line = state_line();
         if (line === null) {
             return;
@@ -426,6 +475,54 @@ function PiStatus(PiID, PiSwitch, PiName) {
     let retryDelay = 1000;
     let stableTimer = null;
     const pending = [];
+    // The heartbeat (site issue 308). A socket can die without closing (a laptop that slept, a network that changed):
+    // the browser then neither closes it nor tells the page, and browsers do not show the server's pings to a page.
+    // So while its socket is open the page sends {"heartbeat": n}, and the site answers it to this page only
+    // (pistat.consumers). A heartbeat goes HEARTBEAT_MS after the last answer, and a socket that has not answered
+    // within ANSWER_MS is taken as dead: the page says so in its log and connects again, with the backoff. A dead
+    // socket is so noticed at most HEARTBEAT_MS + ANSWER_MS (35 s) after its last answer. An answer takes
+    // milliseconds, so ANSWER_MS leaves room for a busy site or a slow phone; and a board takes one and a half to three
+    // minutes to start again, so a socket that dies at a Reset is replaced while its boot's steps are still to come.
+    const HEARTBEAT_MS = 25000;
+    const ANSWER_MS = 10000;
+    let beatTimer = null;  // the next heartbeat
+    let answerTimer = null;  // the end of the wait for the last one's answer
+    let beat = 0;  // the last heartbeat's number
+    let heardAt = null;  // when the socket was last heard from (opened, or answered a heartbeat): "HH:MM:SS"
+    function stop_heartbeat(){
+        clearTimeout(beatTimer);
+        beatTimer = null;
+        clearTimeout(answerTimer);
+        answerTimer = null;
+    };
+    function next_heartbeat(socket){
+        stop_heartbeat();
+        heardAt = utc_now();
+        beatTimer = setTimeout(function(){
+            beatTimer = null;
+            if (socket !== logSocket || socket.readyState !== WebSocket.OPEN) {
+                return;
+            }
+            beat = (beat + 1) % 2147483648;
+            socket.send(JSON.stringify({ 'heartbeat': beat }));
+            answerTimer = setTimeout(function(){ answerTimer = null; dead(socket); }, ANSWER_MS);
+        }, HEARTBEAT_MS);
+    };
+    // `socket` did not answer its heartbeat: never silently, the page says so and connects again, once, with the
+    // backoff. It is no longer logSocket, so its own close, when it comes, does nothing.
+    function dead(socket){
+        if (socket !== logSocket) {
+            return;
+        }
+        stop_heartbeat();
+        clearTimeout(stableTimer);
+        logSocket = null;
+        socket.close();
+        addTextAndScrollToBottom('status log: no answer from the site since ' + heardAt + ' UTC; connecting again in '
+            + retryDelay / 1000 + ' s. Lines sent in between may be missing.');
+        retryTimer = setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 30000);
+    };
     // Waiting for the log's socket to open (when_open): each is called once, by onopen or at its cap.
     const openWaiters = [];
     // The longest a Reset waits for the socket to open before it is sent anyway: a site whose socket does not open
@@ -468,6 +565,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
         clearTimeout(retryTimer);
         retryTimer = null;
         clearTimeout(stableTimer);
+        stop_heartbeat();
         if (logSocket !== null) {
             // Replaced on purpose: its onclose sees it is no longer
             // logSocket and does not schedule a reconnect of its own.
@@ -488,6 +586,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                 return;
             }
             stableTimer = setTimeout(function() { retryDelay = 1000; }, 30000);
+            next_heartbeat(socket);
             addTextAndScrollToBottom("socket connected");
             // show PoE on/off status on page (re)load.
             check_status();
@@ -504,6 +603,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                 return;
             }
             clearTimeout(stableTimer);
+            stop_heartbeat();
             const errortext = 'socket closed, reconnecting in ' + retryDelay / 1000 + ' s.';
             console.error(errortext);
             addTextAndScrollToBottom(errortext);
@@ -513,6 +613,12 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
         socket.onmessage = function(e) {
             const data = JSON.parse(e.data);
+            if (data.heartbeat !== undefined) {  // the site's answer to this page's heartbeat: not a line of the log
+                if (socket === logSocket && data.heartbeat === beat && answerTimer !== null) {
+                    next_heartbeat(socket);
+                }
+                return;
+            }
             addTextAndScrollToBottom(data.message);
 
             // reconnect UI clients to the server(s)
@@ -530,6 +636,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
             };
             if (typeof data.status === 'string') {
                 follow_board(data.status, data.cause);
+            };
+            if (data.power !== null && typeof data.power === 'object') {
+                follow_power(data.power);
             };
         };
 

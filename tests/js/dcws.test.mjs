@@ -29,6 +29,7 @@ class FakeWebSocket {
         this.readyState = FakeWebSocket.CONNECTING;
         this.sent = [];
         this.dropped = [];
+        this.beats = [];  // the heartbeats sent on this socket while it was open (site issue 308)
         page.sockets.push(this);
     }
 
@@ -36,7 +37,12 @@ class FakeWebSocket {
         if (this.readyState === FakeWebSocket.CONNECTING) {
             throw new Error("InvalidStateError: send() while CONNECTING");
         }
-        (this.readyState === FakeWebSocket.OPEN ? this.sent : this.dropped).push(JSON.parse(data).message);
+        const sent = JSON.parse(data);
+        if ("heartbeat" in sent) {
+            (this.readyState === FakeWebSocket.OPEN ? this.beats : this.dropped).push(sent.heartbeat);
+            return;
+        }
+        (this.readyState === FakeWebSocket.OPEN ? this.sent : this.dropped).push(sent.message);
     }
 
     close() {
@@ -1042,4 +1048,208 @@ test("a fetch error or an unreadable answer while it asks again is asked again t
     await settle();
     await settle();
     assert.equal(page.el("boot-check").innerHTML, SERVER_LINE);
+});
+
+// site issue 308: a socket that dies without closing is noticed by the page's heartbeat, which the site answers
+const HEARTBEAT = 25000;
+const ANSWER = 10000;
+const NO_ANSWER = /UTC: status log: no answer from the site since \d\d:\d\d:\d\d UTC; connecting again in 1 s\. Lines sent in between may be missing\.$/m;
+
+function answer(socket, n) {
+    socket.onmessage({ data: JSON.stringify({ heartbeat: n }) });
+}
+
+test("a socket that answers each heartbeat is kept, and its answers are not lines of the log", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    const before = page.log();
+    for (let i = 1; i <= 12; i++) {  // five minutes
+        page.advance(HEARTBEAT);
+        assert.equal(page.sockets[0].beats.length, i, "one heartbeat each 25 s");
+        page.advance(ANSWER - 1);
+        answer(page.sockets[0], page.sockets[0].beats.at(-1));
+    }
+    assert.equal(page.sockets.length, 1);
+    assert.equal(page.live()[0], page.sockets[0]);
+    assert.equal(page.log(), before, "nothing written: neither the heartbeats nor their answers");
+    assert.deepEqual(page.sockets[0].sent, [], "and nothing goes to other people's logs");
+});
+
+test("a socket that stops answering is replaced within 35 s, and the page says lines may be missing", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.advance(HEARTBEAT);
+    assert.equal(page.sockets[0].beats.length, 1);
+    page.advance(ANSWER - 1);
+    assert.doesNotMatch(page.log(), NO_ANSWER);
+    page.advance(1);  // 35 s after the socket was last heard from
+    assert.match(page.log(), NO_ANSWER);
+    assert.equal(page.log().match(new RegExp(NO_ANSWER.source, "gm")).length, 1, "said once");
+    assert.ok(page.sockets[0].readyState >= 2, "the dead socket is closed");
+    page.advance(999);
+    assert.equal(page.sockets.length, 1, "it connects again after the backoff");
+    page.advance(1);
+    assert.equal(page.sockets.length, 2);
+    page.sockets[1].open();
+    assert.match(page.log(), /socket connected[\s\S]*no answer from the site[\s\S]*socket connected/);
+    page.advance(HEARTBEAT);
+    assert.equal(page.sockets[1].beats.length, 1, "the new socket has its heartbeat too");
+    page.advance(60000);
+    assert.equal(page.live().length, 1, "one socket, not one per missed answer");
+});
+
+test("an answer with another number, or from a replaced socket, does not keep a dead socket", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.advance(HEARTBEAT);
+    answer(page.sockets[0], page.sockets[0].beats[0] + 1);  // not this heartbeat's
+    page.advance(ANSWER);
+    assert.match(page.log(), NO_ANSWER);
+    answer(page.sockets[0], page.sockets[0].beats[0]);  // too late, from the socket given up
+    page.advance(1000);
+    assert.equal(page.sockets.length, 2);
+    assert.equal(page.log().match(new RegExp(NO_ANSWER.source, "gm")).length, 1);
+});
+
+test("a socket that closes is connected again once: the heartbeat adds no second reconnect", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.advance(HEARTBEAT);  // a heartbeat waits for its answer
+    page.sockets[0].serverClose();
+    page.advance(ANSWER + 60000);
+    assert.doesNotMatch(page.log(), /no answer from the site/);
+    assert.equal(page.sockets.length, 2, "the backoff's one new socket");
+});
+
+test("a socket that closes while its heartbeat waits, with a backoff longer than the wait, is connected again once", () => {
+    const page = loadPage();
+    for (let i = 0; i < 4; i++) {  // four sockets that never open: the backoff grows to 16 s
+        page.live()[0].serverClose();
+        page.advance(2 ** i * 1000);
+    }
+    const socket = page.live()[0];
+    socket.open();
+    page.advance(HEARTBEAT);  // its heartbeat waits for an answer
+    const sockets = page.sockets.length;
+    socket.serverClose();  // reconnecting in 16 s, after the answer's 10 s
+    assert.match(page.log(), /socket closed, reconnecting in 16 s\.$/m);
+    page.advance(ANSWER + 1000);
+    assert.doesNotMatch(page.log(), /no answer from the site/, "a closed socket's heartbeat is not taken as a dead one");
+    page.advance(10000);
+    assert.equal(page.sockets.length, sockets + 1, "the backoff's one new socket");
+});
+
+test("the reconnect button stops the old socket's heartbeat", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.advance(HEARTBEAT);
+    page.click(`reconnect${PI}`);
+    page.sockets[1].open();
+    page.advance(ANSWER);
+    assert.doesNotMatch(page.log(), /no answer from the site/, "the old socket's unanswered heartbeat is forgotten");
+    assert.equal(page.live().length, 1);
+});
+
+// site issues 304 and 305: fpgas.online-poe's power cycle lines carry what happened to the power, as data
+const at = (h, m, s) => Date.UTC(2026, 11, 23, h, m, s) / 1000 + 0.25;
+
+function line(page, message, power, extra = {}) {
+    page.sockets[0].onmessage({ data: JSON.stringify({ message, power, ...extra }) });
+}
+
+test("every open page says when the power was cut, by the switch's answer, and that it comes back by itself", () => {
+    const page = pageWithLine();  // a page that did not press Reset
+    line(page, "snmp: set power off at 20:09:16 UTC; on due at 20:09:26 UTC",
+        { event: "off", at: at(20, 9, 16), due: at(20, 9, 26) });
+    assert.equal(page.line(), "Restarting: its power was cut at 20:09:16 UTC, and comes back on by itself at "
+        + "20:09:26 UTC. This line says when it is ready again.");
+    assert.match(page.log(), /UTC: snmp: set power off at 20:09:16 UTC; on due at 20:09:26 UTC$/m);
+    // the lease record comes about a second later: it does not move the cut (site issue 304)
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "dhcp: released", status: "lease", cause: "power-cycle" }) });
+    assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC, and comes back/);
+    line(page, "snmp: set power on at 20:09:26 UTC, by the Reset", { event: "on", at: at(20, 9, 26), by: "reset" });
+    assert.equal(page.line(), "Restarting: its power was cut at 20:09:16 UTC and switched on again at 20:09:26 UTC. "
+        + "This line says when it is ready again.");
+    page.says("online");
+    page.says("network-online");
+    assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC and switched on again at 20:09:26 UTC; last step: network-online at/);
+});
+
+test("on the pressing page the cut's time is the switch's, whichever of the answer and the line comes first", async () => {
+    for (const lineFirst of [true, false]) {
+        const page = pageWithLine();
+        page.answers["/snmp/toggle"] = { status: 200, json: { [PI]: ["off", "pending"] } };
+        const off = () => line(page, "snmp: set power off at 20:09:16 UTC; on due at 20:09:26 UTC",
+            { event: "off", at: at(20, 9, 16), due: at(20, 9, 26) });
+        if (lineFirst) off();
+        page.click(`reset${PI}`);
+        await settle();
+        if (!lineFirst) off();
+        assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC, and comes back on by itself at 20:09:26 UTC\./,
+            `line first: ${lineFirst}`);
+    }
+});
+
+test("where the on comes in the same request (no due time), the line says the cut and then the on", () => {
+    const page = pageWithLine();
+    line(page, "snmp: set power off", { event: "off", at: at(20, 9, 16) });
+    assert.equal(page.line(), "Restarting: its power was cut at 20:09:16 UTC. This line says when it is ready again.");
+    line(page, "snmp: set power on, by the Reset", { event: "on", at: at(20, 9, 17), by: "reset" });
+    assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC and switched on again at 20:09:17 UTC\./);
+});
+
+test("an on the switch did not confirm is said, and nothing says the power is on", () => {
+    const page = pageWithLine();
+    line(page, "snmp: set power off at 20:09:16 UTC; on due at 20:09:26 UTC",
+        { event: "off", at: at(20, 9, 16), due: at(20, 9, 26) });
+    line(page, "snmp: the switch did not confirm switching the power back on at 20:09:31 UTC; the switch poller tries again",
+        { event: "on-failed", at: at(20, 9, 31) });
+    assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC; the switch did not confirm switching it back on at 20:09:31 UTC, and the site tries again\./);
+    assert.doesNotMatch(page.line(), /switched on again|comes back on/);
+    line(page, "snmp: set power on at 20:09:46 UTC, by the switch poller: the power cycle's own on did not come",
+        { event: "on", at: at(20, 9, 46), by: "poller" });
+    assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC and switched on again at 20:09:46 UTC\./);
+});
+
+test("an on this page did not see the cut of leaves the line alone, and so do times that are not times", () => {
+    const page = pageWithLine();
+    line(page, "snmp: set power on at 20:09:26 UTC, by the Reset", { event: "on", at: at(20, 9, 26), by: "reset" });
+    assert.equal(page.line(), "", "the server's line stays: this page did not see the cut");
+    for (const bad of ["20:09:16", null, -1, NaN, undefined]) {
+        line(page, "snmp: set power off", { event: "off", at: bad });
+        assert.equal(page.line(), "", JSON.stringify(bad));
+    }
+    // a line without the data (an older gateway) still turns the line by the lease record, as before
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "dhcp: released", status: "lease", cause: "power-cycle" }) });
+    assert.match(page.line(), /^Restarting: its power was cut at \d\d:\d\d:\d\d UTC\. This line says/);
+    line(page, "snmp: set power on, by the Reset", { event: "on", at: at(20, 9, 26), by: "reset" });
+    assert.doesNotMatch(page.line(), /switched on again/, "an on is not joined to a cut the gateway did not time");
+});
+
+test("an on after the line went back to the server's is not said, whatever came between", async () => {
+    const page = pageWithLine();
+    line(page, "snmp: set power off at 20:09:16 UTC; on due at 20:09:26 UTC",
+        { event: "off", at: at(20, 9, 16), due: at(20, 9, 26) });
+    page.says("offline (connection-lost)");  // steps of the restart do not replace the cut's line
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "dhcp: released", status: "lease", cause: "power-cycle" }) });
+    assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC, and comes back on by itself/);
+    page.says("fpga-verified");  // the check reported: the line is the server's again, and the cut is forgotten
+    await settle();
+    assert.equal(page.el("boot-check").innerHTML, SERVER_LINE);
+    const text = page.line();
+    line(page, "snmp: set power on at 20:09:26 UTC, by the Reset", { event: "on", at: at(20, 9, 26), by: "reset" });
+    assert.equal(page.el("boot-check").innerHTML, SERVER_LINE, "the server's line stands");
+    assert.equal(page.line(), text);
+});
+
+test("a second answer to a heartbeat already answered does not restart the wait", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.advance(HEARTBEAT);
+    const n = page.sockets[0].beats[0];
+    answer(page.sockets[0], n);  // the next heartbeat is due 25 s from now
+    page.advance(HEARTBEAT - 5000);
+    answer(page.sockets[0], n);  // a repeat of that answer, 20 s later
+    page.advance(5000);
+    assert.equal(page.sockets[0].beats.length, 2, "the next heartbeat still goes 25 s after the first answer");
 });
