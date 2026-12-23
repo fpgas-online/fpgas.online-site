@@ -346,14 +346,16 @@ test("the reconnect button pressed while a Reset waits sends the Reset once, whe
 
 test("a socket that closes before it opens: the Reset goes when the retry opens, once", () => {
     const page = loadPage();
-    page.click(`reset${PI}`);
-    page.sockets[0].serverClose();  // closed without ever opening
-    page.advance(1000);  // the retry
+    page.click(`reset${PI}`);  // the first socket has not opened, so the Reset makes a new one
     assert.equal(page.sockets.length, 2);
+    page.sockets[1].serverClose();  // the Reset's own socket closes without ever opening
+    assert.equal(page.sockets.length, 2, "the retry waits its second");
+    page.advance(1000);  // the retry
+    assert.equal(page.sockets.length, 3);
     assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 0);
-    page.sockets[1].open();
+    page.sockets[2].open();
     assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1);
-    assert.ok(page.sockets[1].sent.includes("pressed Reset"), JSON.stringify(page.sockets[1].sent));
+    assert.ok(page.sockets[2].sent.includes("pressed Reset"), JSON.stringify(page.sockets[2].sent));
     page.advance(10000);
     assert.equal(page.fetches.filter((f) => f.url === "/snmp/toggle").length, 1);
 });
