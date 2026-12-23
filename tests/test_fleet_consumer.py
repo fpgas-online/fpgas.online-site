@@ -1,4 +1,5 @@
 import json
+import logging
 
 import pytest
 from django.utils import timezone
@@ -820,3 +821,23 @@ def test_a_failed_look_for_the_handoff_keeps_the_bare_line_logs_it_and_the_next_
     failed = [r for r in caplog.records if "network boot's handoff" in r.getMessage()]
     assert len(failed) == 2 and all(r.exc_info and "database is locked" in str(r.exc_info[1]) for r in failed)
     assert results == ["gw/port", "gw/lease"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("topic, payload", [
+    ("fpgas/welland/pi/a\nb/status", b"{"),
+    ("fpgas/welland/pi/a\nb/status", b"[1]"),
+    ("fpgas/welland/pi/a\nb/status", json.dumps({"online": True}).encode()),
+    ("fpgas/welland/pi/a\nb/event", json.dumps({"stage": "ssh-up", "boot_id": "b"}).encode()),
+    ("fpgas/welland/pi/a\nb/registration", json.dumps({"schema": 1, "machine": {"serial": "c"}}).encode()),
+    ("fpgas/welland/pi/" + "x" * 300 + "/status", json.dumps({"online": True}).encode()),
+    ("fpgas/welland/pi/" + "x" * 300 + "/status", json.dumps({"online": False, "start": "y" * 300}).encode()),
+])
+def test_log_lines_quote_the_topic_and_serial_from_messages(topic, payload, caplog, settings):
+    """The topic and the serial in a log line come from the message: quoted, and cut short, as the other values are."""
+    settings.FLEET_MQTT = {**settings.FLEET_MQTT, "port_prefix": False}
+    with caplog.at_level(logging.DEBUG, logger="fleet"):
+        consumer.dispatch(topic, payload)
+    lines = [r.getMessage() for r in caplog.records if r.name.startswith("fleet")]
+    assert lines, "nothing was logged"
+    assert all("\n" not in line and "x" * 120 not in line and len(line) < 400 for line in lines), lines

@@ -77,8 +77,8 @@ def register_document(doc, retained=False, port=""):
 
 
 def _named(serial, port):
-    """The machine a message is about, for the log."""
-    return f"{serial!r} of port {port}" if port else serial
+    """The machine a message is about, for the log: the serial as the message gave it, quoted and cut short."""
+    return f"{serial!r:.100} of port {port}" if port else f"{serial!r:.100}"
 
 
 # why a Pi's boot began (fpgas.online-setup-pi, onpi/restart-reason): a power-on reset (its power came on, or its reset
@@ -101,7 +101,7 @@ def start_reason(serial, sent):
         if (isinstance(reason, str) and reason in START_REASONS and reason != "unreadable"
                 and isinstance(rsts, str) and _RSTS.fullmatch(rsts)):
             return {"reason": reason, "rsts": rsts}
-    log.warning("%s: unreadable start %.100r ignored", serial, sent)
+    log.warning("%.100r: unreadable start %.100r ignored", serial, sent)
     return None
 
 

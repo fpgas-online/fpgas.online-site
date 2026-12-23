@@ -58,7 +58,7 @@ def on_message(client, userdata, msg):
         log.exception("finishing an interrupted power cycle failed")
     try:
         handled = consumer.dispatch(msg.topic, msg.payload, retained=bool(msg.retain))
-        log.debug("%s -> %s", msg.topic, handled)
+        log.debug("%.100r -> %s", msg.topic, handled)
     except Exception:
         log.exception("dispatch failed for %s", msg.topic)
 

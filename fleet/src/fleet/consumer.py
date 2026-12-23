@@ -103,15 +103,15 @@ def _gateway(topic, kind, site, payload):
     try:
         doc = sentjson.loads(payload)
     except (ValueError, UnicodeDecodeError):
-        log.warning("malformed JSON on %s ignored", topic)
+        log.warning("malformed JSON on %.100r ignored", topic)
         return "ignored"
     if not isinstance(doc, dict):
-        log.warning("non-object payload on %s ignored", topic)
+        log.warning("non-object payload on %.100r ignored", topic)
         return "ignored"
     try:
         record = services.gateway_record(site, kind, doc)
     except ValueError as exc:
-        log.warning("invalid gateway record on %s ignored: %s", topic, exc)
+        log.warning("invalid gateway record on %.100r ignored: %.200r", topic, str(exc))
         return "ignored"
     _bridge_gateway(record)
     return f"gw/{kind}"
@@ -158,17 +158,17 @@ def dispatch(topic, payload, retained=False):
     try:
         doc = sentjson.loads(payload)
     except (ValueError, UnicodeDecodeError):
-        log.warning("malformed JSON on %s ignored", topic)
+        log.warning("malformed JSON on %.100r ignored", topic)
         return "ignored"
     if not isinstance(doc, dict):
-        log.warning("non-object payload on %s ignored", topic)
+        log.warning("non-object payload on %.100r ignored", topic)
         return "ignored"
     if kind == "registration":
         if (doc.get("machine") or {}).get("serial") != serial:
-            log.warning("registration serial mismatch on %s ignored", topic)
+            log.warning("registration serial mismatch on %.100r ignored", topic)
             return "ignored"
         if not serial.strip("0"):  # every Pi without one would share the record
-            log.warning("registration with no serial on %s ignored", topic)
+            log.warning("registration with no serial on %.100r ignored", topic)
             return "ignored"
     return _handle(kind, serial, doc, retained)
 
