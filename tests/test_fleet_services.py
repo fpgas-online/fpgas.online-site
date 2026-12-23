@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from fleet.models import Machine
 from fleet.services import boot_event, fingerprint, fpga_states, register_document, status
@@ -91,6 +93,23 @@ def test_an_event_that_comes_again_after_newer_ones_changes_nothing():
     for other in ({"ts": "2026-12-12T07:02:00.123456+00:00"}, {"boot_id": "b2"}, {"detail": {"result": "fail"}},
                   {"ts": None}, {"ts": None}):
         assert boot_event(serial, {**verified, **other})
+
+
+@pytest.mark.django_db
+def test_the_pis_words_in_the_info_lines_cannot_forge_a_journal_line(caplog):
+    """Site PR 294 brought fleet's INFO lines to the journal: the reason, boot ids and stage a Pi sends are quoted
+    and cut short there, as the unreadable start's warning is."""
+    register_document(DOC)
+    serial = "c36b093f773d46b8"
+    forged = "x\nWARNING forged line" + "y" * 300
+    status(serial, {"online": True, "boot_id": "b2", "uptime_s": 20})
+    with caplog.at_level(logging.INFO, logger="fleet.services"):
+        assert status(serial, {"online": False, "reason": forged, "boot_id": forged}) is None
+        event = {"stage": forged, "boot_id": "b2", "ts": "2026-12-12T07:00:00.123456+00:00", "detail": {}}
+        assert boot_event(serial, event) and boot_event(serial, event) is None
+    lines = [r.getMessage() for r in caplog.records if r.name == "fleet.services"]
+    assert len(lines) == 2 and "ignored: it is running boot 'b2'" in lines[0] and "came again" in lines[1]
+    assert all("\n" not in line and "y" * 120 not in line and len(line) < 400 for line in lines), lines
 
 
 @pytest.mark.django_db

@@ -125,7 +125,8 @@ def status(serial, payload, retained=False, port=""):
     # it always was, and so is one of a machine whose boot the site does not know yet.
     if (not payload.get("online") and "boot_id" in payload and machine.last_boot_id
             and payload["boot_id"] != machine.last_boot_id):
-        log.info("%s: offline (%s) of boot %s ignored: it is running boot %s", _named(serial, port),
+        # %.100r: the Pi's words, quoted and cut short, so a newline in them cannot forge a line of the journal
+        log.info("%s: offline (%.100r) of boot %.100r ignored: it is running boot %.100r", _named(serial, port),
                  payload.get("reason", "no reason"), payload["boot_id"], machine.last_boot_id)
         return None
     machine.online = bool(payload.get("online"))
@@ -752,7 +753,7 @@ def boot_event(serial, payload, port=""):
     detail = payload.get("detail") or {}
     if sent and any(stored == detail for stored in
                     BootEvent.objects.filter(**event, ts=sent).values_list("detail", flat=True)):
-        log.info("%s: event %s of %s came again, not stored twice", _named(serial, port), event["stage"], sent)
+        log.info("%s: event %.100r of %s came again, not stored twice", _named(serial, port), event["stage"], sent)
         return None
     return BootEvent.objects.create(**event, detail=detail, ts=sent or timezone.now())
 

@@ -314,7 +314,10 @@ REQUEST_LOG_LEVEL = os.environ.get("DJANGO_REQUEST_LOG_LEVEL", "ERROR").upper()
 # lands here and is left alone.
 LOGGING = None
 
-_PROJECT_APP_LOGGERS = ("pibfpgas", "pistat", "pibup", "ttsite", "snmp_switch")
+# Every app of ours that logs: one missing here logs at WARNING only (the root), and its INFO lines never reach the
+# journal. fleet's INFO lines (an old boot's offline ignored, a boot event that came twice, the consumer's connect)
+# were lost that way until 23 Dec 2026.
+_PROJECT_APP_LOGGERS = ("pibfpgas", "pistat", "pibup", "ttsite", "snmp_switch", "fleet", "management")
 
 
 def _build_logging(level, request_level):

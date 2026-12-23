@@ -36,7 +36,7 @@ def test_ttsite_installed_and_defaults():
 # the broken configuration too.
 # ---------------------------------------------------------------------------
 
-APP_LOGGER_NAMES = ["pibfpgas", "pistat", "pibup", "ttsite", "snmp_switch"]
+APP_LOGGER_NAMES = ["pibfpgas", "pistat", "pibup", "ttsite", "snmp_switch", "fleet", "management"]
 
 
 def _boom(request):
@@ -189,6 +189,29 @@ def test_traceback_goes_to_stderr_not_stdout():
     assert "Traceback (most recent call last)" in proc.stderr
     assert "RuntimeError: kaboom-subprocess" in proc.stderr
     assert proc.stdout == ""
+
+
+_LEVELS = """
+import logging, os
+os.environ["DJANGO_SETTINGS_MODULE"] = "pib.settings"
+import django
+django.setup()
+for name in ("fleet.services", "fleet.consumer", "fleet.recovery", "fleet.management.commands.fleet_consumer",
+             "management.network", "management.views.switches"):
+    print(name, logging.getLevelName(logging.getLogger(name).getEffectiveLevel()))
+"""
+
+
+def test_our_apps_log_info_to_the_journal_under_the_default_settings():
+    """A real process with pib.settings, as the gateway's units run: fleet's INFO lines (services.py's "offline ...
+    of boot ... ignored", the line that shows site PR 287's fix working) reach the journal. Until 23 Dec 2026 fleet
+    was not among the app loggers, so they were at the root's WARNING and lost."""
+    env = {k: v for k, v in os.environ.items() if k != "DJANGO_LOG_LEVEL"}
+    proc = subprocess.run([sys.executable, "-c", _LEVELS], cwd=str(settings.BASE_DIR), capture_output=True,
+                          text=True, env={**env, "DJANGO_SETTINGS_MODULE": "pib.settings"})
+    assert proc.returncode == 0, proc.stderr
+    levels = dict(line.split() for line in proc.stdout.splitlines())
+    assert levels == {name: "INFO" for name in levels} and len(levels) == 6, levels
 
 
 @pytest.fixture
