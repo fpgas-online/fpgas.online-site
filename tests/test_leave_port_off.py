@@ -27,6 +27,10 @@ class SwitchFailed(Exception):
     pass
 
 
+class ReleaseFailed(Exception):
+    pass
+
+
 @pytest.fixture
 def poe(monkeypatch):
     """Stand-ins for snmp_switch.leave_off, .owed and .switches; `calls` holds what they were asked."""
@@ -52,7 +56,8 @@ def poe(monkeypatch):
                                      PoeConfigError=type("PoeConfigError", (Exception,), {}))
     modules = {"leave_off": types.SimpleNamespace(leave_off=leave_off, switch_on=switch_on, owed_on=owed_on,
                                                   Refused=Refused,
-                                                  SwitchFailed=SwitchFailed),
+                                                  SwitchFailed=SwitchFailed,
+                                                  ReleaseFailed=ReleaseFailed),
                "owed": types.SimpleNamespace(FINISH_AFTER=15), "switches": switches}
     monkeypatch.setattr(leave_port_off, "poe", modules.__getitem__)
     monkeypatch.setattr(leave_port_off, "pi_label", lambda m: f"Pi 5 1 GB {m.serial}")
@@ -148,6 +153,26 @@ def test_poes_refusals_and_failures_are_said(poe, error, said):
     poe.state["refuse"] = error
     with pytest.raises(CommandError, match=said):
         leave_off()
+
+
+@pytest.mark.parametrize("words", [
+    "switch 2 port 38 was switched off at 01:02:03 UTC and owes an on: the switch poller switches it on at about "
+    "01:02:28 UTC unless it is switched on before. Its lease is released, but the record of the release was not "
+    "published, so the site will not count this as a power cut: exit 3",
+    "switch 2 port 38 was switched off at 01:02:03 UTC and owes an on: the switch poller switches it on at about "
+    "01:02:28 UTC unless it is switched on before. But its lease release did not finish: timed out after 75 s",
+])
+def test_a_release_that_went_wrong_fails_loud_with_poes_words_and_the_way_back_on(poe, words):
+    """poe's ReleaseFailed (fpgas.online-poe PR 53): the port is off and owes its on, but its lease release did not
+    finish or was not published, so the site would not count the cut. The command ends non-zero with poe's words,
+    and says how to switch the port on by hand."""
+    machine("80ba29ff33528664", "pi-sw2-p38")
+    poe.state["refuse"] = ReleaseFailed(words)
+    with pytest.raises(CommandError) as raised:
+        leave_off()
+    said = str(raised.value)
+    assert said.startswith("switched off, but the lease release went wrong: " + words)
+    assert said.endswith("\nto switch it on by hand: manage.py leave_port_off --switch 2 --port 38 --switch-on")
 
 
 def test_poes_port_errors_are_said(poe):
