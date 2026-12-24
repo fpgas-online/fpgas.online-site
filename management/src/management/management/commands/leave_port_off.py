@@ -101,7 +101,7 @@ class Command(BaseCommand):
         refused = refusal(switch, port, label)
         if refused:
             raise CommandError(f"nothing was sent to the switch: {refused}")
-        done = self._poe(lambda m: m.leave_off(switch, port, WHY))
+        done = self._poe(lambda m: m.leave_off(switch, port, WHY), on_line)
         finish = poe("owed").FINISH_AFTER
         self.stdout.write("\n".join((
             f"{label}, switch {switch} port {port}: the operator checked with the board tool, just before, that "
@@ -113,8 +113,11 @@ class Command(BaseCommand):
         )))
 
     @staticmethod
-    def _poe(call):
-        """`call`(snmp_switch.leave_off); a refusal or a switch that did not confirm as a CommandError."""
+    def _poe(call, on_line=None):
+        """`call`(snmp_switch.leave_off); a refusal or a switch that did not confirm as a CommandError. A port that was
+        switched off whose lease release did not finish, or whose record was not published (poe's ReleaseFailed: its
+        words say which, and when the poller switches it on), fails loud too: the site does not count it as a power
+        cut. The port is off, so the line that switches it on by hand is said (`on_line`)."""
         module = poe("leave_off")
         switches = poe("switches")
         try:
@@ -123,6 +126,9 @@ class Command(BaseCommand):
             raise CommandError(f"refused, nothing was sent to the switch: {e}") from e
         except module.SwitchFailed as e:
             raise CommandError(f"the switch did not confirm: {e}") from e
+        except module.ReleaseFailed as e:
+            by_hand = f"\nto switch it on by hand: {on_line}" if on_line else ""
+            raise CommandError(f"switched off, but the lease release went wrong: {e}{by_hand}") from e
         except switches.PoeNotABoardPort as e:
             raise CommandError(f"not a board's port: {e}") from e
         except (switches.PoeRequestError, switches.PoeConfigError) as e:
