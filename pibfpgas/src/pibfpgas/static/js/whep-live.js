@@ -71,6 +71,8 @@
   // The second player, once it is the picture, whose playlist has not grown for this long has lost the camera too:
   // fragments are about 0.9 s (fpgas.online-infra stream_server pib.conf.j2, hls_fragment 900ms).
   const SECOND_STALL_MS = 6000;
+  // The second player's seek behind the box, with no new frame since: its source again.
+  const SEEK_RETRY_MS = 10000;
   // Answers in a row from the receiver's getStats with no frame count (or failures) before the <video>'s own counter
   // is used instead.
   const STATS_MISSES = 3;
@@ -259,15 +261,22 @@
           gone.first = end;
         } else if (end !== null && end > gone.first + GROWN_S && !gone.seek) {
           // new video: to its live edge, still behind the box (until the seek lands it shows its old frame)
+          const seek = { from: null, seeked: false, at: Date.now() };
+          gone.seek = seek;
+          if (p.one) p.one("seeked", () => { seek.seeked = true; });
           if (p.liveTracker && p.liveTracker.seekToLiveEdge) p.liveTracker.seekToLiveEdge();
-          gone.seek = { from: null };
           gone.timer = setTimeout(second, FRAME_CHECK_MS);
           return;
+        } else if (gone.seek && Date.now() - gone.seek.at >= SEEK_RETRY_MS) {
+          // no new frame in all that time (a seek that never lands, a player that never moves): its source again
+          gone.seek = null;
+          gone.first = null;
+          fresh(p);
         } else if (gone.seek && !(p.seeking && p.seeking())) {
           const at = p.currentTime ? p.currentTime() : null;
-          // shown once it plays on from where its seek landed, or stays paused there (play() refused: the seeked
-          // frame is drawn); never while the seek is on its way
-          if (gone.seek.from !== null && at !== null && (at > gone.seek.from + GROWN_S || p.paused())) {
+          // shown once it plays on from where its seek landed, or, paused (play() refused), once a seek has landed
+          // and drawn its frame; never while the seek is on its way, nor on the frame src() loaded
+          if (gone.seek.from !== null && at !== null && (at > gone.seek.from + GROWN_S || (p.paused() && gone.seek.seeked))) {
             found();
             show(false);
             onSecond = { end: seekableEnd(p), seenAt: Date.now(), timer: setTimeout(watchSecond, SECOND_CHECK_MS) };
