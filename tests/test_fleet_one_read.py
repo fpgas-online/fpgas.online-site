@@ -121,6 +121,21 @@ def after_first_beat():
     beat(NEW)
 
 
+def silent_but_asking():
+    """A Pi silent for longer than MISSING_AFTER, its boot NEW unchecked, that the gateway ACKed 2 minutes ago: it is
+    asking for an address (asking_for_address), so "attention", not "missing" (found by the review of site PR 338)."""
+    send("registration", DOC)
+    beat(NEW)
+    old = timezone.now() - timedelta(hours=7)
+    Machine.objects.filter(serial=SERIAL).update(last_seen=old, last_beat=old)
+    m = Machine.objects.get(serial=SERIAL)
+    at = timezone.now() - timedelta(minutes=2)
+    GatewayRecord.objects.create(site="welland", kind="lease", switch=2, port=44, hostname="pi-sw2-p44",
+                                 mac="2c:cf:67:00:00:44", machine=m, at=at,
+                                 doc={"family": 4, "address": "10.21.2.44", "mac": "2c:cf:67:00:00:44",
+                                      "event": "add", "acked_at": at.isoformat()})
+
+
 def after_verifying():
     after_first_beat()
     event(NEW, "fpga-verifying")
@@ -140,7 +155,11 @@ def after_verifying():
      ("operational", True, "pass")),
     # a beat of the new boot's that comes before its first word reached the site: its registration mid-read
     (passed_then_cut, lambda: send("registration", DOC), ("unknown", False, "pass"), ("unknown", False, "pass")),
-], ids=["first-beat", "old-will-before-beat", "old-will-after-beat", "verifying", "verified", "registration"])
+    # a silent Pi the gateway still ACKs, that beats in the middle of a read: the ACK is compared with the last_seen
+    # of the same read
+    (silent_but_asking, lambda: beat(NEW), ("attention", False, ""), ("unknown", False, "")),
+], ids=["first-beat", "old-will-before-beat", "old-will-after-beat", "verifying", "verified", "registration",
+        "asking-then-beat"])
 def test_a_message_mid_read_gives_the_row_before_it_or_after_it_never_a_mix(setup, message, expect_before,
                                                                            expect_after):
     before, after, rows = every_boundary(message, setup)

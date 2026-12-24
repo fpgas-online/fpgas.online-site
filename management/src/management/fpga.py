@@ -507,7 +507,7 @@ def hosts(now=None, machines=None):
         else:
             checks[machine] = ("unknown", {}, ts)
     rows = []
-    asking = asking_for_address(machines, now)
+    asking = asking_for_address(machines, now, last_seen={pk: beat.last_seen for pk, beat in read.items()})
     for m in registered:
         state, detail, ts = checks.get(m.pk, ("", {}, None))
         found_none = state == "missing"  # a check that found no board has looked for every kind itself

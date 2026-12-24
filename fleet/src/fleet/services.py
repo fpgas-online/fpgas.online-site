@@ -585,7 +585,7 @@ CONDITIONS = (OPERATIONAL, ATTENTION, MISSING, UNKNOWN)
 ASKING_WITHIN = datetime.timedelta(minutes=10)
 
 
-def asking_for_address(machines=None, now=None):
+def asking_for_address(machines=None, now=None, last_seen=None):
     """{machine id: when} of the machines that have stopped checking in while the gateway still gives them an address,
     and when it last did (fpgas.online-infra#316). Such a Pi has power and a link, so it is not missing: it restarts
     over and over, or its start stops before the fleet agent runs, or it runs and only its agent has died. Nothing
@@ -596,10 +596,15 @@ def asking_for_address(machines=None, now=None):
     now = now or timezone.now()
     acks = _of(GatewayRecord.objects.filter(kind="lease", at__gte=now - ASKING_WITHIN, mac__isnull=False,
                                             machine__isnull=False, doc__acked_at__isnull=False)
-               .exclude(doc__acked_at=None)
-               .filter(at__gt=F("machine__last_seen") + CHECKED_IN_WITHIN), machines)
-    return dict(acks.order_by().values("machine_id").annotate(newest=Max("at"))
-                .values_list("machine_id", "newest"))
+               .exclude(doc__acked_at=None), machines)
+    # the newest ACK of each machine, compared with its last_seen here and not in SQL: `last_seen` ({machine id: when
+    # it was last heard}) is the caller's own read of the rows, so a beat committed in between cannot mix two states
+    # (site issue 331, the review of site PR 338). The newest ACK after last_seen + CHECKED_IN_WITHIN is there exactly
+    # when the newest ACK is after it. Without `last_seen`, each machine's comes with its ACK, in the same SELECT.
+    newest = acks.order_by().values("machine_id", "machine__last_seen").annotate(newest=Max("at"))
+    return {row["machine_id"]: row["newest"] for row in newest
+            if (seen := (last_seen.get(row["machine_id"]) if last_seen is not None else row["machine__last_seen"]))
+            is not None and row["newest"] > seen + CHECKED_IN_WITHIN}
 
 
 def condition(state, has_checked_in, last_seen, now=None, asking=False, restarting=False):
@@ -713,7 +718,7 @@ class Check:
 
 def fpga_reports(machines=None):
     """{machine id: (state, boards)} of each machine's FPGA boot check in the boot
-    it is running now, from one read of its events: `state` as fpga_states()
+    it is running now, from one read of its events (for the boot one read of its row saw): `state` as fpga_states()
     gives it, and `boards` the boards its `fpga-verified` event reported
     ([] while the check is running again, or when it named none).
 
