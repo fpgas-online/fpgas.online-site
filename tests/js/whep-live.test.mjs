@@ -631,6 +631,7 @@ test("failed trial tracks leave the second player playing, never reloaded", () =
     const states = [];
     for (let trial = 0; trial < 4; trial++) {
         page.track();  // a track that never moves, then ICE fails
+        page.moving = false;
         for (let i = 0; i < 10; i++) {
             page.player.edge += 1;
             page.advance(1000);
