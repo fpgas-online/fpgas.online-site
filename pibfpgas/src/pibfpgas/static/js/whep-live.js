@@ -150,7 +150,8 @@
     let answer = null; // {n, at, id}: the newest usable answer, the count and when it was asked for
     let misses = 0; // answers in a row with no count, or failures
     let unsettled = 0; // questions not yet answered: a getStats that never answers counts as missing too
-    let empties = 0; // answers with no video entry at all, since the track came
+    let empties = 0; // answers with no video entry at all, since the track came and before its first count
+    let counted = false; // the receiver has answered with a count: an empty report from then on is a miss
     let noStats = false;
     let frames = null; // the frame count at the last check, and when it last moved
     let movedAt = null;
@@ -321,12 +322,13 @@
         });
         // no video entry yet: no packet has come (ontrack comes before the connection); not a miss until
         // EMPTY_MISSES such answers, so a slow connection does not give stats up
-        if (!entry && ++empties < EMPTY_MISSES) return;
+        if (!entry && !counted && ++empties < EMPTY_MISSES) return;
         if (n === null) {
           miss(from);
           return;
         }
         misses = 0;
+        counted = true;
         if (id > staleTo && (!answer || id > answer.id)) answer = { n, at, id };
       }, () => {
         if (from !== receiver) return;
@@ -371,6 +373,7 @@
         movedAt = got.at;
         moves += 1;
         if (moves < 2) return;
+        everTrack = true; // the live view has shown a picture: its loss is "no picture since"
         if (!liveOk) {
           liveOk = true;
           offerLive();
@@ -443,8 +446,9 @@
           misses = 0;
           unsettled = 0;
           empties = 0;
+          counted = false;
           noStats = false;
-          haveTrack = everTrack = true;
+          haveTrack = true; // everTrack only once its picture moves: a black track was never a picture
           // a new track has its full STALL_MS from now; behind the box or the second player it is shown only once
           // its frames move
           frames = null;
