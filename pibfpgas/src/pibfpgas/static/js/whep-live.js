@@ -68,6 +68,9 @@
   // grows, so it is live; the gateway keeps a dead camera's last playlist, unchanged (site issue 333).
   const SECOND_CHECK_MS = 2000;
   const GROWN_S = 0.5;
+  // The second player, once it is the picture, whose playlist has not grown for this long has lost the camera too:
+  // fragments are about 0.9 s (fpgas.online-infra stream_server pib.conf.j2, hls_fragment 900ms).
+  const SECOND_STALL_MS = 6000;
 
   function utc(ms) {
     return new Date(ms).toISOString().slice(11, 19);
@@ -130,16 +133,26 @@
     let haveTrack = false;
     let everTrack = false;
     let wantLive = true; // user intent; rewind button flips it
-    let frames = null; // the live view's frame counter at its last check, and when it last moved
+    // The live view is judged by its receiver's count of frames received (getStats, inbound-rtp framesReceived): it
+    // counts what arrives whether the view is shown or not, in a hidden tab too. Without getStats, by the <video>'s own
+    // counter, which a browser may stop in a hidden tab: a hidden tab is then not judged.
+    let receiver = null;
+    let received = null; // the receiver's last answer: one check behind, as getStats answers with a promise
+    let frames = null; // the frame count at the last check, and when it last moved
     let movedAt = null;
-    let moves = 0; // checks in a row at which the frame counter moved: a picture is back only after 2
+    let judgeFrom = null; // without receiver stats: when the tab was last seen hidden
+    let moves = 0; // checks in a row at which the count moved: a picture is back only after 2
+    let liveOk = false; // the live view's track moves: "live" may be offered
     let gone = null; // while the live view has no picture: {box, since, cut, first, started, timer}
     // After a loss, the second player found live is the picture (site issue 333 review): the live view's failures do
-    // not bring the box back while it plays; a new track of the live view is shown on trial, and the second player
-    // comes back, from its live edge, if that track does not move for STALL_MS. A new power cut is a new loss.
-    let onSecond = false;
+    // not bring the box back while it plays, a new track of the live view is judged behind it and shown only once it
+    // moves, and a second player whose playlist stops growing brings the box back. A new power cut is a new loss.
+    let onSecond = null; // {end, seenAt, timer}: its seekable end and when that last grew
     let pausedByUs = false; // the second player was paused behind the live view by this script, not by a visitor
 
+    function offerLive() {
+      if (!wrap.classList.contains("whep-active")) liveBtn.hidden = !liveOk;
+    }
     function show(live) {
       const p = hlsPlayer();
       if (live && haveTrack) {
@@ -154,7 +167,7 @@
       } else {
         wrap.classList.remove("whep-active");
         hlsBox().style.display = "";
-        liveBtn.hidden = !haveTrack; // only offer "live" if it works
+        liveBtn.hidden = !liveOk; // only offer "live" if its picture moves
         // the player this script paused starts again from its live edge; one a visitor paused stays paused
         if (p && p.paused() && pausedByUs) fresh(p);
         pausedByUs = false;
@@ -163,16 +176,18 @@
 
     // The live view's picture is gone: the box over it, the live view kept where the visitor wanted it, and the
     // second player tried afresh in the background. A cause only from the page (cut), and the box's words are given
-    // to a screen reader once: a cause learned later is written with the live region off.
+    // to a screen reader once: a cause learned later is written with the live region off. `since`: when the picture
+    // was last seen to move, by whichever view showed it.
     function words() {
       return `Camera reconnecting: no picture since ${utc(gone.since)} UTC` +
         (gone.cut ? `; the board's power was cut at ${gone.cut} UTC` : "");
     }
-    function lose(cut) {
+    function lose(cut, since) {
       if (!everTrack || !wantLive) return;
       if (onSecond) {
         if (!cut) return; // the second player is the picture: the live view's failures change nothing
-        onSecond = false;
+        since = onSecond.seenAt;
+        leaveSecond();
       }
       if (gone) {
         if (cut && !gone.cut) {
@@ -182,10 +197,11 @@
         }
         return;
       }
-      // frames decoded before the box count for nothing: a picture is back only once the counter moves from here
-      frames = haveTrack ? frameCount() : null;
+      // frames counted before the box count for nothing: a picture is back only once the count moves from here
+      frames = haveTrack ? sample() : null;
       moves = 0;
-      gone = { box: document.createElement("div"), since: movedAt === null ? Date.now() : movedAt,
+      gone = { box: document.createElement("div"),
+               since: since !== undefined && since !== null ? since : movedAt === null ? Date.now() : movedAt,
                cut: cut || null, first: null, started: false, timer: null };
       // "no-picture" as no-picture.js's own box: the same element to a reader of the page (e2e-tests issue 104)
       gone.box.className = "no-picture whep-gone";
@@ -203,6 +219,10 @@
       gone.box.remove();
       gone = null;
     }
+    function seekableEnd(p) {
+      const range = p && p.seekable ? p.seekable() : null;
+      return range && range.length ? range.end(range.length - 1) : null;
+    }
     // The second player behind the box: started afresh once video.js has set it up, then shown once its playlist
     // grows, at its live edge.
     function second() {
@@ -214,36 +234,73 @@
         pausedByUs = false;
         fresh(p);
       } else if (p) {
-        const range = p.seekable ? p.seekable() : null;
-        const end = range && range.length ? range.end(range.length - 1) : null;
+        const end = seekableEnd(p);
         if (end !== null && gone.first === null) {
           gone.first = end;
         } else if (end !== null && end > gone.first + GROWN_S) {
           found();
-          onSecond = true;
           if (p.liveTracker && p.liveTracker.seekToLiveEdge) p.liveTracker.seekToLiveEdge();
           show(false);
+          onSecond = { end, seenAt: Date.now(), timer: setTimeout(watchSecond, SECOND_CHECK_MS) };
           return;
         }
       }
       gone.timer = setTimeout(second, SECOND_CHECK_MS);
     }
+    // While the second player is the picture: a playlist that has stopped growing is a picture lost again.
+    function watchSecond() {
+      if (!onSecond) return;
+      const now = Date.now();
+      const end = seekableEnd(hlsPlayer());
+      if (end !== null && end > onSecond.end + GROWN_S) {
+        onSecond.end = end;
+        onSecond.seenAt = now;
+      } else if (now - onSecond.seenAt >= SECOND_STALL_MS) {
+        const since = onSecond.seenAt;
+        leaveSecond();
+        lose(null, since);
+        return;
+      }
+      onSecond.timer = setTimeout(watchSecond, SECOND_CHECK_MS);
+    }
+    function leaveSecond() {
+      if (!onSecond) return;
+      clearTimeout(onSecond.timer);
+      onSecond = null;
+    }
     function frameCount() {
       const quality = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
       return quality && typeof quality.totalVideoFrames === "number" ? quality.totalVideoFrames : video.currentTime;
     }
-    // Every FRAME_CHECK_MS while the live view is what the visitor asked for and has its track: a frame counter that
-    // has not moved for STALL_MS is a lost picture, and one that moves at 2 checks in a row is a picture back. A hidden
-    // tab is not judged: a browser may stop decoding there.
+    const byStats = () => Boolean(receiver && receiver.getStats);
+    function sample() {
+      if (!byStats()) return frameCount();
+      receiver.getStats().then((report) => {
+        report.forEach((s) => {
+          if (s.type !== "inbound-rtp" || (s.kind || s.mediaType) !== "video") return;
+          const n = typeof s.framesReceived === "number" ? s.framesReceived : s.framesDecoded;
+          if (typeof n === "number") received = n;
+        });
+      }, () => { /* no answer: the count stays as it was */ });
+      return received;
+    }
+    // Every FRAME_CHECK_MS while the live view has its track: a count that has not moved for STALL_MS is a lost
+    // picture, and one that moves at 2 checks in a row is a picture back.
     function check() {
       const now = Date.now();
-      if (document.visibilityState === "hidden" || !haveTrack || !wantLive) {
+      if (!haveTrack) {
         frames = null;
         moves = 0;
-        if (document.visibilityState === "hidden") movedAt = now;
         return;
       }
-      const count = frameCount();
+      if (!byStats() && document.visibilityState === "hidden") {
+        frames = null;
+        moves = 0;
+        judgeFrom = now;
+        return;
+      }
+      const count = sample();
+      if (count === null || count === undefined) return;
       if (frames === null) {
         frames = count;
         if (movedAt === null) movedAt = now;
@@ -253,27 +310,32 @@
         frames = count;
         movedAt = now;
         moves += 1;
-        if (moves >= 2 && gone) {
+        if (moves < 2) return;
+        if (!liveOk) {
+          liveOk = true;
+          offerLive();
+        }
+        if (wantLive && gone) {
           found();
           show(true);
-        } else if (moves >= 2 && onSecond) {
-          onSecond = false; // the live view's new track moves: it is the picture again
+        } else if (wantLive && onSecond) {
+          leaveSecond(); // the live view's new track moves: it is the picture again
           show(true);
         }
         return;
       }
       moves = 0;
-      if (now - movedAt < STALL_MS) return;
-      if (onSecond) {
-        if (wrap.classList.contains("whep-active")) show(false); // the trial track does not move: back to the second
-      } else if (!gone) {
-        lose(null);
+      if (now - Math.max(movedAt, judgeFrom || 0) < STALL_MS) return;
+      if (liveOk) {
+        liveOk = false;
+        offerLive();
       }
+      if (wantLive && !onSecond && !gone) lose(null);
     }
     setInterval(check, FRAME_CHECK_MS);
 
-    rewindBtn.addEventListener("click", () => { wantLive = false; onSecond = false; found(); show(false); });
-    liveBtn.addEventListener("click", () => { wantLive = true; onSecond = false; show(true); });
+    rewindBtn.addEventListener("click", () => { wantLive = false; leaveSecond(); found(); show(false); });
+    liveBtn.addEventListener("click", () => { wantLive = true; leaveSecond(); show(true); });
 
     let errors = 0;
     let reader = null;
@@ -290,8 +352,13 @@
           // eventually instead of polling a 404 forever.
           haveTrack = false;
           frames = null;
+          moves = 0;
+          if (liveOk) {
+            liveOk = false;
+            offerLive();
+          }
           if (onSecond) {
-            if (wrap.classList.contains("whep-active")) show(false); // a trial track failed: the second player
+            // the second player is the picture: a failed trial changes nothing
           } else if (everTrack && wantLive) {
             lose(null); // a view that worked keeps retrying: the camera comes back
           } else {
@@ -308,12 +375,16 @@
             evt.receiver.jitterBufferTarget = 50;
           } catch (e) { /* not supported everywhere */ }
           video.srcObject = evt.streams[0];
+          receiver = evt.receiver || null;
+          received = null;
           haveTrack = everTrack = true;
-          // a new track has its full STALL_MS from now; the box, if up, goes once its frames move
+          // a new track has its full STALL_MS from now; behind the box or the second player it is shown only once
+          // its frames move
           frames = null;
           moves = 0;
           movedAt = Date.now();
-          if (gone) return;
+          judgeFrom = null;
+          if (gone || onSecond) return;
           show(wantLive);
         },
       });
@@ -324,10 +395,11 @@
       haveTrack = false;
       frames = null;
       moves = 0;
+      liveOk = false;
+      offerLive();
       if (toLive) wantLive = true;
       if (onSecond && wantLive) {
         // the second player is the picture: it stays until the new reader's track moves
-        if (wrap.classList.contains("whep-active")) show(false);
       } else if (everTrack && wantLive) {
         lose(null); // the box until the new reader's picture moves, never the second player as it was
       } else if (!wantLive) {
