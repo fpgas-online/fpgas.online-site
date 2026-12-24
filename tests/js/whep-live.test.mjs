@@ -182,9 +182,10 @@ function loadPage({ withPlayer = true } = {}) {
     page.statsDelay = 0;          // how late an answer comes, in ms after the next turn of the clock
     page.statsOffset = 1000;      // the receiver's count is not the <video>'s: another scale
     page.statsEmptyUntil = 0;     // before this time the report has no inbound-rtp entry (no packet yet)
+    page.statsEmptyFrom = Infinity;  // from this time on the entry is gone again
     // `stats: "never"`: requests that never settle. An audio track's receiver reports audio only, in its own stream.
     page.track = ({ stats = true, kind = "video" } = {}) => {
-        const answer = () => (page.now < page.statsEmptyUntil ? new Map()
+        const answer = () => (page.now < page.statsEmptyUntil || page.now >= page.statsEmptyFrom ? new Map()
             : new Map([["in", kind === "audio" ? { type: "inbound-rtp", kind: "audio", packetsReceived: 9 }
                 : stats === "no-count" ? { type: "inbound-rtp", kind: "video" }
                 : { type: "inbound-rtp", kind: "video", framesDecoded: page.video.frames + page.statsOffset,
@@ -807,4 +808,23 @@ test("after an audio track the video's receiver still judges a hidden tab", () =
     page.moving = false;
     page.advance(8000);
     assert.ok(page.box(), "only the video's receiver counts frames in a hidden tab");
+});
+
+test("a track whose picture never moved was never a picture: its failure shows the second player, with no box", () => {
+    const page = loadPage();
+    page.track();
+    page.moving = false;  // ICE never connects: a black view
+    page.advance(5000);
+    page.error();
+    assert.equal(page.box(), null, "no \"no picture since\": there never was one");
+    assert.ok(page.secondShown() && !page.liveShown());
+});
+
+test("a counting track whose report loses its video entry is judged within seconds, not after twenty answers", () => {
+    const page = watching(38000);
+    page.statsEmptyFrom = page.now;
+    page.moving = false;
+    page.advance(8000);
+    assert.ok(page.box());
+    assert.match(page.box().textContent, /since 19:01:40 UTC$/);
 });
