@@ -74,6 +74,8 @@
   // Answers in a row from the receiver's getStats with no frame count (or failures) before the <video>'s own counter
   // is used instead.
   const STATS_MISSES = 3;
+  // Answers with no inbound video entry at all (before the first packet) before they count as misses: 20 s of checks.
+  const EMPTY_MISSES = 20;
 
   function utc(ms) {
     return new Date(ms).toISOString().slice(11, 19);
@@ -148,6 +150,7 @@
     let answer = null; // {n, at, id}: the newest usable answer, the count and when it was asked for
     let misses = 0; // answers in a row with no count, or failures
     let unsettled = 0; // questions not yet answered: a getStats that never answers counts as missing too
+    let empties = 0; // answers with no video entry at all, since the track came
     let noStats = false;
     let frames = null; // the frame count at the last check, and when it last moved
     let movedAt = null;
@@ -307,12 +310,18 @@
       receiver.getStats().then((report) => {
         if (from !== receiver) return;
         unsettled -= 1;
+        if (noStats) return; // given up: the <video>'s counter is on another scale
         let n = null;
+        let entry = false;
         report.forEach((s) => {
           if (s.type !== "inbound-rtp" || (s.kind || s.mediaType) !== "video") return;
+          entry = true;
           const count = typeof s.framesDecoded === "number" ? s.framesDecoded : s.framesReceived;
           if (typeof count === "number") n = count;
         });
+        // no video entry yet: no packet has come (ontrack comes before the connection); not a miss until
+        // EMPTY_MISSES such answers, so a slow connection does not give stats up
+        if (!entry && ++empties < EMPTY_MISSES) return;
         if (n === null) {
           miss(from);
           return;
@@ -433,6 +442,7 @@
           answer = null;
           misses = 0;
           unsettled = 0;
+          empties = 0;
           noStats = false;
           haveTrack = everTrack = true;
           // a new track has its full STALL_MS from now; behind the box or the second player it is shown only once
