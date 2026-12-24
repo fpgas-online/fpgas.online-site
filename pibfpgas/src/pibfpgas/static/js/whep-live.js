@@ -247,8 +247,9 @@
     }
     // The second player behind the box: started afresh once video.js has set it up, then shown once its playlist
     // grows, at its live edge. It must be started (src() and play()) before its growth is read: in real Chrome a
-    // paused live player keeps refreshing its playlist only if it has played; one paused before its first play loads
-    // the playlist once and stops (site PR 334's browser check, 25 Dec 2026; site issue 335).
+    // paused live player was seen to keep refreshing its playlist only if it had played; ones paused before their
+    // first play loaded the playlist once and stopped (3 runs against 4 in site PR 334's browser check, 25 Dec 2026;
+    // site issue 335).
     function second() {
       if (!gone) return;
       gone.timer = null;
