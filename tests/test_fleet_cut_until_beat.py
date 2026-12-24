@@ -197,3 +197,24 @@ def test_run_51633775863s_row_sequence_never_reads_attention_or_offered_before_t
     assert all(r[0] == "unknown" and not r[1] and not r[3] for r in seen), seen
     event(NEW, "fpga-verified", PASS)
     assert row() == ("operational", True, "pass", True)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_migration_adds_an_empty_last_beat_and_goes_back():
+    """0012 only adds the column: existing rows get None (the fallback to last_seen), nothing is guessed; back to 0011
+    the column goes and the rows stay."""
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    send("registration", DOC)
+    beat(OLD)
+    try:
+        MigrationExecutor(connection).migrate([("fleet", "0011_board_hold")])
+        with connection.cursor() as cursor:
+            columns = [c.name for c in connection.introspection.get_table_description(cursor, "fleet_machine")]
+        assert "last_beat" not in columns and "last_seen" in columns
+    finally:
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes("fleet"))
+    m = Machine.objects.get(serial=SERIAL)
+    assert m.last_beat is None, "after the way back and forth the column is new: no beat recorded, no value guessed"
+    assert m.last_seen is not None and m.last_boot_id == OLD
