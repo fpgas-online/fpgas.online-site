@@ -1,89 +1,452 @@
-// The live view (pibfpgas static/js/whep-live.js): it starts again when a page asks for it. Run with `node --test`;
-// the page and the reader are small fakes.
+// Behaviour tests for pibfpgas/static/js/whep-live.js, run with `node --test`.
+//
+// whep-live.js is a browser script, so it is loaded into a vm context with just enough of a browser around it: one
+// board's camera (the live view's <div class="whep-live"> and the video.js player beside it), a fake video.js player
+// that records what it is told, a fake MediaMTXWebRTCReader whose errors and tracks each test chooses, a frame counter
+// on the live view's <video>, and a clock and timers that only move when a test advances them (site issue 333).
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 
-const SOURCE = readFileSync(new URL("../../pibfpgas/src/pibfpgas/static/js/whep-live.js", import.meta.url), "utf8");
+const here = dirname(fileURLToPath(import.meta.url));
+const SCRIPT = join(here, "..", "..", "pibfpgas", "src", "pibfpgas", "static", "js", "whep-live.js");
+const ID = "video-player44";
+const STREAM = "https://site.example/live/pi-sw2-p44.m3u8";
+const SOURCES = [{ src: STREAM, type: "application/x-mpegURL" }];
+const T0 = Date.UTC(2026, 11, 24, 19, 1, 2);  // run 51647102565: the page opened about 19:01:02 UTC
 
-// a board page with one HLS player and its live view; `readers` are the WebRTC readers made so far
-function page() {
-  const readers = [];
-  const element = () => {
-    const classes = new Set();
-    const heard = {};
-    return {
-      style: {}, dataset: {}, hidden: false, children: [], closest: () => null,
-      appendChild(child) { this.children.push(child); },
-      addEventListener(name, f) { heard[name] = f; },
-      click() { heard.click(); },
-      play: () => Promise.resolve(),
-      classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
-    };
-  };
-  const hls = Object.assign(element(), { id: "video-player7", parentElement: element() });
-  const wrap = Object.assign(element(), { dataset: { hlsId: "video-player7", whepUrl: "/cam/pi/whep" } });
-  const window = { location: { href: "https://example.test/fpgas/pi.html" }, addEventListener() {} };
-  vm.runInNewContext(SOURCE, {
-    window, URL, getComputedStyle: () => ({ position: "relative" }),
-    document: {
-      readyState: "complete", head: element(), createElement: element,
-      getElementById: (id) => (id === hls.id ? hls : null), querySelectorAll: () => [wrap],
-    },
-    MediaMTXWebRTCReader: class {
-      constructor(conf) { Object.assign(this, { conf, closed: false }); readers.push(this); }
-      close() { this.closed = true; }
-    },
-  });
-  const track = (reader, name) => reader.conf.onTrack({ receiver: {}, streams: [name] });
-  return { readers, track, hls, window, video: wrap.children[0], rewind: wrap.children[1], live: () => wrap.classList.contains("whep-active") };
+class Element {
+    constructor(page, tag, attrs = {}) {
+        this.page = page;
+        this.tagName = tag.toUpperCase();
+        this.attrs = { ...attrs };
+        this.children = [];
+        this.parentNode = null;
+        this.style = {};
+        this.hidden = false;
+        this.listeners = {};
+        this.texts = [];  // [text, aria-live when it was written]: what a screen reader was given to say
+        this._text = "";
+        const el = this;
+        this.classList = {
+            contains: (name) => (el.attrs.class || "").split(" ").includes(name),
+            add: (name) => {
+                if (!el.classList.contains(name)) el.attrs.class = `${el.attrs.class || ""} ${name}`.trim();
+            },
+            remove: (name) => {
+                el.attrs.class = (el.attrs.class || "").split(" ").filter((c) => c && c !== name).join(" ");
+            },
+        };
+    }
+
+    get textContent() { return this._text; }
+    set textContent(value) {
+        this._text = String(value);
+        this.texts.push([this._text, this.getAttribute("aria-live")]);
+    }
+    get id() { return this.attrs.id || ""; }
+    get className() { return this.attrs.class || ""; }
+    set className(value) { this.attrs.class = value; }
+    get parentElement() { return this.parentNode; }
+    get dataset() {
+        const data = {};
+        for (const [key, value] of Object.entries(this.attrs)) {
+            if (key.startsWith("data-")) data[key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
+        }
+        return data;
+    }
+    getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
+    setAttribute(name, value) { this.attrs[name] = String(value); }
+    appendChild(child) {
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+    }
+    remove() {
+        if (!this.parentNode) return;
+        this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+        this.parentNode = null;
+    }
+    closest() { return null; }
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+    click() { (this.listeners.click || []).forEach((fn) => fn({})); }
 }
 
-test("a live view that gave up is started again by the page", () => {
-  const p = page();
-  p.track(p.readers[0], "before");
-  for (let i = 0; i < 10; i++) p.readers[0].conf.onError();
-  assert.deepEqual([p.live(), p.readers[0].closed], [false, true], "the board was away for too long");
-  assert.equal(p.window.whepLive.restart("video-player7"), true);
-  assert.equal(p.readers.length, 2);
-  p.track(p.readers[1], "after");
-  assert.deepEqual([p.live(), p.video.srcObject, p.hls.style.display], [true, "after", "none"]);
+// The live view's <video>: a frame counter the test moves, as Chrome's getVideoPlaybackQuality() does.
+function liveVideo(el, page) {
+    el.frames = 0;
+    el.muted = false;
+    el.getVideoPlaybackQuality = () => ({ totalVideoFrames: el.frames });
+    el.play = () => { page.livePlays += 1; return Promise.resolve(); };
+    return el;
+}
+
+// The video.js player beside it. `edge`: the end of its seekable range (the playlist's newest fragment); `at`: where
+// it plays; a pause keeps `at` where it was, and a play() resumes there, as a paused live player does.
+function fakePlayer(page) {
+    const p = {
+        calls: [],
+        isPaused: false,
+        edge: 600,
+        at: 597,
+        paused: () => p.isPaused,
+        pause: () => { p.calls.push("pause"); p.isPaused = true; },
+        play: () => { p.calls.push(`play@${p.at}`); p.isPaused = false; return Promise.resolve(); },
+        src: (sources) => { p.calls.push(["src", sources]); p.at = p.edge - 3; },
+        currentSources: () => SOURCES,
+        seekable: () => ({ length: 1, start: () => p.edge - 600, end: () => p.edge }),
+        liveTracker: { seekToLiveEdge: () => { p.calls.push("live-edge"); p.at = p.edge; } },
+    };
+    page.player = p;
+    return p;
+}
+
+function loadPage({ withPlayer = true } = {}) {
+    const page = { now: T0, timers: [], readers: [], livePlays: 0, player: null };
+    const doc = {
+        readyState: "complete",
+        head: new Element(page, "head"),
+        body: new Element(page, "body"),
+        byId: new Map(),
+        createElement: (tag) => {
+            const el = new Element(page, tag);
+            return tag === "video" ? liveVideo(el, page) : el;
+        },
+        getElementById: (id) => doc.byId.get(id) || null,
+        querySelectorAll: (selector) => (selector === ".whep-live[data-whep-url]" ? [page.wrap] : []),
+        addEventListener: () => {},
+    };
+    const camera = doc.body.appendChild(new Element(page, "div", { class: "camera" }));
+    page.wrap = camera.appendChild(new Element(page, "div",
+        { class: "whep-live", "data-whep-url": "/cam/pi-sw2-p44/whep", "data-hls-id": ID }));
+    page.hls = camera.appendChild(new Element(page, "div", { id: ID, class: "video-js",
+        "data-setup": JSON.stringify({ liveui: true, sources: SOURCES }) }));
+    doc.byId.set(ID, page.hls);
+    if (withPlayer) fakePlayer(page);
+
+    class Reader {
+        constructor(conf) {
+            this.conf = conf;
+            this.closed = false;
+            page.readers.push(this);
+        }
+        close() { this.closed = true; }
+    }
+    class FakeDate extends Date {
+        constructor(...args) {
+            if (args.length) super(...args);
+            else super(page.now);
+        }
+        static now() { return page.now; }
+    }
+    let nextTimer = 1;
+    const later = (fn, ms, every) => {
+        const id = nextTimer++;
+        page.timers.push({ id, fn, at: page.now + Math.max(0, ms || 0), every: every ? Math.max(1, ms) : 0 });
+        return id;
+    };
+    const cancel = (id) => { page.timers = page.timers.filter((t) => t.id !== id); };
+    const window = {
+        location: { href: "https://site.example/fpgas/pi-sw2-p44.html" },
+        addEventListener: () => {},
+        videojs: { getPlayer: (id) => (id === ID ? page.player : null) },
+    };
+    const context = vm.createContext({
+        window, document: doc, console, URL, JSON, Math, Promise, Array, Object, Number, String, Map, Set,
+        Date: FakeDate,
+        MediaMTXWebRTCReader: Reader,
+        getComputedStyle: () => ({ position: "relative" }),
+        setTimeout: (fn, ms) => later(fn, ms, false),
+        clearTimeout: cancel,
+        setInterval: (fn, ms) => later(fn, ms, true),
+        clearInterval: cancel,
+    });
+    window.window = window;
+    vm.runInContext(readFileSync(SCRIPT, "utf8"), context, { filename: SCRIPT });
+
+    page.window = window;
+    page.video = page.wrap.children.find((c) => c.tagName === "VIDEO");
+    page.reader = () => page.readers[page.readers.length - 1];
+    // The live view gets its track: a picture that moves from then on, one frame per 1/6 s (the camera's 6 fps).
+    page.track = () => {
+        page.reader().conf.onTrack({ receiver: {}, streams: [{ id: "stream" }] });
+        page.moving = true;
+    };
+    page.moving = false;
+    // Moves the clock on, firing timers in order; while the picture moves its frame counter moves with the clock.
+    page.advance = (ms) => {
+        const end = page.now + ms;
+        for (;;) {
+            page.timers.sort((a, b) => a.at - b.at || a.id - b.id);
+            const next = page.timers[0];
+            const step = next && next.at <= end ? next.at : end;
+            if (page.moving) page.video.frames += Math.floor((step - page.now) * 6 / 1000);
+            page.now = step;
+            if (!next || next.at > end) break;
+            if (next.every) next.at += next.every;
+            else page.timers.shift();
+            next.fn();
+        }
+    };
+    page.error = () => page.reader().conf.onError("peer connection closed, retrying in some seconds");
+    page.box = () => page.wrap.children.find((c) => c.classList.contains("whep-gone")) || null;
+    page.liveShown = () => page.wrap.classList.contains("whep-active");
+    page.secondShown = () => page.hls.style.display !== "none";
+    return page;
+}
+
+// The live view has been showing since the page opened: the second player was playing, then paused behind it.
+function watching(ms = 1000, opts) {
+    const page = loadPage(opts);
+    page.track();
+    page.advance(ms);
+    assert.ok(page.liveShown() && !page.secondShown(), "the live view is the picture");
+    assert.ok(page.player.isPaused, "the second player waits, paused, behind it");
+    return page;
+}
+
+// Every play() of the second player came after a src() that put it at its live edge: none resumed where it paused.
+function neverResumed(p) {
+    let fresh = false;
+    for (const call of p.calls) {
+        if (Array.isArray(call) && call[0] === "src") fresh = true;
+        else if (call === "pause") fresh = false;
+        else if (typeof call === "string" && call.startsWith("play@")) {
+            assert.ok(fresh, `the second player resumed where it was paused: ${JSON.stringify(p.calls)}`);
+        }
+    }
+}
+
+test("a camera that is fine changes nothing: the live view shows, the second player waits and is never touched", () => {
+    const page = watching();
+    const before = page.player.calls.length;
+    page.advance(10 * 60 * 1000);
+    assert.ok(page.liveShown() && !page.secondShown());
+    assert.equal(page.box(), null, "no box over a moving picture");
+    assert.equal(page.player.calls.length, before, "the paused second player is not told anything");
+    assert.equal(page.readers.length, 1, "one reader, never restarted");
 });
 
-test("a frozen live picture is replaced, and the old reader says nothing any more", () => {
-  const p = page();
-  p.track(p.readers[0], "frozen");
-  p.window.whepLive.restart("video-player7");
-  assert.deepEqual([p.readers[0].closed, p.live()], [true, false], "the other player until there is a new picture");
-  p.track(p.readers[1], "new");
-  p.readers[0].conf.onError();
-  p.track(p.readers[0], "frozen");
-  assert.deepEqual([p.live(), p.video.srcObject], [true, "new"]);
+test("a live view that delivers no new frame for 3 s shows camera reconnecting over the frozen frame", () => {
+    const page = watching(38000);
+    page.moving = false;  // 19:01:40: the camera stops
+    page.advance(2000);
+    assert.equal(page.box(), null, "two seconds without a frame is not yet a loss");
+    page.advance(1500);
+    const box = page.box();
+    assert.ok(box, "the frozen frame is covered");
+    assert.equal(box.textContent, "Camera reconnecting: no picture since 19:01:40 UTC");
+    assert.ok(page.liveShown() && !page.secondShown(), "the second player is not shown in its place");
 });
 
-test("after a rewind the button leads back to the live picture", () => {
-  const p = page();
-  p.track(p.readers[0], "a");
-  p.rewind.click();
-  assert.equal(p.live(), false);
-  p.window.whepLive.restart("video-player7");
-  p.track(p.readers[1], "b");
-  assert.equal(p.live(), true);
+test("a lost live view shows camera reconnecting, not the second player's paused picture", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.advance(24000);  // about 19:02:05: WebRTC says failed
+    page.error();
+    assert.ok(page.box(), "the box stays");
+    assert.ok(!page.secondShown(), "the second player is not shown");
+    neverResumed(page.player);
 });
 
-test("a board that is back leaves a visitor in the rewind", () => {
-  const p = page();
-  p.track(p.readers[0], "a");
-  p.rewind.click();
-  p.window.whepLive.restart("video-player7", false);
-  p.track(p.readers[1], "b");
-  assert.equal(p.live(), false);
+test("the second player is given its source again, never resumed where it was paused", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(60000);
+    neverResumed(page.player);
+    assert.ok(page.player.calls.some((c) => Array.isArray(c) && c[0] === "src" && c[1][0].src === STREAM),
+        "it is given the page's own source, video.js's set-source path");
 });
 
-test("a page without a live view, or one that never had a picture, is told so", () => {
-  const p = page();
-  assert.equal(p.window.whepLive.restart("video-player8"), false);
-  assert.equal(p.window.whepLive.restart("video-player7"), false);
-  assert.equal(p.readers.length, 2, "and it tries again all the same");
+test("a page open for nine minutes still shows no video from before the cut: the rewind buffer is far behind", () => {
+    const page = watching(9 * 60 * 1000);
+    page.player.at = 60;  // paused nine minutes ago, 540 s behind the edge of a 600 s window
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(90000);
+    neverResumed(page.player);
+    assert.ok(!page.secondShown(), "a playlist that does not grow is never shown");
+    assert.ok(page.box());
+});
+
+test("the second player replaces the box only once its playlist grows, and at its live edge", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(30000);
+    assert.ok(!page.secondShown(), "the gateway's playlist ends at the cut: nothing new to show");
+    page.player.edge += 2;  // the first new fragments
+    page.advance(2000);
+    page.player.edge += 2;
+    page.advance(2000);
+    assert.ok(page.secondShown(), "its playlist grows: it is live");
+    assert.equal(page.box(), null);
+    assert.ok(page.player.calls.includes("live-edge"));
+    assert.equal(page.player.at, page.player.edge);
+});
+
+test("the live view comes back with the stream and the box goes once its picture moves", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(20000);
+    page.track();
+    page.moving = false;
+    page.advance(500);
+    assert.ok(page.box(), "a track with no frame yet is not a picture");
+    page.moving = true;
+    page.advance(2000);
+    assert.equal(page.box(), null);
+    assert.ok(page.liveShown() && !page.secondShown());
+    assert.ok(page.player.isPaused, "the second player waits again");
+});
+
+test("a live view that worked keeps retrying after ten errors and comes back with the stream", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.advance(4000);
+    for (let i = 0; i < 12; i++) {
+        page.error();
+        page.advance(12000);
+    }
+    assert.equal(page.reader().closed, false, "it keeps trying");
+    page.track();
+    page.advance(2000);
+    assert.equal(page.box(), null);
+    assert.ok(page.liveShown());
+});
+
+test("a host that never delivered a track still stops retrying after ten errors and keeps the second player", () => {
+    const page = loadPage();
+    for (let i = 0; i < 9; i++) page.error();
+    assert.equal(page.reader().closed, false);
+    page.error();
+    assert.equal(page.reader().closed, true);
+    assert.ok(page.secondShown() && !page.liveShown());
+    assert.equal(page.box(), null, "a host with no live view has no reconnecting box");
+});
+
+test("a host that never had a live view falls back to the second player at its live edge", () => {
+    const page = loadPage();
+    page.player.isPaused = true;  // autoplay refused, or paused by a visitor
+    page.player.at = 12;
+    page.error();
+    neverResumed(page.player);
+    assert.ok(page.secondShown());
+});
+
+test("a power cut on the status socket shows camera reconnecting at once and says so", () => {
+    const page = watching(38000);
+    page.window.whepLive.cut(ID, "19:01:41");
+    const box = page.box();
+    assert.ok(box, "at once, before the frame counter could notice");
+    assert.equal(box.textContent,
+        "Camera reconnecting: no picture since 19:01:40 UTC; the board's power was cut at 19:01:41 UTC");
+});
+
+test("the box names no cause it was not told: without the status socket's word it says only since when", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(60000);
+    assert.doesNotMatch(page.box().textContent, /power|cut|restart/i);
+});
+
+test("the box is announced to a screen reader once, not on every check", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.advance(4000);
+    const box = page.box();
+    assert.equal(box.getAttribute("role"), "status");
+    page.advance(60000);
+    page.error();
+    page.advance(60000);
+    page.window.whepLive.cut(ID, "19:01:41");  // a cause learned later
+    page.advance(60000);
+    const announced = box.texts.filter(([, live]) => live !== "off");
+    assert.equal(announced.length, 1, `said once: ${JSON.stringify(box.texts)}`);
+    assert.match(box.textContent, /power was cut at 19:01:41 UTC/, "the cause is still written, silently");
+});
+
+test("a visitor's rewind is kept across a lost view, a power cut and a restart", () => {
+    const page = watching(38000);
+    page.wrap.children.find((c) => c.className === "whep-btn").click();  // "rewind"
+    assert.ok(page.secondShown() && !page.liveShown());
+    neverResumed(page.player);  // the rewind starts at the live edge, with the whole window to seek back in
+    const calls = page.player.calls.length;
+    page.moving = false;
+    page.advance(4000);
+    page.window.whepLive.cut(ID, "19:01:41");
+    page.error();
+    page.window.whepLive.restart(ID, false);  // cam-streaming
+    page.advance(60000);
+    assert.ok(page.secondShown() && !page.liveShown(), "still the rewind the visitor chose");
+    assert.equal(page.box(), null, "the visitor's own rewind is never covered by the fault's box");
+    assert.equal(page.player.calls.length, calls, "and the restart does not move its playhead");
+});
+
+test("cam-streaming with the camera not yet sending keeps the box, not the second player's old picture", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(37000);
+    assert.equal(page.window.whepLive.restart(ID, false), true, "it had a picture before");
+    assert.ok(page.box() && !page.secondShown());
+    page.advance(26000);  // reading 20: 19:03:08, the gateway still has no new video
+    assert.ok(page.box() && !page.secondShown());
+    neverResumed(page.player);
+});
+
+test("the run 51647102565 sequence never shows a clock older than the one before it", () => {
+    // The camera films a clock: what the page shows is the clock of the frame it shows. The live view shows the
+    // camera's clock while it moves; a frozen live view the last; the second player the clock at its playhead, where
+    // the playlist's fragment n holds the clock T0 + n s (600 s window ending at the page's open, then growing).
+    const page = watching(1000);
+    page.player.edge = 600;
+    page.player.at = 597;  // paused at 19:01:02, where the test saw it resume
+    const shown = [];
+    const clock = () => {
+        if (page.box()) return null;  // the box: no clock at all
+        if (page.liveShown()) return page.lastLive;
+        return T0 + (page.player.at - 600) * 1000;
+    };
+    const step = (ms) => {
+        for (let i = 0; i < ms; i += 500) {
+            if (page.moving) page.lastLive = page.now;
+            if (!page.player.isPaused && page.secondShown()) page.player.at = Math.min(page.player.at + 0.5, page.player.edge);
+            page.advance(500);
+            const c = clock();
+            if (c !== null) shown.push(c);
+        }
+    };
+    step(37000);                     // 19:01:40: the camera stops
+    page.moving = false;
+    if (page.window.whepLive.cut) page.window.whepLive.cut(ID, "19:01:41");  // the status socket's power line
+    step(24000);                     // about 19:02:05: WebRTC says failed
+    page.error();
+    step(37000);                     // 19:02:42: cam-streaming, the gateway has no new video yet
+    page.window.whepLive.restart(ID, false);
+    step(35000);                     // 19:03:17: the first new fragment
+    for (let i = 0; i < 4; i++) {
+        page.player.edge += 1;
+        step(1000);
+    }
+    page.track();                    // and the live view's track
+    step(5000);
+    for (let i = 1; i < shown.length; i++) {
+        assert.ok(shown[i] >= shown[i - 1],
+            `clock went back from ${new Date(shown[i - 1]).toISOString()} to ${new Date(shown[i]).toISOString()}`);
+    }
+    assert.ok(shown.length > 0 && shown[shown.length - 1] > T0 + 120000, "and it is live again at the end");
+    neverResumed(page.player);
 });
