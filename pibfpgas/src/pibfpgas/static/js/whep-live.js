@@ -71,6 +71,9 @@
   // The second player, once it is the picture, whose playlist has not grown for this long has lost the camera too:
   // fragments are about 0.9 s (fpgas.online-infra stream_server pib.conf.j2, hls_fragment 900ms).
   const SECOND_STALL_MS = 6000;
+  // Answers in a row from the receiver's getStats with no frame count (or failures) before the <video>'s own counter
+  // is used instead.
+  const STATS_MISSES = 3;
 
   function utc(ms) {
     return new Date(ms).toISOString().slice(11, 19);
@@ -133,11 +136,18 @@
     let haveTrack = false;
     let everTrack = false;
     let wantLive = true; // user intent; rewind button flips it
-    // The live view is judged by its receiver's count of frames received (getStats, inbound-rtp framesReceived): it
-    // counts what arrives whether the view is shown or not, in a hidden tab too. Without getStats, by the <video>'s own
-    // counter, which a browser may stop in a hidden tab: a hidden tab is then not judged.
+    // The live view is judged by its video receiver's count of frames decoded (getStats, inbound-rtp framesDecoded;
+    // framesReceived where there is no such count): it counts whether the view is shown or not, in a hidden tab too.
+    // getStats answers with a promise, so each check asks and uses the answer to an earlier question, with the time it
+    // was asked; an answer to a question asked before a loss or a new track says nothing. Without getStats, or after
+    // STATS_MISSES answers with no count, by the <video>'s own counter, which a browser may stop in a hidden tab: a
+    // hidden tab is then not judged.
     let receiver = null;
-    let received = null; // the receiver's last answer: one check behind, as getStats answers with a promise
+    let asked = 0; // questions put to the receiver
+    let staleTo = 0; // answers to questions up to this one say nothing
+    let answer = null; // {n, at, id}: the newest usable answer, the count and when it was asked for
+    let misses = 0; // answers in a row with no count, or failures
+    let noStats = false;
     let frames = null; // the frame count at the last check, and when it last moved
     let movedAt = null;
     let judgeFrom = null; // without receiver stats: when the tab was last seen hidden
@@ -197,8 +207,13 @@
         }
         return;
       }
-      // frames counted before the box count for nothing: a picture is back only once the count moves from here
-      frames = haveTrack ? sample() : null;
+      // an answer already here that the last check has not used: frames up to its moment
+      if (answer && frames !== null && answer.n !== frames) movedAt = answer.at;
+      // frames counted before the box count for nothing: a picture is back only once the count moves from here, by
+      // the answer to a question asked from now on
+      frames = haveTrack && !byStats() ? frameCount() : null;
+      staleTo = asked;
+      answer = null;
       moves = 0;
       gone = { box: document.createElement("div"),
                since: since !== undefined && since !== null ? since : movedAt === null ? Date.now() : movedAt,
@@ -272,17 +287,40 @@
       const quality = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
       return quality && typeof quality.totalVideoFrames === "number" ? quality.totalVideoFrames : video.currentTime;
     }
-    const byStats = () => Boolean(receiver && receiver.getStats);
-    function sample() {
-      if (!byStats()) return frameCount();
+    const byStats = () => Boolean(receiver && receiver.getStats) && !noStats;
+    function miss(from) {
+      if (from !== receiver || ++misses < STATS_MISSES) return;
+      noStats = true; // the <video>'s own counter from here
+      answer = null;
+      frames = null;
+    }
+    function ask() {
+      const id = ++asked;
+      const at = Date.now();
+      const from = receiver;
       receiver.getStats().then((report) => {
+        if (from !== receiver) return;
+        let n = null;
         report.forEach((s) => {
           if (s.type !== "inbound-rtp" || (s.kind || s.mediaType) !== "video") return;
-          const n = typeof s.framesReceived === "number" ? s.framesReceived : s.framesDecoded;
-          if (typeof n === "number") received = n;
+          const count = typeof s.framesDecoded === "number" ? s.framesDecoded : s.framesReceived;
+          if (typeof count === "number") n = count;
         });
-      }, () => { /* no answer: the count stays as it was */ });
-      return received;
+        if (n === null) {
+          miss(from);
+          return;
+        }
+        misses = 0;
+        if (id > staleTo && (!answer || id > answer.id)) answer = { n, at, id };
+      }, () => miss(from));
+    }
+    // {n, at}: a frame count and when it was taken; null when no usable answer has come since the last check
+    function sample() {
+      if (!byStats()) return { n: frameCount(), at: Date.now() };
+      const got = answer;
+      answer = null;
+      ask();
+      return got;
     }
     // Every FRAME_CHECK_MS while the live view has its track: a count that has not moved for STALL_MS is a lost
     // picture, and one that moves at 2 checks in a row is a picture back.
@@ -299,16 +337,17 @@
         judgeFrom = now;
         return;
       }
-      const count = sample();
-      if (count === null || count === undefined) return;
+      const got = sample();
+      if (!got) return;
       if (frames === null) {
-        frames = count;
-        if (movedAt === null) movedAt = now;
+        frames = got.n;
+        if (movedAt === null) movedAt = got.at;
         return;
       }
-      if (count !== frames) {
-        frames = count;
-        movedAt = now;
+      if (got.n !== frames) {
+        // no new frame after the moment of this count: "since" is never earlier than the last frame
+        frames = got.n;
+        movedAt = got.at;
         moves += 1;
         if (moves < 2) return;
         if (!liveOk) {
@@ -375,8 +414,13 @@
             evt.receiver.jitterBufferTarget = 50;
           } catch (e) { /* not supported everywhere */ }
           video.srcObject = evt.streams[0];
+          // the picture is judged by the video's receiver; a stream with sound has an audio track as well
+          if (evt.track && evt.track.kind && evt.track.kind !== "video") return;
           receiver = evt.receiver || null;
-          received = null;
+          staleTo = asked;
+          answer = null;
+          misses = 0;
+          noStats = false;
           haveTrack = everTrack = true;
           // a new track has its full STALL_MS from now; behind the box or the second player it is shown only once
           // its frames move
