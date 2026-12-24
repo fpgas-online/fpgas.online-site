@@ -376,7 +376,7 @@ class Host:
     setup_port: bool = False  # registered on the setup / config port (fleet.services.on_setup_port): never offered
     holds: tuple = ()  # the hold on each of held_boards, or None (fleet.services.held_boards)
     held_boards: tuple = ()  # the boards `holds` are about: its last report's that named any
-    restarting: bool = False  # its power was cut since it last spoke (fleet.services.restarting): condition UNKNOWN
+    restarting: bool = False  # its power was cut since its last beat (fleet.services.restarting): condition UNKNOWN
 
     @property
     def held(self):

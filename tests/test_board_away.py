@@ -493,6 +493,21 @@ def test_after_a_power_cut_the_next_boots_first_beat_and_pass_offer_the_board_ag
     assert c.get(PAGE).status_code == 200
 
 
+def test_the_list_says_restarting_between_the_new_boots_registration_and_its_first_beat(c):
+    """Site issue 331: a new boot registers before its first beat, and the registration moves last_seen alone. Until
+    the beat the board is restarting: its page and the list say so, not "not answering just now"."""
+    m = acorn(last_seen=ago(seconds=50))
+    if any(f.name == "last_beat" for f in Machine._meta.fields):
+        Machine.objects.filter(pk=m.pk).update(last_beat=ago(seconds=50))
+    cut(m, seconds=40)
+    # the old boot's will, then the new boot's registration: offline, and last_seen just now
+    Machine.objects.filter(pk=m.pk).update(online=False, last_seen=timezone.now())
+    assert [(board["hostname"], board["state"], board["cut"]) for board in away.not_ready([])] == [
+        (HOST, away.RESTARTING, True)]
+    assert '<a href="pi-sw2-p46.html">acorn-holly</a> (restarting)' in c.get("/fpgas/").content.decode()
+    assert "<h1>acorn-holly is restarting</h1>" in page(c)
+
+
 def test_a_power_cut_from_before_the_last_beat_does_not_end_the_offer(c):
     m = acorn(last_seen=ago(seconds=5))
     cut(m, seconds=30)  # a Reset of an earlier boot

@@ -119,7 +119,7 @@ def names_in(machine, detail):
 def not_ready(cards):
     """The boards that will probably be offered again within minutes, for the list of boards: {"name", "hostname",
     "state", "cut", "held"} of each, by name; `state` is one of WAITING, or HELD with "held" until when; "cut": its
-    power was cut since its Pi last spoke, so its page says that it is restarting.
+    power was cut since its Pi's last beat (fleet.services.power_cut_since), so its page says that it is restarting.
     Somebody who pressed Reset looks for theirs there. `cards`: the boards the list offers; one that was moved is left
     to the Pi it is on now.
 
@@ -140,7 +140,7 @@ def not_ready(cards):
     offered = {card.title for card in cards if card.ids}
     named = [(machine, *names_in(machine, details.get(machine["last_report"]))) for machine in waiting]
     states = away_states([(machine, since[machine["machine"]], tt_url) for machine, _, tt_url in named], now)
-    # the restarting ones whose power was cut since they last spoke: the list says "restarting", as their pages do
+    # the restarting ones whose power was cut since their last beat: the list says "restarting", as their pages do
     cuts = power_cut_since([machine["machine"] for (machine, _, _), (state, _) in zip(named, states, strict=True)
                             if state == RESTARTING])
     found = []
@@ -244,7 +244,7 @@ def away(request, hostname, uploading=False):
     now = timezone.now()
     [(state, link_up)] = away_states([(machine, since, tt_url)], now)
     hold = page_hold(machine["last_boards"], machine["holds"]) if state == HELD else None
-    # the gateway's record that its power was cut since it last spoke (fleet.services.checked_in leaves it out)
+    # the gateway's record that its power was cut since its last beat (fleet.services.checked_in leaves it out)
     cut = power_cut_since([machine["machine"]]).get(machine["machine"]) if state == RESTARTING else None
     power = power_words(machine["machine"], Pi.from_hostname(hostname), now) if state in WAITING else {}
     reload_seconds = None

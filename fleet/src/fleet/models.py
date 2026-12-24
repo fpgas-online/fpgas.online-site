@@ -19,6 +19,10 @@ class Machine(models.Model):
     first_seen = models.DateTimeField(auto_now_add=True)
     # when the Pi last spoke, by the site's clock: a live message of its own, not its will (services.is_will)
     last_seen = models.DateTimeField()
+    # when its last live status beat arrived (services.status: online, not the broker's stored copy), by the site's clock;
+    # None until one has since this column came. A power cut counts until the next beat, not the next message: a new
+    # boot registers before its first beat, and the registration moves last_seen alone (site issue 331)
+    last_beat = models.DateTimeField(null=True, blank=True)
     online = models.BooleanField(default=False)
     last_boot_id = models.CharField(max_length=40, blank=True)
     last_uptime_s = models.PositiveIntegerField(default=0)
