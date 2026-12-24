@@ -660,6 +660,24 @@ def test_index_cold_and_archive_down_is_502(c, boards, lib_index):
     assert r.json() == {"error": "VGA library unavailable", "detail": "archive unreachable"}
 
 
+def test_index_most_entries_dropped_is_502_through_the_real_index(c, boards, monkeypatch, settings):
+    """Site issue 327, through the route and the real library.index: an archive index the site cannot show most of
+    answers 502 with the count, not 200 with the few left."""
+    from .test_library import FIXTURE, Archive, Clock, FakeResp, without_key
+
+    settings.TTSITE_LIBRARY_BASE_URL = LIB_BASE
+    # one clock for the route's deadline and the library: views.now is time.monotonic, which on a host up for less
+    # than the fake clock's 1000 s would give a deadline already past (CI's fresh runners)
+    clock = Clock()
+    monkeypatch.setattr(library, "now", clock)
+    monkeypatch.setattr(views, "now", clock)
+    monkeypatch.setattr(library.SESSION, "get", Archive(FakeResp(200, json.dumps(without_key(FIXTURE, 3)).encode())))
+    r = c.get("/api/board/fpga-1/library")
+    assert r.status_code == 502
+    assert r.json()["error"] == "VGA library unavailable"
+    assert r.json()["detail"].startswith("archive index: 3 of 5 entries dropped, e.g. designs[0] synthesis_differs:")
+
+
 def test_library_index_404_on_asic_board(c, boards, lib_index):
     r = c.get("/api/board/tt06/library", HTTP_IF_NONE_MATCH=LIB_ETAG)
     assert r.status_code == 404 and r.json()["error"] == "not an fpga board"

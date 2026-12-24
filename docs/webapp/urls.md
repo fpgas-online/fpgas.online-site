@@ -73,7 +73,7 @@ the catalogue names the board, its page redirects to the first form.
 | `/api/board/SLUG/designs` | `ttsite` | The designs on an FPGA board, from the daemon |
 | `/api/board/SLUG/designs/NAME/enable` | `ttsite` | POST: runs a design; the body may set its clock, `clock_hz`, in Hz. Without it the board's SDK sets the clock: 100 Hz, or the design's own where the SDK's `config.ini` has a section of its name |
 | `/api/board/SLUG/bitstream` | `ttsite` | POST: uploads a bitstream, at most 256 KiB |
-| `/api/board/SLUG/library` | `ttsite` | The designs of the VGA library |
+| `/api/board/SLUG/library` | `ttsite` | The designs of the VGA library, and in `dropped` how many of the archive's entries the site left out |
 | `/api/board/SLUG/library/NAME/load` | `ttsite` | POST: copies a library design to the Pi if it lacks it, and runs it |
 | `/ws/board/SLUG/serial` | `ttsite`, then nginx | WebSocket to the board's serial port: Django names the Pi, and nginx connects to the daemon on it |
 | `/management/`, `/management/switches/`, `/management/switches.json` | `management` | As under the site's own name |
@@ -154,6 +154,6 @@ POST needs the page's CSRF token.
 | 404 | No Pi reports the board, the board carries a chip, or the site has no library or no such design in it |
 | 409 | The upload has the name of a library design, or a library load is already running on the board |
 | 501 | The daemon on the Pi is too old for the library |
-| 502 | The Pi does not answer, or the library's archive does not give the file |
+| 502 | The Pi does not answer, or the library's archive does not give the file, or gives an index the site cannot show most of (and no copy from the last 24 hours is kept) |
 | 503 | The Pi has not named the board in this boot or its check did not pass; for a library load, also a design file still being published, or redis not answering |
 | 504 | A library load ran out of time |

@@ -49,8 +49,9 @@ INDEX_NAME = "fpga-library.json"
 # normaliser's version: bump it whenever normalise() changes what it keeps, and a copy made by older code is a miss,
 # fetched in full without If-None-Match. 2: pdk_latches is kept, false when missing; 3: pdk_latches is required, so
 # no copy carries that default (Ruling BJ); 4: synthesis_differs is kept, null when missing; 5: synthesis_differs is
-# required, so no copy carries that default (Ruling CH).
-NORMALISE_VERSION = 5
+# required, so no copy carries that default (Ruling CH); 6: "dropped", the number of entries left out, so no copy
+# lacks it (site issue 327).
+NORMALISE_VERSION = 6
 INDEX_KEY = f"ttsite:library:index:v{NORMALISE_VERSION}"  # (archive_etag, body_bytes, site_etag, fetched_at)
 NOT_PUBLISHED_KEY = "ttsite:library:not-published"  # the now() of the archive's 404
 
@@ -371,12 +372,13 @@ def _top_level_violation(doc: Any) -> str | None:
     return None
 
 
-def normalise(doc: object, base_url: str) -> tuple[dict, list[str]]:
+def normalise(doc: object, base_url: str, log_drops: bool = True) -> tuple[dict, list[str]]:
     """Apply schema 1 to `doc`: the site's wire format and the dropped entries' reasons.
 
     A wrong top level raises ArchiveError. A bad entry is dropped and logged; every entry that shares an id is
     dropped; a shuttle that comes back after another one's entries loses its later entries (judged over every
-    entry with a string shuttle, valid or not, as the reference checker does). The order is kept.
+    entry with a string shuttle, valid or not, as the reference checker does). The order is kept. Each dropped
+    entry is logged unless `log_drops` is false (_fetch_index logs them itself, once it keeps the index).
     """
     if (why := _top_level_violation(doc)) is not None:
         raise ArchiveError(f"archive index is not schema 1: {why}")
@@ -407,9 +409,26 @@ def normalise(doc: object, base_url: str) -> tuple[dict, list[str]]:
             continue
         kept.append({key: e[key] for key in ENTRY_KEYS})
     reasons = [f"designs[{i}] {why}" for i, why in sorted(dropped)]
+    if log_drops:
+        _log_drops(reasons)
+    wire = {"schema": 1, "generated": doc["generated"], "base_url": base_url, "designs": kept, "dropped": len(reasons)}
+    return wire, reasons
+
+
+def _log_drops(reasons: list[str]) -> None:
     for reason in reasons:
         log.warning("VGA library: dropped %s", reason)
-    return {"schema": 1, "generated": doc["generated"], "base_url": base_url, "designs": kept}, reasons
+
+
+def _refuse_mostly_dropped(total: int, reasons: list[str]) -> None:
+    """An index that lists designs and loses more than half of them to normalise() is a failed archive, not a
+    library of what was left (site issue 327): ArchiveError, so index() keeps serving its last good copy, or the
+    route says the library is unavailable. An index that lists none is a real, empty library. A refused index is
+    logged in one line, not one per entry: it is fetched again on every request until it is fixed."""
+    if total and 2 * len(reasons) > total:
+        message = f"archive index: {len(reasons)} of {total} entries dropped, e.g. {reasons[0]}"
+        log.warning("VGA library: refused the %s", message)
+        raise ArchiveError(message)
 
 
 def _refuse_constant(name: str) -> Any:
@@ -527,7 +546,10 @@ def _fetch_index(deadline: float, copy: tuple | None) -> tuple:
         raise NotPublished("VGA library not published")
     if status != 200:
         raise ArchiveError(f"archive answered {status}")
-    index, _dropped = normalise(_parse(body), base_url())
+    doc = _parse(body)
+    index, reasons = normalise(doc, base_url(), log_drops=False)
+    _refuse_mostly_dropped(len(doc["designs"]), reasons)  # normalise() checked that designs is a list
+    _log_drops(reasons)
     out = json.dumps(index, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
     return (resp_headers.get("ETag") or resp_headers.get("etag") or "", out, _site_etag(out), t)
 

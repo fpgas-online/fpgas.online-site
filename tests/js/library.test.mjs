@@ -421,6 +421,26 @@ test("the index states: ready, empty, not published, not enabled, board not read
   assert.match(h.box.textContent, /network down/);
 });
 
+test("an index that left entries out says how many under the controls; none, or an old site's answer, says nothing", async () => {
+  // site issue 327: the site's wire format carries "dropped", the archive entries it could not show
+  let h = harness([resp(200, { ...WIRE, dropped: 3 })]);
+  await h.panel.loadIndex();
+  assert.equal(byClass(h.box, "tt-library-card").length, 5);
+  assert.equal(byClass(h.box, "tt-library-dropped")[0].textContent, "3 designs in the library could not be shown.");
+  assert.equal(byClass(h.box, "tt-library-dropped")[0].hidden, false);
+  h = harness([resp(200, { ...WIRE, dropped: 1 })]);
+  await h.panel.loadIndex();
+  assert.equal(byClass(h.box, "tt-library-dropped")[0].textContent, "1 design in the library could not be shown.");
+  for (const wire of [{ ...WIRE, dropped: 0 }, WIRE]) {
+    h = harness([resp(200, wire)]);
+    await h.panel.loadIndex();
+    const line = byClass(h.box, "tt-library-dropped");
+    assert.equal(line.length, 1);
+    assert.equal(line[0].hidden, true);
+    assert.doesNotMatch(h.box.textContent, /could not be shown/);
+  }
+});
+
 test("the daemon's /designs decides too-old, on this board and running", async () => {
   const h = harness([resp(200, WIRE)]);
   h.panel.setDesigns({ enabled: "tt_um_vga_pattern", designs: [] }); // an old daemon: no top-level library
