@@ -173,8 +173,15 @@ function loadPage({ withPlayer = true } = {}) {
     page.video = page.wrap.children.find((c) => c.tagName === "VIDEO");
     page.reader = () => page.readers[page.readers.length - 1];
     // The live view gets its track: a picture that moves from then on, one frame per 1/6 s (the camera's 6 fps).
-    page.track = () => {
-        page.reader().conf.onTrack({ receiver: {}, streams: [{ id: "stream" }] });
+    // `stats`: the receiver answers getStats() with its inbound video's framesReceived, which counts the frames that
+    // arrive whether the view is shown or not; without it whep-live.js falls back to the <video>'s own counter. The
+    // answer comes at once here (a real one is a promise: one check later).
+    page.track = ({ stats = true } = {}) => {
+        const receiver = stats ? {
+            getStats: () => ({ then: (ok) => ok(new Map([["in", { type: "inbound-rtp", kind: "video",
+                                                                   framesReceived: page.video.frames }]])) }),
+        } : {};
+        page.reader().conf.onTrack({ receiver, streams: [{ id: "stream" }] });
         page.moving = true;
     };
     page.moving = false;
@@ -345,13 +352,15 @@ test("a host that never delivered a track still stops retrying after ten errors 
     assert.equal(page.box(), null, "a host with no live view has no reconnecting box");
 });
 
-test("a host that never had a live view falls back to the second player at its live edge", () => {
-    const page = loadPage();
-    page.player.isPaused = true;  // autoplay refused, or paused by a visitor
-    page.player.at = 12;
-    page.error();
-    neverResumed(page.player);
-    assert.ok(page.secondShown());
+test("a host that never had a live view keeps its second player as it is when the live view fails", () => {
+    for (const paused of [false, true]) {  // playing; or autoplay refused, or paused by a visitor
+        const page = loadPage();
+        page.player.isPaused = paused;
+        page.player.at = 12;
+        page.error();
+        assert.ok(page.secondShown());
+        assert.deepEqual(page.player.calls, [], `nothing is done to it (paused: ${paused})`);
+    }
 });
 
 test("a power cut on the status socket shows camera reconnecting at once and says so", () => {
@@ -545,8 +554,10 @@ test("a new track gets the full 3 s before it counts as stalled", () => {
     assert.ok(page.liveShown() && !page.secondShown() && !page.box(), "the live view is back");
 });
 
-test("a hidden tab is not a lost picture: a frame counter that does not move while hidden raises no box", () => {
-    const page = watching(38000);
+test("a hidden tab is not a lost picture: without receiver stats, a counter that stops while hidden raises no box", () => {
+    const page = loadPage();
+    page.track({ stats: false });  // the <video>'s own counter, which a browser may stop in a hidden tab
+    page.advance(38000);
     page.doc.visibilityState = "hidden";
     page.moving = false;
     page.advance(20000);
@@ -578,4 +589,112 @@ test("a player that video.js sets up after the picture was lost is still tried b
     page.player.edge += 2;
     page.advance(4000);
     assert.ok(page.secondShown() && !page.box());
+});
+
+// The second player has become the picture after a loss (the live view's stream still down).
+function onSecond() {
+    const page = watching(38000);
+    page.moving = false;
+    page.erroring = true;
+    for (let i = 0; i < 20; i++) {
+        page.player.edge += 1;
+        page.advance(1000);
+    }
+    assert.ok(page.secondShown() && !page.box(), "the second player is the picture");
+    page.erroring = false;
+    return page;
+}
+const liveBtn = (page) => page.hls.parentNode.children.find((c) => c.className === "whep-btn whep-goto-live");
+
+test("a new track while the second player is the picture is shown only once it moves", () => {
+    const page = onSecond();
+    const before = srcCalls(page.player);
+    page.track();
+    page.moving = false;  // ICE not yet connected: no frame
+    for (let i = 0; i < 10; i++) {
+        page.player.edge += 0.5;
+        page.advance(500);
+        assert.ok(page.secondShown() && !page.liveShown(), `the second player stays until the track moves (+${(i + 1) / 2} s)`);
+    }
+    page.moving = true;
+    for (let i = 0; i < 8; i++) {
+        page.player.edge += 0.5;
+        page.advance(500);
+    }
+    assert.ok(page.liveShown() && !page.secondShown() && !page.box(), "then the live view");
+    assert.equal(srcCalls(page.player), before, "the second player was never reloaded");
+});
+
+test("failed trial tracks leave the second player playing, never reloaded", () => {
+    const page = onSecond();
+    const before = srcCalls(page.player);
+    const states = [];
+    for (let trial = 0; trial < 4; trial++) {
+        page.track();  // a track that never moves, then ICE fails
+        for (let i = 0; i < 10; i++) {
+            page.player.edge += 1;
+            page.advance(1000);
+            states.push(page.secondShown() && !page.box() ? "H" : "x");
+        }
+        page.error();
+    }
+    assert.equal(states.join(""), "H".repeat(40));
+    assert.equal(srcCalls(page.player), before);
+});
+
+test("a second player that stops growing brings the box back, since its last new video", () => {
+    const page = onSecond();
+    page.erroring = true;
+    page.player.edge += 1;
+    page.advance(1000);
+    const last = page.now;  // its last new fragment, seen at or before here
+    for (let i = 0; i < 12; i++) page.advance(1000);  // the camera goes again: no growth
+    const box = page.box();
+    assert.ok(box, "the frozen second player is covered");
+    const since = box.textContent.match(/since (\d\d:\d\d:\d\d) UTC/)[1];
+    const ms = Date.parse(`2026-12-24T${since}Z`);
+    assert.ok(ms <= last && ms >= last - 3000, `since ${since}: when its playlist last grew, not the live view's 19:01:40`);
+    assert.doesNotMatch(box.textContent, /power|cut/);
+});
+
+test("a cut while the second player is the picture says since the second player's last new video", () => {
+    const page = onSecond();
+    page.player.edge += 1;
+    page.advance(1000);
+    page.window.whepLive.cut(ID, "19:01:41");
+    const box = page.box();
+    assert.ok(box);
+    assert.doesNotMatch(box.textContent, /since 19:01:40/, "not the dead live track's last frame");
+    assert.match(box.textContent, /power was cut at 19:01:41 UTC$/);
+});
+
+test("with receiver stats a hidden tab is judged too: frames that keep coming raise no box, a loss says its time", () => {
+    const page = watching(38000);
+    page.doc.visibilityState = "hidden";
+    page.advance(20000);
+    assert.equal(page.box(), null, "frames keep arriving while hidden");
+    page.moving = false;  // 19:02:00: the camera stops while the tab is hidden
+    const stopped = page.now;
+    page.advance(20000);
+    page.doc.visibilityState = "visible";
+    page.advance(1000);
+    const box = page.box();
+    assert.ok(box, "the loss was noticed while hidden");
+    const since = box.textContent.match(/since (\d\d:\d\d:\d\d) UTC/)[1];
+    const ms = Date.parse(`2026-12-24T${since}Z`);
+    assert.ok(ms <= stopped && ms >= stopped - 1500, `since ${since}: when the frames stopped`);
+});
+
+test("live is offered only for a live view whose picture moves", () => {
+    const page = onSecond();  // the live view's track is attached but stalled
+    assert.equal(liveBtn(page).hidden, true, "a stalled track is not offered");
+    page.track();
+    page.moving = true;
+    page.advance(4000);
+    assert.ok(page.liveShown(), "a moving track is shown at once, where the visitor wanted live");
+    page.wrap.children.find((c) => c.className === "whep-btn").click();  // rewind
+    assert.equal(liveBtn(page).hidden, false, "and offered beside the rewind while it moves");
+    page.moving = false;
+    page.advance(5000);
+    assert.equal(liveBtn(page).hidden, true, "no longer once it stalls");
 });
