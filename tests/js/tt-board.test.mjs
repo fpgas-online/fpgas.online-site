@@ -496,15 +496,23 @@ test("after a restart the boot check's pattern runs under no design's name, and 
 
 test("Reset video says what it did", () => {
   const p = page(() => null);
-  let loads = 0;
+  // the player is given its source again, video.js's set-source path, which starts a live stream at its live edge;
+  // load() is not that path and left a paused player's old playhead (site issue 333)
+  const sources = [{ src: "https://site.example/live/pi-sw2-p35.m3u8", type: "application/x-mpegURL" }];
+  const calls = [];
+  const player = { load() { calls.push("load"); }, src(given) { calls.push(given === sources ? "src" : "src, other"); },
+                   currentSources: () => sources };
   const reset = (video) => { p.elements["tt-video"] = video; p.reset(); return p.last(); };
-  assert.equal(reset({ player: { load() { loads++; } } }), "The video starts again: the picture is back in a few seconds if the camera sends one.");
-  assert.equal(loads, 1);
+  assert.equal(reset({ player }), "The video starts again: the picture is back in a few seconds if the camera sends one.");
+  assert.deepEqual(calls, ["src"]);
   assert.match(reset(null), /has not started/);
   const restarted = [];
   p.window.whepLive = { restart: (...what) => restarted.push(what) > 0 };
   assert.match(reset(null), /^The video starts again/, "the live view is the picture a visitor sees");
   assert.deepEqual(restarted, [["tt-video", true]]);
+  calls.length = 0;
+  reset({ player });
+  assert.deepEqual(calls, [], "a live view that had a picture brings it back itself: the player is left to it");
 });
 
 test("a load holds the Run buttons of both lists", async () => {
