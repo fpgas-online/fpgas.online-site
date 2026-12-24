@@ -13,7 +13,7 @@ at. It is for a visitor watching a design run. It does not cover how a host send
 ## The two views
 
 Where the browser can take it, the page first shows a low-latency view, about 0.3 s behind the camera. A **rewind**
-button swaps it for a slower stream with a window you can scroll back through, about 7 to 12 s behind: it starts some 7 to 10 s behind and falls further behind as it plays (measured at welland on 25 Dec 2026). A **live** button
+button swaps it for a slower stream with a window you can scroll back through, about 7 to 12 s behind: some 7 to 10 s when it starts, and about 2 to 3 s more half a minute later (measured at welland on 25 Dec 2026; not measured over longer). A **live** button
 swaps back. If the low-latency view never gives a picture, the slower stream stays. The page tries the fast view about ten times in a row, then stops; reload the page to try again.
 
 When the low-latency view has shown a picture and then loses it, for example when the board's power is cut by
