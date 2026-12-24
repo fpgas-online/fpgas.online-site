@@ -284,12 +284,10 @@ test("the second player replaces the box only once its playlist grows, and at it
     assert.ok(!page.secondShown(), "the gateway's playlist ends at the cut: nothing new to show");
     page.player.edge += 2;  // the first new fragments
     page.advance(2000);
-    page.player.edge += 2;
-    page.advance(2000);
     assert.ok(page.secondShown(), "its playlist grows: it is live");
     assert.equal(page.box(), null);
     assert.ok(page.player.calls.includes("live-edge"));
-    assert.equal(page.player.at, page.player.edge);
+    assert.equal(page.player.at, page.player.edge, "shown at its live edge");
 });
 
 test("the live view comes back with the stream and the box goes once its picture moves", () => {
@@ -409,21 +407,30 @@ test("cam-streaming with the camera not yet sending keeps the box, not the secon
 
 test("the run 51647102565 sequence never shows a clock older than the one before it", () => {
     // The camera films a clock: what the page shows is the clock of the frame it shows. The live view shows the
-    // camera's clock while it moves; a frozen live view the last; the second player the clock at its playhead, where
-    // the playlist's fragment n holds the clock T0 + n s (600 s window ending at the page's open, then growing).
+    // camera's clock while it moves and its last frame when frozen; the second player shows the clock of the fragment
+    // at its playhead. The gateway's playlist grows a 1 s fragment a second while the camera sends, holding the clock
+    // of that second; it stops at the cut and grows again with the camera's new video (19:03:17 in the run).
     const page = watching(1000);
-    page.player.edge = 600;
-    page.player.at = 597;  // paused at 19:01:02, where the test saw it resume
+    const p = page.player;
+    const fragments = new Map();
+    for (let i = 0; i <= 600; i++) fragments.set(i, page.now - (600 - i) * 1000);
+    p.edge = 600;
+    p.at = 600 - 38;  // paused when the live view took over, at the page's open
+    let sending = true;
     const shown = [];
     const clock = () => {
         if (page.box()) return null;  // the box: no clock at all
         if (page.liveShown()) return page.lastLive;
-        return T0 + (page.player.at - 600) * 1000;
+        return fragments.get(Math.floor(p.at));
     };
     const step = (ms) => {
         for (let i = 0; i < ms; i += 500) {
             if (page.moving) page.lastLive = page.now;
-            if (!page.player.isPaused && page.secondShown()) page.player.at = Math.min(page.player.at + 0.5, page.player.edge);
+            if (sending && page.now % 1000 === 0) {
+                p.edge += 1;
+                fragments.set(p.edge, page.now);
+            }
+            if (!p.isPaused && page.secondShown()) p.at = Math.min(p.at + 0.5, p.edge);
             page.advance(500);
             const c = clock();
             if (c !== null) shown.push(c);
@@ -431,16 +438,15 @@ test("the run 51647102565 sequence never shows a clock older than the one before
     };
     step(37000);                     // 19:01:40: the camera stops
     page.moving = false;
+    sending = false;
     if (page.window.whepLive.cut) page.window.whepLive.cut(ID, "19:01:41");  // the status socket's power line
     step(24000);                     // about 19:02:05: WebRTC says failed
     page.error();
     step(37000);                     // 19:02:42: cam-streaming, the gateway has no new video yet
     page.window.whepLive.restart(ID, false);
     step(35000);                     // 19:03:17: the first new fragment
-    for (let i = 0; i < 4; i++) {
-        page.player.edge += 1;
-        step(1000);
-    }
+    sending = true;
+    step(6000);
     page.track();                    // and the live view's track
     step(5000);
     for (let i = 1; i < shown.length; i++) {
@@ -448,5 +454,5 @@ test("the run 51647102565 sequence never shows a clock older than the one before
             `clock went back from ${new Date(shown[i - 1]).toISOString()} to ${new Date(shown[i]).toISOString()}`);
     }
     assert.ok(shown.length > 0 && shown[shown.length - 1] > T0 + 120000, "and it is live again at the end");
-    neverResumed(page.player);
+    neverResumed(p);
 });
