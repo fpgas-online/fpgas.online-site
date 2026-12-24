@@ -53,7 +53,7 @@ def _bridge(hostname, stage, heard=None):
                    "message": f"piview: {stage}"}
         if heard is not None:
             at = heard.astimezone(datetime.timezone.utc)
-            message["heard"] = at.isoformat()
+            message["heard"] = at.isoformat(timespec="seconds")  # the page shows whole seconds
             message["message"] += f"; last heard from at {at:%H:%M:%S} UTC"
         async_to_sync(layer.group_send)(group, message)
     except Exception:

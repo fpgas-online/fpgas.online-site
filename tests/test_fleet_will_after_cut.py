@@ -77,3 +77,29 @@ def test_a_shutdown_notice_is_the_pis_own_word():
     services.status(SERIAL, {"online": False, "reason": "shutdown", "boot_id": BOOT}, retained=False)
     m.refresh_from_db()
     assert not m.online and m.last_seen > now - timedelta(seconds=5)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("payload", [{"online": False, "boot_id": BOOT}, {"online": False, "reason": "", "boot_id": BOOT},
+                                     {"online": False, "reason": "restart", "boot_id": BOOT}])
+def test_an_offline_that_is_not_a_will_still_moves_last_seen(payload):
+    """Only the will is the broker's word: an offline with another reason, or none (an older agent), is the Pi's."""
+    now = timezone.now()
+    m = Machine.objects.create(serial=SERIAL, site="welland", hostname="pi-sw2-p41", online=True,
+                               last_seen=now - timedelta(seconds=100), last_boot_id=BOOT)
+    services.status(SERIAL, payload, retained=False)
+    m.refresh_from_db()
+    assert not m.online and m.last_seen > now - timedelta(seconds=5)
+
+
+@pytest.mark.django_db
+def test_a_will_with_an_uptime_does_not_move_the_boot_start():
+    """No agent puts an uptime in its will, but anything on the broker can: it is not a live beat."""
+    now = timezone.now()
+    booted = now - timedelta(hours=1)
+    m = Machine.objects.create(serial=SERIAL, site="welland", hostname="pi-sw2-p41", online=True,
+                               last_seen=now - timedelta(seconds=100), last_boot_id=BOOT, booted_at=booted)
+    services.status(SERIAL, {"online": False, "reason": "connection-lost", "boot_id": BOOT, "uptime_s": 5},
+                    retained=False)
+    m.refresh_from_db()
+    assert m.booted_at == booted

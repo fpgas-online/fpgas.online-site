@@ -580,3 +580,18 @@ def test_the_network_and_the_newest_checks_are_of_the_rows_the_site_knows(settin
     assert list(network.newest()) == [new] and [m.pk for m, _ in index._newest_checks()] == [new]
     switch(settings, False)
     assert list(network.newest()) == [old] and [m.pk for m, _ in index._newest_checks()] == [old]
+
+
+@pytest.mark.django_db
+def test_a_mac_two_rows_of_a_port_share_goes_to_the_pi_that_spoke_last_not_to_a_late_will():
+    """match_machine gives a gateway record to the row of the port with the newest last_seen. A Pi taken off the port
+    leaves its will, which comes after the next Pi on the port spoke: the will is not word from it (site issue 315)."""
+    mac = "98:fe:54:13:e0:75"
+    assert register("serial-a", A, A, macs={"eth0": mac}) == "registration"
+    beat("serial-a", A, "b-a")
+    assert register("serial-b", A, A, macs={"eth0": mac}) == "registration"
+    beat("serial-b", A, "b-b")
+    Machine.objects.filter(serial="serial-a").update(last_seen=timezone.now() - timezone.timedelta(seconds=100))
+    Machine.objects.filter(serial="serial-b").update(last_seen=timezone.now() - timezone.timedelta(seconds=30))
+    send("serial-a", "status", {"online": False, "reason": "connection-lost", "boot_id": "b-a"}, A)
+    assert services.match_machine(mac, A).serial == "serial-b"

@@ -679,6 +679,20 @@ for (const [heard, said] of [
     });
 }
 
+test("an offline soon after the Pi came back says its own time, not the one before's", () => {
+    const page = pageWithLine();
+    const offline = (heard) => page.sockets[0].onmessage({ data: JSON.stringify({
+        message: "piview: offline (connection-lost)", status: "offline (connection-lost)", heard }) });
+    offline("2026-12-24T01:02:03+00:00");
+    page.advance(60000);
+    assert.match(page.line(), /^Offline: its Raspberry Pi was last heard from at 01:02:03 UTC\./);
+    page.says("online");
+    offline("2026-12-24T01:05:09+00:00");
+    assert.match(page.line(), /^Offline: its Raspberry Pi was last heard from at 01:05:09 UTC; last step: offline/);
+    offline(undefined);
+    assert.match(page.line(), /^Offline: its Raspberry Pi stopped answering; noticed at \d\d:\d\d:\d\d UTC; /);
+});
+
 test("lines of a running board leave the state line as it is", () => {
     const page = pageWithLine();
     for (const [status, message] of [["lease", "dhcp: renew 10.0.0.1"], ["port", "switch: link up"], ["online", "piview: online"],

@@ -937,7 +937,7 @@ def test_a_will_tells_the_board_page_when_the_pi_was_last_heard_from(monkeypatch
     consumer.dispatch(PI + "status", b'{"online": false, "reason": "connection-lost"}')
     at = DAY_AGO.astimezone(timezone.UTC)
     assert sent == [("pistat_pi-sw2-p9", {
-        "type": "stat.message", "status": "offline (connection-lost)", "heard": at.isoformat(),
+        "type": "stat.message", "status": "offline (connection-lost)", "heard": at.isoformat(timespec="seconds"),
         "message": f"piview: offline (connection-lost); last heard from at {at:%H:%M:%S} UTC"})]
     consumer.dispatch(PI + "status", b'{"online": true, "boot_id": "b", "uptime_s": 5}')
     assert sent[-1] == ("pistat_pi-sw2-p9", {"type": "stat.message", "status": "online", "message": "piview: online"})

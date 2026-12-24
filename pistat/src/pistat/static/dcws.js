@@ -266,8 +266,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
         if (line === null || since === null) {
             return;
         }
-        // the times are when this page heard of each, not when it happened (site issue 311): an offline is the Pi's
-        // will, which the broker sends about 90 s after the Pi last spoke, and a boot's first step comes when its agent starts
+        // a step's time is when this page heard of it, not when it happened (site issue 311): a boot's first step comes
+        // when its agent starts. An offline says when the Pi was last heard from, when the site says (follow_board)
         line.textContent = since + (last ? '; last step: ' + last + ', heard at ' + utc_now() + ' UTC' : '')
             + '. This line says when it is ready again.';
         clearTimeout(settleTimer);
@@ -421,19 +421,22 @@ function PiStatus(PiID, PiSwitch, PiName) {
             server_state(true);
         } else if (status.startsWith('offline')) {
             went_down();
+            const last = typeof heard === 'string' && !isNaN(Date.parse(heard))
+                ? new Date(heard).toISOString().slice(11, 19) : null;
+            const offline = last !== null ? 'Offline: its Raspberry Pi was last heard from at ' + last + ' UTC'
+                : 'Offline: its Raspberry Pi stopped answering; noticed at ' + utc_now() + ' UTC';
             // a deploy restarts the site's broker, and every Pi is offline and online again within seconds,
             // without a restart: "Offline" only when that is not what this is
             if (since === null && offlineTimer === null) {
-                const at = utc_now();
-                const last = typeof heard === 'string' && !isNaN(Date.parse(heard))
-                    ? new Date(heard).toISOString().slice(11, 19) : null;
                 offlineTimer = setTimeout(function(){
                     offlineTimer = null;
-                    since = last !== null ? 'Offline: its Raspberry Pi was last heard from at ' + last + ' UTC'
-                        : 'Offline: its Raspberry Pi stopped answering; noticed at ' + at + ' UTC';
+                    since = offline;
                     show_state();
                 }, BLIP_MS);
             } else if (since !== null) {
+                if (since.startsWith('Offline')) {
+                    since = offline;  // a new offline after the Pi was back: its own time, not the one before's
+                }
                 show_state(status);
             }
         } else if (status === 'online' && since === null) {
