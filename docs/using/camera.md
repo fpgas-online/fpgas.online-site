@@ -13,14 +13,16 @@ at. It is for a visitor watching a design run. It does not cover how a host send
 ## The two views
 
 Where the browser can take it, the page first shows a low-latency view, about 0.3 s behind the camera. A **rewind**
-button swaps it for a slower stream with a window you can scroll back through, about 7 to 12 s behind: some 7 to 10 s when it starts, and about 2 to 3 s more half a minute later (measured at welland on 25 Dec 2026; not measured over longer). A **live** button
+button swaps it for a slower stream with a window you can scroll back through, about 4 to 5 s behind (steady over ten minutes, measured at welland on 24 Dec 2026). A **live** button
 swaps back. If the low-latency view never gives a picture, the slower stream stays. The page tries the fast view about ten times in a row, then stops; reload the page to try again.
 
 When the low-latency view has shown a picture and then loses it, for example when the board's power is cut by
 **Reset**, a box saying "Camera reconnecting: no picture since" and the time of the last picture, in UTC, covers it.
 The box adds that the board's power was cut, and when, only when the page was told so. The page keeps trying the
 fast view and the box goes as soon as a picture moves again: in the fast view, or in the slower stream once that
-has new video. Video from before the loss is never played as if live. If you pressed **rewind**, your slower view
+has new video. Video from before the loss is never played as if live. The slower stream shown after a loss starts
+further behind than the **rewind** view: some 7 to 10 s, and about 2 to 3 s more half a minute later (measured at
+welland on 24 Dec 2026 with a loss made in the browser; not measured over longer). If you pressed **rewind**, your slower view
 is left as it is.
 
 ```{figure} screenshots/camera-live.png
@@ -40,7 +42,7 @@ Both views run at 6 frames a second by default; an operator can change that ([th
 On ps1 there is only the slower stream, several seconds behind the camera: ps1 does not run WebRTC ([the infra documentation](https://github.com/fpgas-online/fpgas.online-infra/blob/main/docs/upstream-gateway/ipv4.md)).
 
 When a host sends no picture, a box saying "No camera picture from this board right now" stands in place of the slower player. The page asks again every 15 seconds while it is open and visible,
-and the player comes back with the picture. The button **Restart the video**, under "Only this page", asks at once, and reloads the slower stream. The page also starts the camera again by itself when the host reports that its camera is streaming. That report has
+and the player comes back with the picture. The button **Restart the video**, under "Only this page", asks at once, and reloads the slower stream. The page also restarts its view by itself when the host reports that its camera is streaming. That report has
 come 35 s before the camera's new video reached the site, in one Reset on 24 Dec 2026 ([setup-pi issue 42](https://github.com/fpgas-online/fpgas.online-setup-pi/issues/42)).
 
 ## Watching outside the page
