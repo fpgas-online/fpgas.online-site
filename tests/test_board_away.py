@@ -545,8 +545,10 @@ def power_line(html):
     return unescape(found[0]) if found else None  # as a visitor reads it
 
 
-def clock(seconds_from_now):
-    return (timezone.now() + datetime.timedelta(seconds=seconds_from_now)).strftime("%H:%M:%S UTC")
+def clock(epoch):
+    """An epoch time as the restart page writes it. From the record's own value: a second now() can be in the next
+    second, and the words a second off (CI of site PR 317)."""
+    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%H:%M:%S UTC")
 
 
 def off_confirmed(ref, off_seconds=10):
@@ -576,7 +578,7 @@ def test_an_on_that_is_late_is_said_to_be_due_and_coming_not_done(c, port46):
     rec["due"] = timezone.now().timestamp() - 20
     caches["poe"].set(owed.record_key(port46), rec)
     line = power_line(page(c))
-    assert line == f"Its power was due back on at {clock(-20)}, and the site switches it on by itself."
+    assert line == f"Its power was due back on at {clock(rec['due'])}, and the site switches it on by itself."
     assert "switched on again" not in line
 
 
