@@ -108,6 +108,7 @@ function loadPage({ withPlayer = true } = {}) {
     const page = { now: T0, timers: [], readers: [], livePlays: 0, player: null };
     const doc = {
         readyState: "complete",
+        visibilityState: "visible",
         head: new Element(page, "head"),
         body: new Element(page, "body"),
         byId: new Map(),
@@ -152,7 +153,7 @@ function loadPage({ withPlayer = true } = {}) {
     const window = {
         location: { href: "https://site.example/fpgas/pi-sw2-p44.html" },
         addEventListener: () => {},
-        videojs: { getPlayer: (id) => (id === ID ? page.player : null) },
+        videojs: { getPlayer: (id) => (id === ID && !page.playerLate ? page.player : null) },
     };
     const context = vm.createContext({
         window, document: doc, console, URL, JSON, Math, Promise, Array, Object, Number, String, Map, Set,
@@ -168,6 +169,7 @@ function loadPage({ withPlayer = true } = {}) {
     vm.runInContext(readFileSync(SCRIPT, "utf8"), context, { filename: SCRIPT });
 
     page.window = window;
+    page.doc = doc;
     page.video = page.wrap.children.find((c) => c.tagName === "VIDEO");
     page.reader = () => page.readers[page.readers.length - 1];
     // The live view gets its track: a picture that moves from then on, one frame per 1/6 s (the camera's 6 fps).
@@ -176,6 +178,8 @@ function loadPage({ withPlayer = true } = {}) {
         page.moving = true;
     };
     page.moving = false;
+    page.erroring = false;  // the reader's own cadence while the stream is down: an error every 2 s (RETRY_PAUSE)
+    page.inFlight = [];     // frames decoded at a time to come: [when, how many]
     // Moves the clock on, firing timers in order; while the picture moves its frame counter moves with the clock.
     page.advance = (ms) => {
         const end = page.now + ms;
@@ -184,6 +188,14 @@ function loadPage({ withPlayer = true } = {}) {
             const next = page.timers[0];
             const step = next && next.at <= end ? next.at : end;
             if (page.moving) page.video.frames += Math.floor((step - page.now) * 6 / 1000);
+            if (page.erroring && Math.floor(step / 2000) > Math.floor(page.now / 2000)) {
+                page.reader().conf.onError("peer connection closed, retrying in some seconds");
+            }
+            page.inFlight = page.inFlight.filter(([when, count]) => {
+                if (when > step) return true;
+                page.video.frames += count;
+                return false;
+            });
             page.now = step;
             if (!next || next.at > end) break;
             if (next.every) next.at += next.every;
@@ -456,4 +468,114 @@ test("the run 51647102565 sequence never shows a clock older than the one before
     }
     assert.ok(shown.length > 0 && shown[shown.length - 1] > T0 + 120000, "and it is live again at the end");
     neverResumed(p);
+});
+
+const srcCalls = (p) => p.calls.filter((c) => Array.isArray(c) && c[0] === "src").length;
+
+test("a power cut between two frame checks keeps its box and its cause, and is announced once", () => {
+    for (const late of [0, 300]) {  // the line half-way between checks; and a frame still decoding after it
+        const page = watching(38500);
+        page.moving = false;
+        if (late) page.inFlight.push([page.now + late, 1]);
+        page.window.whepLive.cut(ID, "19:01:41");
+        const box = page.box();
+        for (let i = 0; i < 20; i++) {
+            page.advance(500);
+            assert.equal(page.box(), box, `the box stays at +${(i + 1) * 0.5} s (in-flight frame at ${late} ms)`);
+        }
+        assert.match(box.textContent, /power was cut at 19:01:41 UTC$/);
+        assert.equal(box.texts.filter(([, live]) => live !== "off").length, 1);
+    }
+});
+
+test("once the second player is live it stays the picture while the live view keeps failing", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.erroring = true;
+    page.advance(10000);
+    for (let i = 0; i < 30; i++) {  // the playlist grows a fragment a second from here
+        page.player.edge += 1;
+        page.advance(1000);
+    }
+    assert.ok(page.secondShown() && !page.box(), "the second player is the picture");
+    const shownAt = srcCalls(page.player);
+    const states = [];
+    for (let i = 0; i < 60; i++) {
+        page.player.edge += 1;
+        page.advance(1000);
+        states.push(page.box() ? "B" : page.secondShown() ? "H" : "L");
+    }
+    assert.equal(states.join(""), "H".repeat(60), "no flapping back to the box");
+    assert.equal(srcCalls(page.player), shownAt, "and it is not restarted");
+});
+
+test("once the second player is live a stalled live view's track does not bring the box back", () => {
+    const page = watching(38000);
+    page.moving = false;  // no error: WebRTC has not noticed
+    for (let i = 0; i < 40; i++) {
+        page.player.edge += 1;
+        page.advance(1000);
+    }
+    assert.ok(page.secondShown() && !page.box());
+    const shownAt = srcCalls(page.player);
+    for (let i = 0; i < 30; i++) {
+        page.player.edge += 1;
+        page.advance(1000);
+        assert.ok(page.secondShown() && !page.box(), `still the second player at +${i + 1} s`);
+    }
+    assert.equal(srcCalls(page.player), shownAt);
+});
+
+test("a new track gets the full 3 s before it counts as stalled", () => {
+    const page = watching(38000);
+    page.moving = false;
+    page.erroring = true;
+    for (let i = 0; i < 30; i++) {
+        page.player.edge += 1;
+        page.advance(1000);
+    }
+    assert.ok(page.secondShown());
+    page.erroring = false;
+    page.track();
+    page.moving = false;  // its first frame not counted yet
+    page.advance(2500);
+    assert.equal(page.box(), null, "2.5 s into a new track is not a stall");
+    page.moving = true;
+    page.advance(3000);
+    assert.ok(page.liveShown() && !page.secondShown() && !page.box(), "the live view is back");
+});
+
+test("a hidden tab is not a lost picture: a frame counter that does not move while hidden raises no box", () => {
+    const page = watching(38000);
+    page.doc.visibilityState = "hidden";
+    page.moving = false;
+    page.advance(20000);
+    assert.equal(page.box(), null);
+    page.doc.visibilityState = "visible";
+    page.moving = true;
+    page.advance(5000);
+    assert.equal(page.box(), null);
+    assert.ok(page.liveShown());
+});
+
+test("a host that never had a live view leaves a paused player paused: errors do not reload it", () => {
+    const page = loadPage();
+    page.player.isPaused = true;  // a visitor paused it, or autoplay was refused
+    for (let i = 0; i < 10; i++) page.error();
+    assert.equal(srcCalls(page.player), 0, "its source is not set again on each error");
+    assert.ok(page.secondShown());
+});
+
+test("a player that video.js sets up after the picture was lost is still tried behind the box", () => {
+    const page = watching(38000);
+    page.playerLate = true;
+    page.moving = false;
+    page.advance(4000);
+    assert.ok(page.box());
+    page.playerLate = false;
+    page.advance(4000);
+    assert.equal(srcCalls(page.player), 1, "started at its live edge once it exists");
+    page.player.edge += 2;
+    page.advance(4000);
+    assert.ok(page.secondShown() && !page.box());
 });
