@@ -96,6 +96,7 @@ function fakePlayer(page) {
         edge: 600,
         at: 597,
         seekMs: 0,
+        autoAdvance: true,
         seekTo: null,
         seekingUntil: 0,
         paused: () => p.isPaused,
@@ -341,12 +342,14 @@ test("the second player replaces the box only once its playlist grows, and at it
     page.error();
     page.advance(30000);
     assert.ok(!page.secondShown(), "the gateway's playlist ends at the cut: nothing new to show");
-    page.player.edge += 2;  // the first new fragments
-    page.advance(2000);
+    for (let i = 0; i < 5; i++) {  // the first new fragments, a second each; shown once it plays at its live edge
+        page.player.edge += 1;
+        page.advance(1000);
+    }
     assert.ok(page.secondShown(), "its playlist grows: it is live");
     assert.equal(page.box(), null);
     assert.ok(page.player.calls.includes("live-edge"));
-    assert.equal(page.player.at, page.player.edge, "shown at its live edge");
+    assert.ok(page.player.edge - page.player.at <= 1, `shown at its live edge (${page.player.at} of ${page.player.edge})`);
 });
 
 test("the live view comes back with the stream and the box goes once its picture moves", () => {
@@ -625,8 +628,10 @@ test("a player that video.js sets up after the picture was lost is still tried b
     page.playerLate = false;
     page.advance(4000);
     assert.equal(srcCalls(page.player), 1, "started at its live edge once it exists");
-    page.player.edge += 2;
-    page.advance(4000);
+    for (let i = 0; i < 6; i++) {
+        page.player.edge += 1;
+        page.advance(1000);
+    }
     assert.ok(page.secondShown() && !page.box());
 });
 
@@ -854,7 +859,6 @@ test("after the gap the second player replaces the box only once it plays at its
     // second player showed its frozen 20:04:48 frame under a spinner until its seek to the live edge landed.
     const page = watching(38000);
     const p = page.player;
-    p.autoAdvance = true;
     p.seekMs = 2500;
     page.moving = false;
     page.advance(4000);
