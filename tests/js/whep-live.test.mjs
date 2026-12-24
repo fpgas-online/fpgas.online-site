@@ -88,7 +88,9 @@ function liveVideo(el, page) {
 // it plays; a pause keeps `at` where it was, and a play() resumes there, as a paused live player does. A playing
 // player moves `at` on with the clock, shown or hidden (Chrome's did, behind the box), up to `edge`. A seek to the live
 // edge takes `seekMs`: until it lands, `at` and the frame shown stay where they were (in real Chrome the old frame
-// stood under a spinner for up to 3 s after the box went).
+// stood under a spinner for up to 3 s after the box went), while currentTime() already gives the target (as
+// Chrome's did: hlsAt equalled hlsEnd at 20:05:40.3 with the old frame shown). A landed seek fires "seeked". A
+// player with `noSeek` (video.js's liveTracker when it counts itself at the live edge) does not seek at all.
 function fakePlayer(page) {
     const p = {
         calls: [],
@@ -101,7 +103,10 @@ function fakePlayer(page) {
         seekingUntil: 0,
         paused: () => p.isPaused,
         seeking: () => p.seekTo !== null,
-        currentTime: () => p.at,
+        currentTime: () => (p.seekTo !== null ? p.seekTo : p.at),
+        handlers: {},
+        one: (evt, fn) => { (p.handlers[evt] = p.handlers[evt] || []).push(fn); },
+        fire: (evt) => { const fns = p.handlers[evt] || []; p.handlers[evt] = []; fns.forEach((fn) => fn()); },
         pause: () => { p.calls.push("pause"); p.isPaused = true; },
         play: () => { p.calls.push(`play@${p.at}`); p.isPaused = false; return Promise.resolve(); },
         src: (sources) => { p.calls.push(["src", sources]); p.at = p.edge - 3; },
@@ -109,9 +114,9 @@ function fakePlayer(page) {
         seekable: () => ({ length: 1, start: () => p.edge - 600, end: () => p.edge }),
         liveTracker: { seekToLiveEdge: () => {
             p.calls.push("live-edge");
-            if (!p.seekMs) { p.at = p.edge; return; }
+            if (p.noSeek) return;
             p.seekTo = p.edge;
-            p.seekingUntil = page.now + p.seekMs;
+            p.seekingUntil = page.now + p.seekMs;  // lands at the next turn of the clock at the soonest
         } },
     };
     page.player = p;
@@ -229,9 +234,10 @@ function loadPage({ withPlayer = true } = {}) {
             const step = next && next.at <= end ? next.at : end;
             if (page.moving) page.video.frames += Math.floor((step - page.now) * 6 / 1000);
             const pl = page.player;
-            if (pl && pl.seekTo !== null && step >= pl.seekingUntil) {
+            if (pl && pl.seekTo !== null && step >= pl.seekingUntil && step > page.now) {
                 pl.at = pl.seekTo;
                 pl.seekTo = null;
+                pl.fire("seeked");
             } else if (pl && pl.seekTo === null && !pl.isPaused && pl.autoAdvance) {
                 pl.at = Math.min(pl.at + (step - page.now) / 1000, pl.edge);
             }
@@ -881,15 +887,53 @@ test("a second player that stays paused after its seek (autoplay refused) still 
     const page = watching(38000);
     const p = page.player;
     p.seekMs = 1000;
+    // the second player's fresh start is refused: it stays paused on the frame src() loaded
+    p.play = () => { p.calls.push(`play@${p.at}`); p.isPaused = true; return Promise.reject(new Error("NotAllowedError")); };
     page.moving = false;
     page.advance(4000);
     page.error();
     page.advance(30000);
-    p.play = () => { p.calls.push(`play@${p.at}`); p.isPaused = true; return Promise.reject(new Error("NotAllowedError")); };
+    assert.ok(p.paused());
     for (let i = 0; i < 40; i++) {
         if (page.now % 1000 === 0) p.edge += 1;
         page.advance(250);
     }
     assert.ok(page.secondShown() && page.box() === null, "a refused play() does not keep the box up while video exists");
     assert.ok(!p.seeking());
+});
+
+test("a paused second player whose live tracker does not seek keeps the box: never the frame src() loaded", () => {
+    const page = watching(38000);
+    const p = page.player;
+    p.noSeek = true;
+    p.play = () => { p.calls.push(`play@${p.at}`); p.isPaused = true; return Promise.reject(new Error("NotAllowedError")); };
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(30000);
+    for (let i = 0; i < 40; i++) {
+        if (page.now % 1000 === 0) p.edge += 1;
+        page.advance(250);
+        assert.ok(!page.secondShown(), "no seek, no seeked: its frame is the old one");
+    }
+    assert.ok(page.box());
+});
+
+test("a second player whose seek never lands is started afresh, then replaces the box once it plays", () => {
+    const page = watching(38000);
+    const p = page.player;
+    p.seekMs = 1e9;  // the seek never lands (VHS wedged)
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(30000);
+    const before = srcCalls(p);
+    for (let i = 0; i < 60; i++) {
+        if (page.now % 1000 === 0) p.edge += 1;
+        if (srcCalls(p) > before && p.seekMs > 1000) { p.seekMs = 1000; p.seekTo = null; }  // the new source seeks
+        page.advance(250);
+        if (page.secondShown()) assert.ok(!p.seeking(), "never shown mid-seek");
+    }
+    assert.ok(srcCalls(p) > before, "given its source again");
+    assert.ok(page.secondShown() && page.box() === null);
 });
