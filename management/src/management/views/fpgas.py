@@ -551,7 +551,8 @@ def _cameras(machine):
 
 
 # The condition as a key for programs (the review of #107): stable words, not the page's titles; "checking" for the
-# condition fleet.services calls "unknown" (a check that has not finished this boot), as the page says.
+# condition fleet.services calls "unknown" (a check that has not finished this boot), as the page says; also from a
+# power cut until the next boot's first beat (fleet.services.restarting, site issue 331), and never offered then.
 CONDITION_KEYS = {OPERATIONAL: "operational", ATTENTION: "attention", MISSING: "missing", UNKNOWN: "checking"}
 
 

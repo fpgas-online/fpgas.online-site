@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 
 from django.conf import settings
 from django.db.models import Exists, F, Max, Min, OuterRef, Q, Subquery, TextField
-from django.db.models.functions import Cast
+from django.db.models.functions import Cast, Coalesce
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -147,6 +147,9 @@ def status(serial, payload, retained=False, port=""):
     if not retained and not is_will(payload):
         machine.last_seen = timezone.now()
         fields.append("last_seen")
+        if machine.online:  # a beat: the Pi says it is up (a shutdown notice is its word too, but no beat)
+            machine.last_beat = machine.last_seen
+            fields.append("last_beat")
     if "boot_id" in payload:
         machine.last_boot_id = payload["boot_id"]
         machine.last_start = start_reason(serial, payload.get("start"))  # of this boot, so never the one before's
@@ -282,20 +285,30 @@ def checked_in(machines=None):
     CHECKED_IN_WITHIN: a Pi that died without its last will being heard
     stays `online`, but stops beating. `machines`: of those machine ids only.
 
-    Nor one whose port's power was cut since it last spoke (power_cut_since): the gateway's lease record "released
+    Nor one whose port's power was cut since its last beat (power_cut_since; not its last word: a new boot registers
+    before its first beat, site issue 331): the gateway's lease record "released
     (power-cycle)" comes only after the switch confirmed the port off (fpgas.online-poe snmp_switch/views.py), while
     the Pi's own word goes on counting until its will or its next boot's first beat, 30 to 90 s on (site issue 288).
     Its next boot's first beat makes it checked in again."""
     since = timezone.now() - CHECKED_IN_WITHIN
     asked = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
-    return set(asked.filter(online=True, last_seen__gte=since).exclude(Exists(_cut_since_spoke()))
+    return set(asked.filter(online=True, last_seen__gte=since).exclude(Exists(_cut_since_beat()))
                .values_list("pk", flat=True))
 
 
-def _cut_since_spoke():
-    """The power-cycle lease records of OuterRef("pk")'s port that came after it last spoke."""
+def _last_beat(prefix=""):
+    """When a machine last beat (Machine.last_beat), or when it last spoke for a row with no beat recorded since that
+    column came: what a power cut is compared with. Not last_seen alone: a new boot registers before its first beat,
+    and the registration moves last_seen, so the cut ended at the registration with the old boot's check and the old
+    boot's online still on the row (site issue 331)."""
+    return Coalesce(F(f"{prefix}last_beat"), F(f"{prefix}last_seen"))
+
+
+def _cut_since_beat():
+    """The power-cycle lease records of OuterRef("pk")'s port that came after its last beat (_last_beat)."""
     return GatewayRecord.objects.filter(machine=OuterRef("pk"), kind="lease", doc__event="released",
-                                        doc__cause="power-cycle", at__gt=OuterRef("last_seen"))
+                                        doc__cause="power-cycle",
+                                        at__gt=Coalesce(OuterRef("last_beat"), OuterRef("last_seen")))
 
 
 WILL_REASON = "connection-lost"  # the will a Pi leaves with the broker (fpgas.online-setup-pi fleet-scripts/fleet_agent.py)
@@ -307,17 +320,17 @@ def is_will(payload):
 
 
 def power_cut_since(machines):
-    """{machine id: when its port's power was last cut} of those machines whose power was cut since they last spoke
-    (checked_in leaves them out)."""
+    """{machine id: when its port's power was last cut} of those machines whose power was cut since their last beat
+    (_last_beat; checked_in leaves them out)."""
     cuts = (GatewayRecord.objects.filter(machine__in=machine_ids(machines), kind="lease", doc__event="released",
-                                         doc__cause="power-cycle", at__gt=F("machine__last_seen"))
+                                         doc__cause="power-cycle", at__gt=_last_beat("machine__"))
             .values("machine").annotate(cut=Max("at")).values_list("machine", "cut"))
     return dict(cuts)
 
 
 def restarting(last_seen, now=None):
-    """The ids of the machines that are restarting after a power cut: the gateway cut their port's power since they
-    last spoke (power_cut_since), and they last spoke within RESTART_WITHIN of now. `last_seen`: {machine id: when it
+    """The ids of the machines that are restarting after a power cut: the gateway cut their port's power since their
+    last beat (power_cut_since), and they last spoke within RESTART_WITHIN of now. `last_seen`: {machine id: when it
     was last heard}, of the machines to ask about. One query.
 
     The bound is the board page's own (pibfpgas.away.away_state) without its second half: a port that came up after
@@ -547,7 +560,7 @@ def condition(state, has_checked_in, last_seen, now=None, asking=False, restarti
     (asking_for_address). So a machine that needs attention is one that is not offered
     and should be.
 
-    `restarting`: the gateway cut its port's power since it last spoke (restarting(), site issue 290), so it is UNKNOWN
+    `restarting`: the gateway cut its port's power since its last beat (restarting(), site issues 290, 331), so it is UNKNOWN
     too: what it is will be known when its next boot's check ends."""
     if is_offered(state, has_checked_in):
         return OPERATIONAL
