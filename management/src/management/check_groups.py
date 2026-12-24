@@ -17,8 +17,8 @@ GROUPS = (
     ("basic", ("jtag", "wiring")),
     ("memory", ("flash", "ddr", "spram")),
     ("peripherals", ("uart", "p2-uart", "p2-serial", "p2-gpio", "ethernet")),
-    ("board specific", ("pcie-link", "pcie-bar0", "power-cycle", "rp1-pio", "scratch", "foboot", "foboot-after", "sdk",
-                        "dip-switches", "header")),
+    ("board specific", ("pcie-link", "pcie-bar0", "power-cycle", "rp1-pio", "scratch", "foboot", "header-load", "foboot-after",
+                        "sdk", "dip-switches", "header")),
 )
 NOT_GROUPED = "not grouped"
 GROUP_OF = {name: group for group, names in GROUPS for name in names}
