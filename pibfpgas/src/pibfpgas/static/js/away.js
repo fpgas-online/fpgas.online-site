@@ -83,7 +83,9 @@
     if (!r.ok) {
       console.error(r.status, answer);
       button.disabled = false;
-      says(`The reset did not work: ${answer.error}`);
+      // a refusal says why as {"error": ...}; any other body is shown as it came (site issue 318)
+      const why = answer !== null && typeof answer === "object" && answer.error !== undefined ? answer.error : JSON.stringify(answer);
+      says(`The reset did not work: ${why}`);
       return;
     }
     // the two states the switch reported for the port, after "off" and after "on": a cut and an on are said only from
