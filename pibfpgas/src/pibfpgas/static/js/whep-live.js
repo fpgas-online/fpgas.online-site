@@ -23,6 +23,24 @@
  * streams again, by when the reader may have given up.
  * The second then says toLive = false, which leaves a visitor in the rewind.
  *
+ * When the camera goes (site issue 333): once the live view has had a picture,
+ * a live view that delivers no new frame for STALL_MS, or whose connection
+ * fails, or that a page restarts, is covered by "Camera reconnecting: no
+ * picture since HH:MM:SS UTC" (the time of its last new frame); the page adds
+ * the cause with whepLive.cut(id, "HH:MM:SS") when its status socket says the
+ * power was cut, and only then. It never falls back to the second player as
+ * it was: that player, paused behind the live view since the page opened,
+ * would resume where it paused and play the old fragments of its 600 s window
+ * as if live (at 6426bbe it replayed 19:01:02 to 19:01:40 after a cut at
+ * 19:01:41). The second player is started afresh at its live edge
+ * (player.src) and replaces the box only once its playlist grows; the box goes
+ * when either view shows a picture that moves. A visitor's own rewind is left
+ * as it is: the box covers only the live view the visitor asked for.
+ *
+ * The second player is only ever started with player.src(), video.js's
+ * set-source path, which puts a live stream at its live edge: never play() on
+ * a paused live player, which resumes where it paused.
+ *
  * video.js must NOT front the WHEP MediaStream: its srcObject handling is
  * broken, hence the bare <video> (see fpgas.online-cam
  * docs/2026-08-31-low-latency-research.md).
@@ -38,9 +56,25 @@
       background: rgba(0,0,0,.65); color: #fff; border: 1px solid #888;
       border-radius: 3px; }
     .whep-goto-live { position: absolute; z-index: 10; top: 6px; right: 6px; }
+    .whep-gone { position: absolute; z-index: 5; inset: 0; box-sizing: border-box; display: flex;
+      align-items: center; justify-content: center; padding: 8px; text-align: center;
+      background: #222; color: #ddd; font: 16px sans-serif; }
   `;
+  // A live view whose frame counter has not moved for this long has lost its picture: the camera sends 6 frames a
+  // second by default (fpgas.online-cam gst-libcam.sh), the NeTV2 grabbers 10.
+  const STALL_MS = 3000;
+  const FRAME_CHECK_MS = 1000;
+  // While the box is up, how often the second player's seekable end is read: two reads that differ mean its playlist
+  // grows, so it is live; the gateway keeps a dead camera's last playlist, unchanged (site issue 333).
+  const SECOND_CHECK_MS = 2000;
+  const GROWN_S = 0.5;
+
+  function utc(ms) {
+    return new Date(ms).toISOString().slice(11, 19);
+  }
 
   const views = new Map(); // id of the HLS player -> start its live view again
+  const cuts = new Map(); // id of the HLS player -> say that the board's power was cut, at "HH:MM:SS" UTC
 
   function setup(wrap) {
     const hlsEl = document.getElementById(wrap.dataset.hlsId);
@@ -52,6 +86,22 @@
     const hlsBox = () => hlsEl.closest(".video-js") || hlsEl;
     const hlsPlayer = () =>
       (window.videojs && window.videojs.getPlayer && window.videojs.getPlayer(hlsEl.id)) || null;
+    // the player's sources as the page wrote them (video.js gives its wrapper the <video>'s id and data-setup)
+    function sources(p) {
+      const el = document.getElementById(wrap.dataset.hlsId) || hlsEl;
+      try {
+        const given = JSON.parse(el.dataset.setup).sources;
+        if (given && given[0] && given[0].src) return given;
+      } catch (e) { /* no data-setup: video.js's own record */ }
+      return p.currentSources ? p.currentSources() : null;
+    }
+    // The second player from its live edge: never play() on a paused live player, which resumes where it paused.
+    function fresh(p) {
+      const given = sources(p);
+      if (given && given.length) p.src(given);
+      const playing = p.play();
+      if (playing && playing.catch) playing.catch(() => { /* autoplay refused: its Play button shows */ });
+    }
 
     const video = document.createElement("video");
     video.muted = true;
@@ -80,6 +130,9 @@
     let haveTrack = false;
     let everTrack = false;
     let wantLive = true; // user intent; rewind button flips it
+    let frames = null; // the live view's frame counter at its last check, and when it last moved
+    let movedAt = null;
+    let gone = null; // while the live view has no picture: {box, since, cut, first, timer}
 
     function show(live) {
       const p = hlsPlayer();
@@ -93,11 +146,95 @@
         wrap.classList.remove("whep-active");
         hlsBox().style.display = "";
         liveBtn.hidden = !haveTrack; // only offer "live" if it works
-        if (p && p.paused()) p.play();
+        if (p && p.paused()) fresh(p);
       }
     }
 
-    rewindBtn.addEventListener("click", () => { wantLive = false; show(false); });
+    // The live view's picture is gone: the box over it, the live view kept where the visitor wanted it, and the
+    // second player tried afresh in the background. A cause only from the page (cut), and the box's words are given
+    // to a screen reader once: a cause learned later is written with the live region off.
+    function words() {
+      return `Camera reconnecting: no picture since ${utc(gone.since)} UTC` +
+        (gone.cut ? `; the board's power was cut at ${gone.cut} UTC` : "");
+    }
+    function lose(cut) {
+      if (!everTrack || !wantLive) return;
+      if (gone) {
+        if (cut && !gone.cut) {
+          gone.cut = cut;
+          gone.box.setAttribute("aria-live", "off");
+          gone.box.textContent = words();
+        }
+        return;
+      }
+      gone = { box: document.createElement("div"), since: movedAt === null ? Date.now() : movedAt,
+               cut: cut || null, first: null, timer: null };
+      gone.box.className = "whep-gone";
+      gone.box.setAttribute("role", "status");
+      gone.box.textContent = words();
+      wrap.appendChild(gone.box);
+      wrap.classList.add("whep-active");
+      hlsBox().style.display = "none";
+      liveBtn.hidden = true;
+      const p = hlsPlayer();
+      if (p) {
+        fresh(p);
+        gone.timer = setTimeout(second, SECOND_CHECK_MS);
+      }
+    }
+    function found() {
+      if (!gone) return;
+      clearTimeout(gone.timer);
+      gone.box.remove();
+      gone = null;
+    }
+    // The second player, started afresh behind the box: shown once its playlist grows, at its live edge.
+    function second() {
+      if (!gone) return;
+      gone.timer = null;
+      const p = hlsPlayer();
+      const range = p && p.seekable ? p.seekable() : null;
+      const end = range && range.length ? range.end(range.length - 1) : null;
+      if (end !== null && gone.first === null) {
+        gone.first = end;
+      } else if (end !== null && end > gone.first + GROWN_S) {
+        found();
+        if (p.liveTracker && p.liveTracker.seekToLiveEdge) p.liveTracker.seekToLiveEdge();
+        show(false);
+        return;
+      }
+      gone.timer = setTimeout(second, SECOND_CHECK_MS);
+    }
+    function frameCount() {
+      const quality = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+      return quality && typeof quality.totalVideoFrames === "number" ? quality.totalVideoFrames : video.currentTime;
+    }
+    // Every FRAME_CHECK_MS while the live view is what the visitor asked for and has its track: a frame counter that
+    // has not moved for STALL_MS is a lost picture, and one that moves again is a picture back.
+    function check() {
+      if (!haveTrack || !wantLive) {
+        frames = null;
+        return;
+      }
+      const now = Date.now();
+      const count = frameCount();
+      if (frames === null || count !== frames) {
+        const first = frames === null;
+        frames = count;
+        if (!first || movedAt === null) movedAt = now;
+        if (!first) {
+          if (gone) {
+            found();
+            show(true);
+          }
+        }
+        return;
+      }
+      if (!gone && now - movedAt >= STALL_MS) lose(null);
+    }
+    setInterval(check, FRAME_CHECK_MS);
+
+    rewindBtn.addEventListener("click", () => { wantLive = false; found(); show(false); });
     liveBtn.addEventListener("click", () => { wantLive = true; show(true); });
 
     let errors = 0;
@@ -114,8 +251,13 @@
           // On hosts that never serve WHEP (no mediamtx) stop retrying
           // eventually instead of polling a 404 forever.
           haveTrack = false;
-          show(false);
-          if (++errors >= 10 && !haveTrack) reader.close();
+          frames = null;
+          if (everTrack && wantLive) {
+            lose(null); // a view that worked keeps retrying: the camera comes back
+          } else {
+            show(false);
+          }
+          if (++errors >= 10 && !everTrack) reader.close();
         },
         onTrack: (evt) => {
           if (mine !== turn) return;
@@ -127,6 +269,8 @@
           } catch (e) { /* not supported everywhere */ }
           video.srcObject = evt.streams[0];
           haveTrack = everTrack = true;
+          frames = null; // the box, if up, goes once this track's frames move
+          if (gone) return;
           show(wantLive);
         },
       });
@@ -135,11 +279,19 @@
     views.set(wrap.dataset.hlsId, (toLive) => {
       reader.close();
       haveTrack = false;
+      frames = null;
       if (toLive) wantLive = true;
-      show(false); // the HLS player, until the new reader has a track
+      if (everTrack && wantLive) {
+        lose(null); // the box until the new reader's picture moves, never the second player as it was
+      } else if (!wantLive) {
+        // the visitor's rewind: left where it is
+      } else {
+        show(false); // the HLS player, until the new reader has a track
+      }
       connect();
       return everTrack;
     });
+    cuts.set(wrap.dataset.hlsId, (at) => lose(at));
     window.addEventListener("beforeunload", () => reader.close());
   }
 
@@ -148,6 +300,11 @@
     restart(hlsId, toLive = true) {
       const again = views.get(hlsId);
       return again ? again(toLive) : false;
+    },
+    /** The page's status socket says the board's power was cut at `at` ("HH:MM:SS", UTC). */
+    cut(hlsId, at) {
+      const said = cuts.get(hlsId);
+      if (said) said(at);
     },
   };
 
