@@ -549,7 +549,13 @@ test("the terminal and the camera come back when the Pi reports the boot stage, 
     const calls = [];
     const frame = page.el("wssh_if");
     frame.contentWindow.wssh.connect = () => calls.push("terminal");
-    page.el(`video-player${PI}`).player.load = () => calls.push("camera");
+    // the player is given its source again, video.js's set-source path, which starts a live stream at its live edge;
+    // load() is not that path and left the old playhead (site issue 333)
+    const player = page.el(`video-player${PI}`).player;
+    const sources = [{ src: "https://site.example/live/" + PI_NAME + ".m3u8", type: "application/x-mpegURL" }];
+    player.currentSources = () => sources;
+    player.src = (given) => calls.push(given === sources ? "camera" : "camera, other sources");
+    player.load = () => calls.push("camera by load()");
     const says = (data) => page.sockets[0].onmessage({ data: JSON.stringify(data) });
     says({ message: "visitor: piview: ssh-up" });
     says({ message: "piview: fpga-verifying", status: "fpga-verifying" });
@@ -584,6 +590,33 @@ test("the buttons for only this page say what they did, and the video's starts t
     assert.match(said(), /^The terminal has not loaded/);
     page.click(`reconnect${PI}`);
     assert.equal(said(), "The status log is connecting again.");
+});
+
+test("a power line tells the camera's live view that the power was cut, at the switch's time", () => {
+    const page = pageWithLine();
+    const cuts = [];
+    page.window.whepLive = { restart: () => true, cut: (...what) => cuts.push(what) };
+    line(page, "snmp: set power off at 20:09:16 UTC; on due at 20:09:26 UTC",
+        { event: "off", at: at(20, 9, 16), due: at(20, 9, 26) });
+    assert.deepEqual(cuts, [[`video-player${PI}`, "20:09:16"]]);
+    line(page, "snmp: set power on at 20:09:26 UTC, by the Reset", { event: "on", at: at(20, 9, 26), by: "reset" });
+    assert.equal(cuts.length, 1, "an on is not a cut");
+    delete page.window.whepLive;
+    line(page, "snmp: set power off at 20:19:16 UTC", { event: "off", at: at(20, 19, 16) });  // a page with no live view
+});
+
+test("a live view that had a picture brings the camera back itself: the second player is left to it", () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    const calls = [];
+    const player = page.el(`video-player${PI}`).player;
+    player.currentSources = () => [];
+    player.src = () => calls.push("src");
+    player.load = () => calls.push("load");
+    page.window.whepLive = { restart: () => true };
+    page.sockets[0].onmessage({ data: JSON.stringify({ message: "piview: cam-streaming", status: "cam-streaming" }) });
+    assert.deepEqual(calls, []);
+    delete page.window.whepLive;
 });
 
 test("ping asks for the Pi by its hostname", () => {

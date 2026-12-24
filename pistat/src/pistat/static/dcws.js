@@ -99,12 +99,18 @@ function PiStatus(PiID, PiSwitch, PiName) {
         o.scrollTop = o.scrollHeight; // Scroll to bottom
     };
 
-    // The picture is the live view's (js/whep-live.js) or, without one, this player's: both start again.
+    // The picture is the live view's (js/whep-live.js) or, without one, this player's: both start again. A live view
+    // that has had a picture brings it back itself, and starts this player only at its live edge (site issue 333).
+    // Otherwise the player is given its source again: video.js's set-source path, which starts a live stream at its
+    // live edge; load() is not that path, and left a paused player's old playhead.
     function refresh_video_player(toLive){
         const id = "video-player"+PiID;
         const player = document.getElementById(id).player;
-        if (player) { player.load(); }
         const live = window.whepLive ? window.whepLive.restart(id, toLive) : false;
+        if (player && !live) {
+            const sources = player.currentSources ? player.currentSources() : [];
+            if (sources && sources.length) { player.src(sources); }
+        }
         return Boolean(player) || live;
     };
 
@@ -324,6 +330,8 @@ function PiStatus(PiID, PiSwitch, PiName) {
             powerCut = { at: at, due: epoch_clock(power.due) };
             since = cut_words();
             show_state();
+            // the camera's live view: its "no picture" box says the power was cut, and when (js/whep-live.js)
+            if (window.whepLive && window.whepLive.cut) { window.whepLive.cut("video-player"+PiID, at); }
         } else if ((power.event === 'on' || power.event === 'on-failed') && powerCut !== null) {
             // powerCut is set only with the line it words, which nothing else replaces while it is set: restarting()
             // keeps a "Restarting" line, "Offline" comes only from the server's line (since === null), and
