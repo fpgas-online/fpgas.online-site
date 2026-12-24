@@ -179,18 +179,22 @@ function loadPage({ withPlayer = true } = {}) {
     // counts at the moment of asking and arrives after the asking code has returned (at the next turn of the clock).
     // `stats: "rejects"`: every request fails; `stats: "no-count"`: answers without a frame count.
     page.undecoded = 0;
+    page.statsDelay = 0;          // how late an answer comes, in ms after the next turn of the clock
+    page.statsOffset = 1000;      // the receiver's count is not the <video>'s: another scale
+    page.statsEmptyUntil = 0;     // before this time the report has no inbound-rtp entry (no packet yet)
     // `stats: "never"`: requests that never settle. An audio track's receiver reports audio only, in its own stream.
     page.track = ({ stats = true, kind = "video" } = {}) => {
-        const answer = () => new Map([["in", kind === "audio" ? { type: "inbound-rtp", kind: "audio", packetsReceived: 9 }
-            : stats === "no-count" ? { type: "inbound-rtp", kind: "video" }
-            : { type: "inbound-rtp", kind: "video", framesDecoded: page.video.frames,
-                framesReceived: page.video.frames + page.undecoded }]]);
+        const answer = () => (page.now < page.statsEmptyUntil ? new Map()
+            : new Map([["in", kind === "audio" ? { type: "inbound-rtp", kind: "audio", packetsReceived: 9 }
+                : stats === "no-count" ? { type: "inbound-rtp", kind: "video" }
+                : { type: "inbound-rtp", kind: "video", framesDecoded: page.video.frames + page.statsOffset,
+                    framesReceived: page.video.frames + page.statsOffset + page.undecoded }]]));
         const receiver = stats ? {
             getStats: () => {
                 const report = answer();
                 return { then: (ok, fail) => {
                     if (stats === "never") return;
-                    page.timers.push({ id: -1, at: page.now, every: 0,
+                    page.timers.push({ id: -1, at: page.now + page.statsDelay, every: 0,
                                        fn: () => (stats === "rejects" ? fail(new Error("no stats")) : ok(report)) });
                 } };
             },
@@ -769,4 +773,38 @@ test("the box's time is when the count last changed, not the check that heard of
     const since = page.box().textContent.match(/since (\d\d:\d\d:\d\d) UTC/)[1];
     const ms = Date.parse(`2026-12-24T${since}Z`);
     assert.ok(ms <= stopped && ms > stopped - 1500, `since ${since}, the camera stopped at ${new Date(stopped).toISOString()}`);
+});
+
+test("answers that come after stats were given up do not set the box's time", () => {
+    const page = loadPage();
+    page.statsDelay = 8000;  // getStats stalls early in the track: stats are given up for the <video>'s counter
+    page.track();
+    page.advance(7000);
+    page.statsDelay = 0;
+    page.advance(10 * 60 * 1000);  // the late answers arrive; the camera runs fine for ten minutes
+    page.window.whepLive.cut(ID, "19:11:30");
+    const since = page.box().textContent.match(/since (\d\d:\d\d:\d\d) UTC/)[1];
+    const ms = Date.parse(`2026-12-24T${since}Z`);
+    assert.ok(page.now - ms <= 2000, `since ${since}: the picture moved until ${new Date(page.now).toISOString()}`);
+});
+
+test("a report with no video entry before the first packet does not give stats up", () => {
+    const page = loadPage();
+    page.statsEmptyUntil = page.now + 6000;  // the connection takes 6 s
+    page.track();
+    page.advance(38000);
+    page.doc.visibilityState = "hidden";
+    page.moving = false;
+    page.advance(8000);
+    assert.ok(page.box(), "a camera that stops in a hidden tab is noticed there: stats are still in use");
+});
+
+test("after an audio track the video's receiver still judges a hidden tab", () => {
+    const page = watching(38000);
+    page.track({ kind: "audio" });
+    page.advance(3000);
+    page.doc.visibilityState = "hidden";
+    page.moving = false;
+    page.advance(8000);
+    assert.ok(page.box(), "only the video's receiver counts frames in a hidden tab");
 });
