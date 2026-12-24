@@ -666,7 +666,11 @@ def test_index_most_entries_dropped_is_502_through_the_real_index(c, boards, mon
     from .test_library import FIXTURE, Archive, Clock, FakeResp, without_key
 
     settings.TTSITE_LIBRARY_BASE_URL = LIB_BASE
-    monkeypatch.setattr(library, "now", Clock())
+    # one clock for the route's deadline and the library: views.now is time.monotonic, which on a host up for less
+    # than the fake clock's 1000 s would give a deadline already past (CI's fresh runners)
+    clock = Clock()
+    monkeypatch.setattr(library, "now", clock)
+    monkeypatch.setattr(views, "now", clock)
     monkeypatch.setattr(library.SESSION, "get", Archive(FakeResp(200, json.dumps(without_key(FIXTURE, 3)).encode())))
     r = c.get("/api/board/fpga-1/library")
     assert r.status_code == 502
