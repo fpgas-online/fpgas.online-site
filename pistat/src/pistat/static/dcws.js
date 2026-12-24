@@ -68,11 +68,13 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     tell('The power was cut and restored. The board starts again and is checked before it can be used, '
                         + 'which takes one and a half to three minutes, by board.');
                     restarting('Restarting: its power was cut');
-                } else if (json[PiID] !== undefined) {
-                    // anything else says neither that the power was cut nor that it was restored (site issue 310)
-                    addTextAndScrollToBottom(what + ': the switch\'s answer was ' + JSON.stringify(json[PiID])
+                } else if (what === 'reset') {
+                    // anything else says neither that the power was cut nor that it was restored (site issue 310),
+                    // an answer with no entry for this board's port included (issue 314)
+                    const shown = JSON.stringify(json[PiID] !== undefined ? json[PiID] : json);
+                    addTextAndScrollToBottom(what + ': the switch\'s answer was ' + shown
                         + ', which says neither that the power was cut nor that it was restored.');
-                    tell('Not known whether the power was cut: the switch\'s answer was ' + JSON.stringify(json[PiID])
+                    tell('Not known whether the power was cut: the switch\'s answer was ' + shown
                         + '. Press Reset again only if the board has not come back in three minutes.');
                 }
                 console.log(json);

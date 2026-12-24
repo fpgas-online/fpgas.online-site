@@ -411,6 +411,28 @@ test("a reset whose power comes back by itself says the power is cut, not restor
     assert.match(page.el("reset-answer").textContent, /^The power is cut, and comes back on by itself in a few seconds\. The board then starts again and is checked before it can be used, which takes one and a half to three minutes, by board\.$/);
 });
 
+for (const answer of [{}, { 99: ["off", "on"] }, { other: 1 }]) {
+    test(`a reset answered ${JSON.stringify(answer)}, with no entry for this board's port, says it is not known whether the power was cut`, async () => {
+        const page = loadPage();
+        page.sockets[0].open();
+        page.answers["/snmp/toggle"] = { status: 200, json: answer };
+        page.click(`reset${PI}`);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.match(page.el("reset-answer").textContent, /^Not known whether the power was cut: the switch's answer was /);
+        assert.match(page.log(), /UTC: reset: the switch's answer was .*, which says neither that the power was cut nor that it was restored\.$/m);
+        assert.equal(page.el("boot-check").textContent, "", "the state line does not say restarting");
+    });
+}
+
+test("a status check whose answer has neither a state nor this port's entry writes no Reset words", async () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.answers["/snmp/status"] = { status: 200, json: {} };
+    page.click(`status${PI}`);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.doesNotMatch(page.log(), /Not known whether the power was cut|which says neither/);
+});
+
 for (const answer of [["on", "pending"], [null, "pending"], ["off", null], ["off", "off"], ["on", "on"], ["off"], ["off", "pending", "x"], ["off", "on", "x"], "off"]) {
     test(`a reset answered ${JSON.stringify(answer)} says neither a cut nor a restore`, async () => {
         const page = loadPage();
