@@ -173,15 +173,26 @@ function loadPage({ withPlayer = true } = {}) {
     page.video = page.wrap.children.find((c) => c.tagName === "VIDEO");
     page.reader = () => page.readers[page.readers.length - 1];
     // The live view gets its track: a picture that moves from then on, one frame per 1/6 s (the camera's 6 fps).
-    // `stats`: the receiver answers getStats() with its inbound video's framesReceived, which counts the frames that
-    // arrive whether the view is shown or not; without it whep-live.js falls back to the <video>'s own counter. The
-    // answer comes at once here (a real one is a promise: one check later).
-    page.track = ({ stats = true } = {}) => {
+    // `stats`: the receiver answers getStats() with its inbound video's framesDecoded (the picture) and framesReceived
+    // (what arrived, `page.undecoded` more when the decoder is stuck), which count whether the view is shown or not;
+    // without it whep-live.js falls back to the <video>'s own counter. As a real promise does, the answer holds the
+    // counts at the moment of asking and arrives after the asking code has returned (at the next turn of the clock).
+    // `stats: "rejects"`: every request fails; `stats: "no-count"`: answers without a frame count.
+    page.undecoded = 0;
+    page.track = ({ stats = true, kind = "video" } = {}) => {
+        const answer = () => new Map([["in", stats === "no-count" ? { type: "inbound-rtp", kind: "video" }
+            : { type: "inbound-rtp", kind: "video", framesDecoded: page.video.frames,
+                framesReceived: page.video.frames + page.undecoded }]]);
         const receiver = stats ? {
-            getStats: () => ({ then: (ok) => ok(new Map([["in", { type: "inbound-rtp", kind: "video",
-                                                                   framesReceived: page.video.frames }]])) }),
+            getStats: () => {
+                const report = answer();
+                return { then: (ok, fail) => {
+                    page.timers.push({ id: -1, at: page.now, every: 0,
+                                       fn: () => (stats === "rejects" ? fail(new Error("no stats")) : ok(report)) });
+                } };
+            },
         } : {};
-        page.reader().conf.onTrack({ receiver, streams: [{ id: "stream" }] });
+        page.reader().conf.onTrack({ receiver, track: { kind }, streams: [{ id: "stream" }] });
         page.moving = true;
     };
     page.moving = false;
@@ -698,4 +709,60 @@ test("live is offered only for a live view whose picture moves", () => {
     page.moving = false;
     page.advance(5000);
     assert.equal(liveBtn(page).hidden, true, "no longer once it stalls");
+});
+
+test("with stats that answer a check later, a power cut between checks keeps its box and its cause", () => {
+    for (const late of [null, 300]) {
+        const page = watching(38500);
+        page.moving = false;
+        if (late !== null) page.inFlight.push([page.now + late, 1]);
+        page.window.whepLive.cut(ID, "19:01:41");
+        const box = page.box();
+        for (let i = 0; i < 20; i++) {
+            page.advance(500);
+            assert.equal(page.box(), box, `the box stays at +${(i + 1) * 0.5} s (frame at ${late} ms)`);
+        }
+        assert.match(box.textContent, /power was cut at 19:01:41 UTC$/);
+        assert.equal(box.texts.filter(([, live]) => live !== "off").length, 1);
+    }
+});
+
+test("an audio track does not take the place of the video's receiver", () => {
+    const page = watching(38000);
+    page.track({ kind: "audio" });  // a stream with sound: its audio track comes second
+    page.advance(3000);
+    page.moving = false;
+    page.advance(6000);
+    assert.ok(page.box(), "a stopped camera is still noticed");
+});
+
+for (const stats of ["rejects", "no-count"]) {
+    test(`stats that give no frame count (${stats}) fall back to the video's own counter`, () => {
+        const page = loadPage();
+        page.track({ stats });
+        page.advance(38000);
+        page.moving = false;
+        page.advance(8000);
+        assert.ok(page.box(), "a stopped camera is still noticed");
+    });
+}
+
+test("a stuck decoder is a lost picture though frames still arrive", () => {
+    const page = watching(38000);
+    page.moving = false;  // the picture stops: no frame decoded
+    for (let i = 0; i < 16; i++) {
+        page.undecoded += 1;  // but frames keep arriving
+        page.advance(500);
+    }
+    assert.ok(page.box());
+});
+
+test("the box's time is when the count last changed, not the check that heard of it", () => {
+    const page = watching(38000);
+    page.moving = false;
+    const stopped = page.now;
+    page.advance(8000);
+    const since = page.box().textContent.match(/since (\d\d:\d\d:\d\d) UTC/)[1];
+    const ms = Date.parse(`2026-12-24T${since}Z`);
+    assert.ok(ms <= stopped && ms > stopped - 1500, `since ${since}, the camera stopped at ${new Date(stopped).toISOString()}`);
 });
