@@ -314,7 +314,7 @@ test("the live view comes back with the stream and the box goes once its picture
     page.advance(500);
     assert.ok(page.box(), "a track with no frame yet is not a picture");
     page.moving = true;
-    page.advance(2000);
+    page.advance(3000);  // moving at two checks in a row: one stray frame is not a picture
     assert.equal(page.box(), null);
     assert.ok(page.liveShown() && !page.secondShown());
     assert.ok(page.player.isPaused, "the second player waits again");
@@ -330,7 +330,7 @@ test("a live view that worked keeps retrying after ten errors and comes back wit
     }
     assert.equal(page.reader().closed, false, "it keeps trying");
     page.track();
-    page.advance(2000);
+    page.advance(3000);
     assert.equal(page.box(), null);
     assert.ok(page.liveShown());
 });
