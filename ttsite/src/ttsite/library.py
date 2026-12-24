@@ -49,8 +49,9 @@ INDEX_NAME = "fpga-library.json"
 # normaliser's version: bump it whenever normalise() changes what it keeps, and a copy made by older code is a miss,
 # fetched in full without If-None-Match. 2: pdk_latches is kept, false when missing; 3: pdk_latches is required, so
 # no copy carries that default (Ruling BJ); 4: synthesis_differs is kept, null when missing; 5: synthesis_differs is
-# required, so no copy carries that default (Ruling CH).
-NORMALISE_VERSION = 5
+# required, so no copy carries that default (Ruling CH); 6: "dropped", the number of entries left out, so no copy
+# lacks it (site issue 327).
+NORMALISE_VERSION = 6
 INDEX_KEY = f"ttsite:library:index:v{NORMALISE_VERSION}"  # (archive_etag, body_bytes, site_etag, fetched_at)
 NOT_PUBLISHED_KEY = "ttsite:library:not-published"  # the now() of the archive's 404
 
@@ -409,7 +410,16 @@ def normalise(doc: object, base_url: str) -> tuple[dict, list[str]]:
     reasons = [f"designs[{i}] {why}" for i, why in sorted(dropped)]
     for reason in reasons:
         log.warning("VGA library: dropped %s", reason)
-    return {"schema": 1, "generated": doc["generated"], "base_url": base_url, "designs": kept}, reasons
+    wire = {"schema": 1, "generated": doc["generated"], "base_url": base_url, "designs": kept, "dropped": len(reasons)}
+    return wire, reasons
+
+
+def _refuse_mostly_dropped(total: int, reasons: list[str]) -> None:
+    """An index that lists designs and loses more than half of them to normalise() is a failed archive, not a
+    library of what was left (site issue 327): ArchiveError, so index() keeps serving its last good copy, or the
+    route says the library is unavailable. An index that lists none is a real, empty library."""
+    if total and 2 * len(reasons) > total:
+        raise ArchiveError(f"archive index: {len(reasons)} of {total} entries dropped, e.g. {reasons[0]}")
 
 
 def _refuse_constant(name: str) -> Any:
@@ -527,7 +537,9 @@ def _fetch_index(deadline: float, copy: tuple | None) -> tuple:
         raise NotPublished("VGA library not published")
     if status != 200:
         raise ArchiveError(f"archive answered {status}")
-    index, _dropped = normalise(_parse(body), base_url())
+    doc = _parse(body)
+    index, reasons = normalise(doc, base_url())
+    _refuse_mostly_dropped(len(doc["designs"]), reasons)  # normalise() checked that designs is a list
     out = json.dumps(index, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
     return (resp_headers.get("ETag") or resp_headers.get("etag") or "", out, _site_etag(out), t)
 

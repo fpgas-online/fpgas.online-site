@@ -109,7 +109,8 @@ def test_normalise_fixture_keeps_all_in_order_and_adds_base_url():
     index, dropped = library.normalise(copy.deepcopy(FIXTURE), BASE)
     assert dropped == []
     assert index["schema"] == 1 and index["generated"] == FIXTURE["generated"] and index["base_url"] == BASE
-    assert set(index) == {"schema", "generated", "base_url", "designs"}
+    assert set(index) == {"schema", "generated", "base_url", "designs", "dropped"}
+    assert index["dropped"] == 0
     assert [e["id"] for e in index["designs"]] == [e["id"] for e in FIXTURE["designs"]]
     assert index["designs"][0] == FIXTURE["designs"][0]
     # Ruling CH: every fixture entry carries synthesis_differs, with null, false and true, and each is kept
@@ -327,13 +328,20 @@ def test_index_keeps_synthesis_differs_end_to_end(archive, clock):
 def test_index_key_names_the_normaliser_version():
     assert library.INDEX_KEY == f"ttsite:library:index:v{library.NORMALISE_VERSION}"
     # 2 kept pdk_latches with a default of false; 3 requires it, so no copy carries that default; 4 adds the
-    # nullable synthesis_differs (Ruling CH), null when missing; 5 requires it, so no copy carries that default
-    assert library.NORMALISE_VERSION == 5
+    # nullable synthesis_differs (Ruling CH), null when missing; 5 requires it, so no copy carries that default;
+    # 6 adds "dropped", the number of entries left out (site issue 327), so no copy lacks it
+    assert library.NORMALISE_VERSION == 6
 
 
 @pytest.mark.parametrize(
     "old_key",
-    ["ttsite:library:index", "ttsite:library:index:v2", "ttsite:library:index:v3", "ttsite:library:index:v4"],
+    [
+        "ttsite:library:index",
+        "ttsite:library:index:v2",
+        "ttsite:library:index:v3",
+        "ttsite:library:index:v4",
+        "ttsite:library:index:v5",
+    ],
 )
 def test_index_copy_from_an_older_normaliser_is_fetched_in_full(archive, clock, old_key):
     """A body cached by older code (a key cut, or defaulted) is never brought back by a 304 (Rulings BJ and CH)."""
@@ -411,6 +419,54 @@ def test_index_bad_republish_keeps_last_good_copy(archive, clock):
     body, etag, _ = library.index(clock() + 50)
     clock.t += library.FRESH_SECONDS + 1
     assert library.index(clock() + 50) == (body, etag, library.FRESH_SECONDS + 1)
+
+
+def without_key(doc, n, key="synthesis_differs"):
+    """`doc` with `key` cut from its first `n` entries: each is then dropped by normalise()."""
+    doc = copy.deepcopy(doc)
+    for e in doc["designs"][:n]:
+        del e[key]
+    return doc
+
+
+def test_normalise_counts_the_dropped_entries_in_the_wire_format():
+    """The site's wire format says how many archive entries it left out (site issue 327)."""
+    index, reasons = library.normalise(without_key(FIXTURE, 2), BASE)
+    assert len(reasons) == 2 and index["dropped"] == 2 and len(index["designs"]) == 3
+
+
+@pytest.mark.parametrize("n", [3, 5])
+def test_index_with_most_entries_dropped_is_an_archive_error_not_an_empty_library(archive, clock, n):
+    """More than half of a non-empty index dropped (5 entries: 3 or all 5) is a failed archive, said with a
+    reason, not a library of what was left (site issue 327)."""
+    archive(ok(without_key(FIXTURE, n)))
+    with pytest.raises(library.ArchiveError) as raised:
+        library.index(clock() + 50)
+    assert raised.value.message.startswith(f"archive index: {n} of 5 entries dropped, e.g. designs[0] synthesis_differs:")
+    assert cache.get(library.INDEX_KEY) is None
+
+
+def test_index_with_most_entries_dropped_keeps_the_last_good_copy(archive, clock):
+    """A republish that drops most entries leaves visitors the last good library, as any failed archive does."""
+    archive(ok(), ok(without_key(FIXTURE, 4), etag='"a2"'))
+    body, etag, _ = library.index(clock() + 50)
+    clock.t += library.FRESH_SECONDS + 1
+    assert library.index(clock() + 50) == (body, etag, library.FRESH_SECONDS + 1)
+    assert len(json.loads(body)["designs"]) == 5
+
+
+def test_index_with_fewer_than_half_dropped_is_served_and_says_how_many(archive, clock):
+    archive(ok(without_key(FIXTURE, 2)))
+    body, _, stale = library.index(clock() + 50)
+    doc = json.loads(body)
+    assert stale is None and len(doc["designs"]) == 3 and doc["dropped"] == 2
+
+
+def test_index_that_lists_no_designs_is_an_empty_library(archive, clock):
+    archive(ok({**copy.deepcopy(FIXTURE), "designs": []}))
+    body, _, _ = library.index(clock() + 50)
+    doc = json.loads(body)
+    assert doc["designs"] == [] and doc["dropped"] == 0
 
 
 def test_trickling_archive_hits_deadline(archive, clock):
