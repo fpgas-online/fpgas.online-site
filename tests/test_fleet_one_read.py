@@ -160,13 +160,48 @@ def test_no_read_mid_reset_says_attention_or_offers_the_old_check():
         assert not bad, bad
 
 
-@pytest.mark.django_db
-def test_offered_hosts_never_offers_from_a_mixed_read():
-    """The /fpgas/ pages' rule (offered_hosts): a beat mid-read never offers the old boot's pass."""
-    for at in range(12):
+def _pk():
+    return Machine.objects.get(serial=SERIAL).pk
+
+
+# Each reader that offers a board, or says whether one checks in or is restarting, and what it says of the machine:
+# (offered, checked in, power cut since its last beat) as far as the reader tells them; None where it does not.
+def _reporting():
+    [m] = services.reporting_machines([_pk()])
+    return m["offered"], m["checked_in"], None
+
+
+def _hosts():
+    [h] = fpga.hosts(machines=[_pk()])
+    return h.offered, h.checked_in, h.restarting
+
+
+READERS = {
+    "offered_hosts": lambda: (_pk() in set(services.offered_hosts().values()), None, None),
+    "offered_checks": lambda: (bool(services.offered_checks(["pi-sw2-p44"])), None, None),
+    "reporting_machines": _reporting,
+    "checked_in": lambda: (None, _pk() in services.checked_in([_pk()]), None),
+    "power_cut_since": lambda: (None, None, _pk() in services.power_cut_since([_pk()])),
+    "hosts": _hosts,
+}
+
+
+def reads_with_a_beat_mid_read(reader):
+    """What `reader` says with the new boot's first beat committed before each of its queries in turn, each from the
+    state just after the new boot's registration (then rolled back); and what it says before and after the beat."""
+    with transaction.atomic():
+        after_registration()
+        before = READERS[reader]()
+        with CaptureQueriesContext(connection) as read:
+            READERS[reader]()
+        n = len(read.captured_queries)
+        beat(NEW)
+        after = READERS[reader]()
+        transaction.set_rollback(True)
+    rows = []
+    for at in range(n):
         with transaction.atomic():
             after_registration()
-            pk = Machine.objects.get(serial=SERIAL).pk
             seen = {"n": 0, "sent": False}
 
             def wrapper(execute, sql, params, many, context, at=at, seen=seen):
@@ -177,6 +212,42 @@ def test_offered_hosts_never_offers_from_a_mixed_read():
                 return execute(sql, params, many, context)
 
             with connection.execute_wrapper(wrapper):
-                offered = set(services.offered_hosts().values())
-            assert pk not in offered, f"offered with the beat before query {at}"
+                rows.append((at, READERS[reader]()))
+            assert seen["sent"]
             transaction.set_rollback(True)
+    return before, after, n, rows
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("reader", list(READERS))
+def test_a_first_beat_mid_read_never_offers_and_never_mixes_two_states(reader):
+    """Before the beat the machine is restarting and not checked in; after it, checked in with no cut since its beat;
+    offered by neither (its new boot has no check yet). A read with the beat before any of its queries says one of
+    the two, never checked in AND cut, never offered."""
+    before, after, n, rows = reads_with_a_beat_mid_read(reader)
+    expect_before = {"offered_hosts": (False, None, None), "offered_checks": (False, None, None),
+                     "reporting_machines": (False, False, None), "checked_in": (None, False, None),
+                     "power_cut_since": (None, None, True), "hosts": (False, False, True)}[reader]
+    expect_after = {"offered_hosts": (False, None, None), "offered_checks": (False, None, None),
+                    "reporting_machines": (False, True, None), "checked_in": (None, True, None),
+                    "power_cut_since": (None, None, False), "hosts": (False, True, False)}[reader]
+    assert (before, after) == (expect_before, expect_after)
+    assert n >= 1
+    mixed = [(at, r) for at, r in rows if r not in (before, after)]
+    assert not mixed, f"{reader}, {n} queries: a beat before query n gave {mixed}"
+
+
+def _reporting_with_cut():
+    [m] = services.reporting_machines([_pk()])
+    return m["offered"], m["checked_in"], m["cut"] is not None
+
+
+@pytest.mark.django_db
+def test_reporting_machines_cut_is_of_the_same_read_as_checked_in(monkeypatch):
+    """reporting_machines' "cut" (the board page's "restarting since"): with the first beat before any of its
+    queries, an entry is restarting with its cut, or checked in with none, never both and never neither."""
+    monkeypatch.setitem(READERS, "reporting_machines", _reporting_with_cut)
+    before, after, n, rows = reads_with_a_beat_mid_read("reporting_machines")
+    assert (before, after) == ((False, False, True), (False, True, False))
+    mixed = [(at, r) for at, r in rows if r not in (before, after)]
+    assert not mixed, f"{n} queries: {mixed}"
