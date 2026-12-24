@@ -662,6 +662,37 @@ test("a restart this page did not ask for (a root wave, the watchdog) also turns
     assert.match(fresh.line(), /^Restarting: its Raspberry Pi was first heard from again at/);
 });
 
+for (const [heard, said] of [
+    ["2026-12-24T01:02:03.456789+00:00", /^Offline: its Raspberry Pi was last heard from at 01:02:03 UTC\./],
+    ["2026-12-24T11:32:03+10:30", /^Offline: its Raspberry Pi was last heard from at 01:02:03 UTC\./],
+    ["not a time", /^Offline: its Raspberry Pi stopped answering; noticed at \d\d:\d\d:\d\d UTC\./],
+    [12345, /^Offline: its Raspberry Pi stopped answering; noticed at \d\d:\d\d:\d\d UTC\./],
+]) {
+    test(`an offline that carries when the Pi was last heard from (${JSON.stringify(heard)}) says that time, in UTC`, () => {
+        const page = pageWithLine();
+        page.sockets[0].onmessage({ data: JSON.stringify({
+            message: "piview: offline (connection-lost); last heard from at 01:02:03 UTC",
+            status: "offline (connection-lost)", heard }) });
+        assert.equal(page.line(), "", "not at once: it may be the broker's restart");
+        page.advance(60000);
+        assert.match(page.line(), said);
+    });
+}
+
+test("an offline soon after the Pi came back says its own time, not the one before's", () => {
+    const page = pageWithLine();
+    const offline = (heard) => page.sockets[0].onmessage({ data: JSON.stringify({
+        message: "piview: offline (connection-lost)", status: "offline (connection-lost)", heard }) });
+    offline("2026-12-24T01:02:03+00:00");
+    page.advance(60000);
+    assert.match(page.line(), /^Offline: its Raspberry Pi was last heard from at 01:02:03 UTC\./);
+    page.says("online");
+    offline("2026-12-24T01:05:09+00:00");
+    assert.match(page.line(), /^Offline: its Raspberry Pi was last heard from at 01:05:09 UTC; last step: offline/);
+    offline(undefined);
+    assert.match(page.line(), /^Offline: its Raspberry Pi was last heard from at 01:05:09 UTC; /, "without a time the line stands");
+});
+
 test("lines of a running board leave the state line as it is", () => {
     const page = pageWithLine();
     for (const [status, message] of [["lease", "dhcp: renew 10.0.0.1"], ["port", "switch: link up"], ["online", "piview: online"],

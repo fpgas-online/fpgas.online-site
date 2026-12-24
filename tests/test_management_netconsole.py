@@ -135,11 +135,12 @@ def test_kernel_text_is_escaped(receiver):
 
 @pytest.mark.django_db
 def test_the_boot_start_is_from_a_live_beat_not_from_a_will_or_a_replay(receiver):
-    """The review of #174: a will or a shutdown notice moves last_seen with no uptime, a retained replay moves the
-    uptime without last_seen; neither moves the boot start."""
+    """The review of #174: a shutdown notice moves last_seen with no uptime, a will moves neither (site issue 315), a
+    retained replay moves the uptime without last_seen; none moves the boot start."""
     m = pi(uptime_s=600)
     booted = m.booted_at
-    status(SERIAL, {"online": False, "boot_id": "b1"})  # the will, a minute later in real life
+    status(SERIAL, {"online": False, "reason": "connection-lost", "boot_id": "b1"})  # the will, a minute later
+    status(SERIAL, {"online": False, "reason": "shutdown", "boot_id": "b1"})
     status(SERIAL, {"online": True, "boot_id": "b1", "uptime_s": 5}, retained=True)
     m.refresh_from_db()
     assert m.booted_at == booted

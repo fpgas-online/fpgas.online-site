@@ -17,12 +17,13 @@ class Machine(models.Model):
     site = models.CharField(max_length=32)
     hostname = models.CharField(max_length=64, blank=True)
     first_seen = models.DateTimeField(auto_now_add=True)
+    # when the Pi last spoke, by the site's clock: a live message of its own, not its will (services.is_will)
     last_seen = models.DateTimeField()
     online = models.BooleanField(default=False)
     last_boot_id = models.CharField(max_length=40, blank=True)
     last_uptime_s = models.PositiveIntegerField(default=0)
     # when its present boot began, by the gateway's clock: a live beat's arrival less the uptime it carried
-    # (services.status); None until such a beat. Not last_seen - last_uptime_s: a will or a shutdown notice moves
+    # (services.status); None until such a beat. Not last_seen - last_uptime_s: a shutdown notice moves
     # last_seen with no uptime, and a retained replay moves the uptime without last_seen
     booted_at = models.DateTimeField(null=True, blank=True)
     # why its present boot began, from its status: {"reason": one of services.START_REASONS, "rsts": the chip's own

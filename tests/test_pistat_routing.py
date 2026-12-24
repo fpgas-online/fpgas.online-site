@@ -47,6 +47,13 @@ def test_a_visitors_line_says_so_and_carries_no_status_and_a_boot_stage_does():
         assert json.loads(await socket.receive_from(timeout=1)) == lease
         await socket.send_to(text_data=json.dumps({"message": "x", "status": "lease", "cause": "power-cycle"}))
         assert json.loads(await socket.receive_from(timeout=1)) == {"message": "visitor: x"}
+        # an offline carries when the Pi was last heard from (site issue 311); a visitor's line never does
+        will = {"message": "piview: offline (connection-lost); last heard from at 01:02:03 UTC",
+                "status": "offline (connection-lost)", "heard": "2026-12-24T01:02:03+00:00"}
+        await get_channel_layer().group_send("pistat_pi-sw2-p9", {"type": "stat.message", **will})
+        assert json.loads(await socket.receive_from(timeout=1)) == will
+        await socket.send_to(text_data=json.dumps({"message": "y", "heard": "2026-12-24T01:02:03+00:00"}))
+        assert json.loads(await socket.receive_from(timeout=1)) == {"message": "visitor: y"}
         await socket.disconnect()
 
     asyncio.run(run())
