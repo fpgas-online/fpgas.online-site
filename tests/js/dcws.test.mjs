@@ -690,7 +690,7 @@ test("an offline soon after the Pi came back says its own time, not the one befo
     offline("2026-12-24T01:05:09+00:00");
     assert.match(page.line(), /^Offline: its Raspberry Pi was last heard from at 01:05:09 UTC; last step: offline/);
     offline(undefined);
-    assert.match(page.line(), /^Offline: its Raspberry Pi stopped answering; noticed at \d\d:\d\d:\d\d UTC; /);
+    assert.match(page.line(), /^Offline: its Raspberry Pi was last heard from at 01:05:09 UTC; /, "without a time the line stands");
 });
 
 test("lines of a running board leave the state line as it is", () => {

@@ -1,3 +1,4 @@
+import datetime
 import json
 import logging
 import re
@@ -935,7 +936,7 @@ def test_a_will_tells_the_board_page_when_the_pi_was_last_heard_from(monkeypatch
     monkeypatch.setattr(consumer, "get_channel_layer", lambda: type("L", (), {"group_send": None})())
     monkeypatch.setattr(consumer, "async_to_sync", lambda f: lambda group, message: sent.append((group, message)))
     consumer.dispatch(PI + "status", b'{"online": false, "reason": "connection-lost"}')
-    at = DAY_AGO.astimezone(timezone.UTC)
+    at = DAY_AGO.astimezone(datetime.timezone.utc)  # timezone.UTC is not in the Django of Python 3.11
     assert sent == [("pistat_pi-sw2-p9", {
         "type": "stat.message", "status": "offline (connection-lost)", "heard": at.isoformat(timespec="seconds"),
         "message": f"piview: offline (connection-lost); last heard from at {at:%H:%M:%S} UTC"})]

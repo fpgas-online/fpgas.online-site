@@ -434,8 +434,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     show_state();
                 }, BLIP_MS);
             } else if (since !== null) {
-                if (since.startsWith('Offline')) {
-                    since = offline;  // a new offline after the Pi was back: its own time, not the one before's
+                // a new offline carries its own last-heard time; with none, the first notice stands
+                if (since.startsWith('Offline') && last !== null) {
+                    since = offline;
                 }
                 show_state(status);
             }

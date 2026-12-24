@@ -5,6 +5,7 @@ pibfpgas.pis.offered_pi.
 
 Carried over from the first version (fpgas.online-site PR 53). tests/test_fleet_port_attack.py compares whole sites."""
 
+import datetime
 import json
 import logging
 from types import SimpleNamespace
@@ -591,7 +592,7 @@ def test_a_mac_two_rows_of_a_port_share_goes_to_the_pi_that_spoke_last_not_to_a_
     beat("serial-a", A, "b-a")
     assert register("serial-b", A, A, macs={"eth0": mac}) == "registration"
     beat("serial-b", A, "b-b")
-    Machine.objects.filter(serial="serial-a").update(last_seen=timezone.now() - timezone.timedelta(seconds=100))
-    Machine.objects.filter(serial="serial-b").update(last_seen=timezone.now() - timezone.timedelta(seconds=30))
+    Machine.objects.filter(serial="serial-a").update(last_seen=timezone.now() - datetime.timedelta(seconds=100))
+    Machine.objects.filter(serial="serial-b").update(last_seen=timezone.now() - datetime.timedelta(seconds=30))
     send("serial-a", "status", {"online": False, "reason": "connection-lost", "boot_id": "b-a"}, A)
     assert services.match_machine(mac, A).serial == "serial-b"
