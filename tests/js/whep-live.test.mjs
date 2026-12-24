@@ -179,20 +179,23 @@ function loadPage({ withPlayer = true } = {}) {
     // counts at the moment of asking and arrives after the asking code has returned (at the next turn of the clock).
     // `stats: "rejects"`: every request fails; `stats: "no-count"`: answers without a frame count.
     page.undecoded = 0;
+    // `stats: "never"`: requests that never settle. An audio track's receiver reports audio only, in its own stream.
     page.track = ({ stats = true, kind = "video" } = {}) => {
-        const answer = () => new Map([["in", stats === "no-count" ? { type: "inbound-rtp", kind: "video" }
+        const answer = () => new Map([["in", kind === "audio" ? { type: "inbound-rtp", kind: "audio", packetsReceived: 9 }
+            : stats === "no-count" ? { type: "inbound-rtp", kind: "video" }
             : { type: "inbound-rtp", kind: "video", framesDecoded: page.video.frames,
                 framesReceived: page.video.frames + page.undecoded }]]);
         const receiver = stats ? {
             getStats: () => {
                 const report = answer();
                 return { then: (ok, fail) => {
+                    if (stats === "never") return;
                     page.timers.push({ id: -1, at: page.now, every: 0,
                                        fn: () => (stats === "rejects" ? fail(new Error("no stats")) : ok(report)) });
                 } };
             },
         } : {};
-        page.reader().conf.onTrack({ receiver, track: { kind }, streams: [{ id: "stream" }] });
+        page.reader().conf.onTrack({ receiver, track: { kind }, streams: [{ id: kind === "audio" ? "sound" : "stream" }] });
         page.moving = true;
     };
     page.moving = false;
@@ -727,16 +730,17 @@ test("with stats that answer a check later, a power cut between checks keeps its
     }
 });
 
-test("an audio track does not take the place of the video's receiver", () => {
+test("an audio track does not take the place of the video's receiver, nor its picture", () => {
     const page = watching(38000);
     page.track({ kind: "audio" });  // a stream with sound: its audio track comes second
+    assert.equal(page.video.srcObject.id, "stream", "the <video> keeps the video's stream");
     page.advance(3000);
     page.moving = false;
     page.advance(6000);
     assert.ok(page.box(), "a stopped camera is still noticed");
 });
 
-for (const stats of ["rejects", "no-count"]) {
+for (const stats of ["rejects", "no-count", "never"]) {
     test(`stats that give no frame count (${stats}) fall back to the video's own counter`, () => {
         const page = loadPage();
         page.track({ stats });
