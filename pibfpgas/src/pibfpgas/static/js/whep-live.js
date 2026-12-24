@@ -222,7 +222,7 @@
       moves = 0;
       gone = { box: document.createElement("div"),
                since: since !== undefined && since !== null ? since : movedAt === null ? Date.now() : movedAt,
-               cut: cut || null, first: null, started: false, timer: null };
+               cut: cut || null, first: null, started: false, seek: null, timer: null };
       // "no-picture" as no-picture.js's own box: the same element to a reader of the page (e2e-tests issue 104)
       gone.box.className = "no-picture whep-gone";
       gone.box.setAttribute("role", "status");
@@ -257,15 +257,26 @@
         const end = seekableEnd(p);
         if (end !== null && gone.first === null) {
           gone.first = end;
-        } else if (end !== null && end > gone.first + GROWN_S) {
-          found();
+        } else if (end !== null && end > gone.first + GROWN_S && !gone.seek) {
+          // new video: to its live edge, still behind the box (until the seek lands it shows its old frame)
           if (p.liveTracker && p.liveTracker.seekToLiveEdge) p.liveTracker.seekToLiveEdge();
-          show(false);
-          onSecond = { end, seenAt: Date.now(), timer: setTimeout(watchSecond, SECOND_CHECK_MS) };
+          gone.seek = { from: null };
+          gone.timer = setTimeout(second, FRAME_CHECK_MS);
           return;
+        } else if (gone.seek && !(p.seeking && p.seeking())) {
+          const at = p.currentTime ? p.currentTime() : null;
+          // shown once it plays on from where its seek landed, or stays paused there (play() refused: the seeked
+          // frame is drawn); never while the seek is on its way
+          if (gone.seek.from !== null && at !== null && (at > gone.seek.from + GROWN_S || p.paused())) {
+            found();
+            show(false);
+            onSecond = { end: seekableEnd(p), seenAt: Date.now(), timer: setTimeout(watchSecond, SECOND_CHECK_MS) };
+            return;
+          }
+          if (gone.seek.from === null) gone.seek.from = at;
         }
       }
-      gone.timer = setTimeout(second, SECOND_CHECK_MS);
+      gone.timer = setTimeout(second, gone.seek ? FRAME_CHECK_MS : SECOND_CHECK_MS);
     }
     // While the second player is the picture: a playlist that has stopped growing is a picture lost again.
     function watchSecond() {
