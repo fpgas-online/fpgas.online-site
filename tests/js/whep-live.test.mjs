@@ -109,7 +109,7 @@ function fakePlayer(page) {
         fire: (evt) => { const fns = p.handlers[evt] || []; p.handlers[evt] = []; fns.forEach((fn) => fn()); },
         pause: () => { p.calls.push("pause"); p.isPaused = true; },
         play: () => { p.calls.push(`play@${p.at}`); p.isPaused = false; return Promise.resolve(); },
-        src: (sources) => { p.calls.push(["src", sources]); p.at = p.edge - 3; },
+        src: (sources) => { p.calls.push(["src", sources]); p.at = p.edge - 3; p.seekTo = null; },  // a new source ends a seek
         currentSources: () => SOURCES,
         seekable: () => ({ length: 1, start: () => p.edge - 600, end: () => p.edge }),
         liveTracker: { seekToLiveEdge: () => {
@@ -928,9 +928,9 @@ test("a second player whose seek never lands is started afresh, then replaces th
     page.error();
     page.advance(30000);
     const before = srcCalls(p);
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 120; i++) {
         if (page.now % 1000 === 0) p.edge += 1;
-        if (srcCalls(p) > before && p.seekMs > 1000) { p.seekMs = 1000; p.seekTo = null; }  // the new source seeks
+        if (srcCalls(p) > before) p.seekMs = 1000;  // the new source's seeks land
         page.advance(250);
         if (page.secondShown()) assert.ok(!p.seeking(), "never shown mid-seek");
     }
