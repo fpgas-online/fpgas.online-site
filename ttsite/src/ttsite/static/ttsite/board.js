@@ -100,12 +100,17 @@ function mount() {
   }
 
   // The picture is the live view's (js/whep-live.js) or, without one, the player's: both start again. Whether the page
-  // has either.
+  // has either. A live view that has had a picture brings it back itself, and starts the player only at its live edge;
+  // otherwise the player is given its source again, video.js's set-source path, which starts a live stream at its live
+  // edge: load() is not that path and left a paused player's old playhead (site issue 333).
   function restartVideo(toLive) {
     const v = document.getElementById('tt-video');
     const player = v && v.player;
-    if (player) player.load();
     const live = window.whepLive ? window.whepLive.restart('tt-video', toLive) : false;
+    if (player && !live) {
+      const sources = player.currentSources ? player.currentSources() : [];
+      if (sources && sources.length) player.src(sources);
+    }
     return Boolean(player) || live;
   }
 

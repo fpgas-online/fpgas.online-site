@@ -169,7 +169,8 @@
       }
       gone = { box: document.createElement("div"), since: movedAt === null ? Date.now() : movedAt,
                cut: cut || null, first: null, timer: null };
-      gone.box.className = "whep-gone";
+      // "no-picture" as no-picture.js's own box: the same element to a reader of the page (e2e-tests issue 104)
+      gone.box.className = "no-picture whep-gone";
       gone.box.setAttribute("role", "status");
       gone.box.textContent = words();
       wrap.appendChild(gone.box);

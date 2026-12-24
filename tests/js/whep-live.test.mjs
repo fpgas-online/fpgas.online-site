@@ -239,6 +239,7 @@ test("a live view that delivers no new frame for 3 s shows camera reconnecting o
     const box = page.box();
     assert.ok(box, "the frozen frame is covered");
     assert.equal(box.textContent, "Camera reconnecting: no picture since 19:01:40 UTC");
+    assert.ok(box.classList.contains("no-picture"), "the same element as no-picture.js's box, to a reader of the page");
     assert.ok(page.liveShown() && !page.secondShown(), "the second player is not shown in its place");
 });
 
