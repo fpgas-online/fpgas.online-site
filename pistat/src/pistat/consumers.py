@@ -52,9 +52,10 @@ class PiStatConsumer(AsyncWebsocketConsumer):
         """A line for the board's status log; `status` is the boot stage it reports, when it is one, `cause` why a
         lease was released, on a gateway's lease record (fleet.consumer), and `power` what happened to the port's
         power, on fpgas.online-poe's power cycle lines ({"event": "off" | "on" | "on-failed", "at", ...}: poe's
-        README, "What a board page can state of a power cycle")."""
+        README, "What a board page can state of a power cycle"), and `heard`, on an offline, when the Pi last spoke
+        (ISO 8601, fleet.consumer._bridge)."""
         await self.send(text_data=json.dumps(
-            {key: event[key] for key in ("message", "status", "cause", "power") if key in event}))
+            {key: event[key] for key in ("message", "status", "cause", "power", "heard") if key in event}))
 
 
 # The channel group the switch dashboard's sockets join; fleet.consumer sends each switch port's link change to it

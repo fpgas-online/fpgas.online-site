@@ -458,7 +458,7 @@ def test_a_retained_registration_of_a_new_machine_creates_it():
 def test_a_retained_status_is_not_told_to_the_board_page(monkeypatch):
     _known_machine_seen_a_day_ago()
     told = []
-    monkeypatch.setattr(consumer, "_bridge", lambda hostname, stage: told.append((hostname, stage)))
+    monkeypatch.setattr(consumer, "_bridge", lambda hostname, stage, heard=None: told.append((hostname, stage)))
     consumer.dispatch(PI + "status", b'{"online": false, "reason": "connection-lost"}', retained=True)
     assert told == []
     consumer.dispatch(PI + "status", b'{"online": true, "boot_id": "b", "uptime_s": 5}', retained=False)
@@ -469,7 +469,7 @@ def test_a_retained_status_is_not_told_to_the_board_page(monkeypatch):
 def test_an_earlier_boots_will_is_not_told_to_the_board_page(monkeypatch):
     _known_machine_seen_a_day_ago()
     told = []
-    monkeypatch.setattr(consumer, "_bridge", lambda hostname, stage: told.append((hostname, stage)))
+    monkeypatch.setattr(consumer, "_bridge", lambda hostname, stage, heard=None: told.append((hostname, stage)))
     consumer.dispatch(PI + "status", b'{"online": true, "boot_id": "new", "uptime_s": 5}')
     consumer.dispatch(PI + "status", b'{"online": false, "reason": "connection-lost", "boot_id": "old"}')
     assert told == [("pi-sw2-p9", "online")] and Machine.objects.get(serial="abc").online
@@ -924,3 +924,20 @@ def test_the_consumers_own_lines_quote_the_topic(caplog, monkeypatch):
         monkeypatch.setattr(fleet_consumer.consumer, "dispatch", broken)
         fleet_consumer.on_message(None, None, msg)
     _one_short_line_each(caplog, "-> ignored", "dispatch failed for")
+
+
+@pytest.mark.django_db
+def test_a_will_tells_the_board_page_when_the_pi_was_last_heard_from(monkeypatch):
+    """The will comes about 90 s after the Pi last spoke; the page gets that time, which it cannot know (site issue
+    311). Its stage is unchanged, so the page's state line still takes it for an offline."""
+    _known_machine_seen_a_day_ago()
+    sent = []
+    monkeypatch.setattr(consumer, "get_channel_layer", lambda: type("L", (), {"group_send": None})())
+    monkeypatch.setattr(consumer, "async_to_sync", lambda f: lambda group, message: sent.append((group, message)))
+    consumer.dispatch(PI + "status", b'{"online": false, "reason": "connection-lost"}')
+    at = DAY_AGO.astimezone(timezone.UTC)
+    assert sent == [("pistat_pi-sw2-p9", {
+        "type": "stat.message", "status": "offline (connection-lost)", "heard": at.isoformat(),
+        "message": f"piview: offline (connection-lost); last heard from at {at:%H:%M:%S} UTC"})]
+    consumer.dispatch(PI + "status", b'{"online": true, "boot_id": "b", "uptime_s": 5}')
+    assert sent[-1] == ("pistat_pi-sw2-p9", {"type": "stat.message", "status": "online", "message": "piview: online"})

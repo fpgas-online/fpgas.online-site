@@ -9,6 +9,7 @@ A topic that begins `port/<port>/` carries the gateway's stamp (fleet.ports).
 It is as foreign as any other while FLEET_MQTT["port_prefix"] is off.
 """
 
+import datetime
 import logging
 import re
 
@@ -37,9 +38,12 @@ def _widget_group(hostname):
     return f"pistat_{short}" if _HOSTNAME_RE.fullmatch(short) else None
 
 
-def _bridge(hostname, stage):
+def _bridge(hostname, stage, heard=None):
     """Mirror a stage into the board page's status log widget (resolved
-    D-5). Must never break ingest: any failure is logged and swallowed."""
+    D-5). Must never break ingest: any failure is logged and swallowed.
+
+    `heard`: with an offline, when the Pi last spoke (Machine.last_seen), as the page cannot know it: the will comes
+    about 90 s later (site issue 311)."""
     try:
         group = _widget_group(hostname)
         layer = get_channel_layer()
@@ -47,6 +51,10 @@ def _bridge(hostname, stage):
             return
         message = {"type": "stat.message", "status": stage,
                    "message": f"piview: {stage}"}
+        if heard is not None:
+            at = heard.astimezone(datetime.timezone.utc)
+            message["heard"] = at.isoformat()
+            message["message"] += f"; last heard from at {at:%H:%M:%S} UTC"
         async_to_sync(layer.group_send)(group, message)
     except Exception:
         log.exception("widget bridge failed for %.100r (%.100r)", hostname, stage)
@@ -183,7 +191,7 @@ def _handle(kind, serial, doc, retained, port=""):
         if machine is not None and not retained:  # a replayed old status is no news for the board page
             stage = "online" if machine.online \
                 else f"offline ({doc.get('reason', 'unknown')})"
-            _bridge(machine.hostname, stage)
+            _bridge(machine.hostname, stage, None if machine.online else machine.last_seen)
         return "status"
     event = services.boot_event(serial, doc, port)
     if event is not None:
