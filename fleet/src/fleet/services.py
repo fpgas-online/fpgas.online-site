@@ -19,8 +19,8 @@ import time
 from dataclasses import dataclass, replace
 
 from django.conf import settings
-from django.db.models import Exists, F, Max, Min, OuterRef, Q, Subquery, TextField
-from django.db.models.functions import Cast, Coalesce
+from django.db.models import F, Max, Min, OuterRef, Q, Subquery, TextField
+from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -225,11 +225,7 @@ def fpga_states():
     is not a dict (or has no result) is "unknown" rather than breaking every
     page that asks."""
     states = {}
-    events = _of(BootEvent.objects.filter(
-        stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")), None) \
-        .exclude(boot_id="").values_list("machine_id", "machine__hostname", "stage", "detail") \
-        .order_by("id")
-    for machine, hostname, stage, detail in events:
+    for machine, stage, hostname, detail in _events_of_boots(boots_of(beats()), None, "machine__hostname", "detail"):
         if stage == "fpga-verifying":
             state = "verifying"
         elif isinstance(detail, dict) and detail.get("result"):
@@ -279,36 +275,99 @@ def machine_hosts(names=None):
     return {host: machine.pk for host, machine in newest_machines(names).items()}
 
 
-def checked_in(machines=None):
-    """The ids of the machines that are online and whose last status
-    beat (the Pi's fleet agent sends one every 60 s) came within
-    CHECKED_IN_WITHIN: a Pi that died without its last will being heard
-    stays `online`, but stops beating. `machines`: of those machine ids only.
+def _newest_cut():
+    """The time of the newest power-cycle lease record of OuterRef("pk")'s port: the gateway's "released
+    (power-cycle)", which comes only after the switch confirmed the port off (fpgas.online-poe snmp_switch/views.py)."""
+    return (GatewayRecord.objects.filter(machine=OuterRef("pk"), kind="lease", doc__event="released",
+                                         doc__cause="power-cycle").order_by("-at").values("at")[:1])
 
-    Nor one whose port's power was cut since its last beat (power_cut_since; not its last word: a new boot registers
-    before its first beat, site issue 331): the gateway's lease record "released
-    (power-cycle)" comes only after the switch confirmed the port off (fpgas.online-poe snmp_switch/views.py), while
-    the Pi's own word goes on counting until its will or its next boot's first beat, 30 to 90 s on (site issue 288).
-    Its next boot's first beat makes it checked in again."""
-    since = timezone.now() - CHECKED_IN_WITHIN
+
+@dataclass(frozen=True)
+class Beat:
+    """What one read of a machine's row says of its fleet agent and of its port's power, for checked_in, restarting
+    and the check of the boot it is running, all from that one read (site issue 331).
+
+    Every page decides a machine from several facts: whether it checks in, whether its power was cut since its last
+    beat, and the check of the boot it runs. Read in separate queries, each its own snapshot (the site's database is
+    SQLite, with no transaction on a request), a beat committed between two of them mixed two states: a new boot's
+    first beat between the read of the check (still the old boot's "pass") and the read of "checked in" offered the
+    old boot's pass, and between "checked in" and "restarting" gave "attention" (e2e run 51675285474). So the facts
+    come from one SELECT (beats()), and the check is read for the boot that SELECT saw (fpga_checks(boots=)): a
+    message committed after it changes nothing of the decision."""
+    online: bool
+    last_seen: datetime.datetime | None
+    last_beat: datetime.datetime | None
+    boot_id: str
+    cut: datetime.datetime | None  # its port's newest power-cycle record (_newest_cut), whenever it came
+    serial: str = ""
+    hostname: str = ""
+    verified_port: str = ""
+
+    def cut_since_beat(self):
+        """Whether the gateway cut its port's power since its last beat. Its last beat, not its last word: a new boot
+        registers before its first beat, and the registration moves last_seen, so a cut compared with last_seen ended
+        at the registration with the old boot's check and the old boot's online still on the row (site issue 331).
+        A row with no beat recorded (from before the column came) is compared with when it last spoke."""
+        since = self.last_beat or self.last_seen
+        return self.cut is not None and since is not None and self.cut > since
+
+    def power_cut(self):
+        """When its port's power was cut since its last beat, or None (cut_since_beat)."""
+        return self.cut if self.cut_since_beat() else None
+
+    def checked_in(self, now):
+        """Online, with its last status beat (the fleet agent sends one every 60 s) within CHECKED_IN_WITHIN of `now`:
+        a Pi that died without its last will being heard stays `online`, but stops beating. Not while its power was
+        cut since its last beat: the Pi's own word goes on counting until its will or its next boot's first beat, 30
+        to 90 s on (site issue 288). Its next boot's first beat makes it checked in again."""
+        return (self.online and self.last_seen is not None and self.last_seen >= now - CHECKED_IN_WITHIN
+                and not self.cut_since_beat())
+
+    def restarting(self, now):
+        """Restarting after a power cut: the gateway cut its port's power since its last beat, and it last spoke
+        within RESTART_WITHIN of `now`. The bound is the board page's own (pibfpgas.away.away_state) without its
+        second half: a port that came up after the Pi was last heard keeps the page "restarting" past RESTART_WITHIN,
+        as a long power-off ends, but a condition of a Pi that has been silent that long is ATTENTION or MISSING
+        again, as before a cut was known (site issue 290)."""
+        return self.cut_since_beat() and self.last_seen is not None and now - self.last_seen <= RESTART_WITHIN
+
+
+def _beat_of(row):
+    return Beat(online=row["online"], last_seen=row["last_seen"], last_beat=row["last_beat"],
+                boot_id=row["last_boot_id"], cut=row["cut"], serial=row["serial"], hostname=row["hostname"],
+                verified_port=row["verified_port"])
+
+
+def with_cut(queryset):
+    """`queryset` of Machine with `cut` (_newest_cut) on each row, so one SELECT gives every fact of Beat."""
+    return queryset.annotate(cut=Subquery(_newest_cut()))
+
+
+def beat_of(machine):
+    """The Beat of a Machine read with with_cut()."""
+    return Beat(online=machine.online, last_seen=machine.last_seen, last_beat=machine.last_beat,
+                boot_id=machine.last_boot_id, cut=machine.cut, serial=machine.serial, hostname=machine.hostname,
+                verified_port=machine.verified_port)
+
+
+def beats(machines=None):
+    """{machine id: Beat} of every machine (ports.rows()), or of those machine ids, from one SELECT."""
     asked = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
-    return set(asked.filter(online=True, last_seen__gte=since).exclude(Exists(_cut_since_beat()))
-               .values_list("pk", flat=True))
+    rows = with_cut(asked).values("pk", "online", "last_seen", "last_beat", "last_boot_id", "cut", "serial",
+                                  "hostname", "verified_port")
+    return {row["pk"]: _beat_of(row) for row in rows}
 
 
-def _last_beat(prefix=""):
-    """When a machine last beat (Machine.last_beat), or when it last spoke for a row with no beat recorded since that
-    column came: what a power cut is compared with. Not last_seen alone: a new boot registers before its first beat,
-    and the registration moves last_seen, so the cut ended at the registration with the old boot's check and the old
-    boot's online still on the row (site issue 331)."""
-    return Coalesce(F(f"{prefix}last_beat"), F(f"{prefix}last_seen"))
+def boots_of(read):
+    """{machine id: the boot it is running} of a beats() read, for fpga_checks(boots=)."""
+    return {pk: beat.boot_id for pk, beat in read.items()}
 
 
-def _cut_since_beat():
-    """The power-cycle lease records of OuterRef("pk")'s port that came after its last beat (_last_beat)."""
-    return GatewayRecord.objects.filter(machine=OuterRef("pk"), kind="lease", doc__event="released",
-                                        doc__cause="power-cycle",
-                                        at__gt=Coalesce(OuterRef("last_beat"), OuterRef("last_seen")))
+def checked_in(machines=None, now=None):
+    """The ids of the machines that check in (Beat.checked_in), from one read. `machines`: of those machine ids
+    only."""
+    now = now or timezone.now()
+    return {pk for pk, beat in beats(machines).items() if beat.checked_in(now)}
 
 
 WILL_REASON = "connection-lost"  # the will a Pi leaves with the broker (fpgas.online-setup-pi fleet-scripts/fleet_agent.py)
@@ -321,24 +380,16 @@ def is_will(payload):
 
 def power_cut_since(machines):
     """{machine id: when its port's power was last cut} of those machines whose power was cut since their last beat
-    (_last_beat; checked_in leaves them out)."""
-    cuts = (GatewayRecord.objects.filter(machine__in=machine_ids(machines), kind="lease", doc__event="released",
-                                         doc__cause="power-cycle", at__gt=_last_beat("machine__"))
-            .values("machine").annotate(cut=Max("at")).values_list("machine", "cut"))
-    return dict(cuts)
+    (Beat.cut_since_beat; checked_in leaves them out), from one read."""
+    return {pk: beat.cut for pk, beat in beats(machines).items() if beat.cut_since_beat()}
 
 
 def restarting(last_seen, now=None):
-    """The ids of the machines that are restarting after a power cut: the gateway cut their port's power since their
-    last beat (power_cut_since), and they last spoke within RESTART_WITHIN of now. `last_seen`: {machine id: when it
-    was last heard}, of the machines to ask about. One query.
-
-    The bound is the board page's own (pibfpgas.away.away_state) without its second half: a port that came up after
-    the Pi was last heard keeps the page "restarting" past RESTART_WITHIN, as a long power-off ends, but a condition
-    of a Pi that has been silent that long is ATTENTION or MISSING again, as before a cut was known (site issue 290)."""
+    """The ids of the machines that are restarting after a power cut (Beat.restarting), of those in `last_seen`
+    ({machine id: when it was last heard}: only its keys are used now, the times come from the same read as the
+    cut). One query."""
     now = now or timezone.now()
-    lately = [pk for pk, seen in last_seen.items() if seen is not None and now - seen <= RESTART_WITHIN]
-    return set(power_cut_since(lately))
+    return {pk for pk, beat in beats(list(last_seen)).items() if beat.restarting(now)} if last_seen else set()
 
 
 def network_boot_handoff(record):
@@ -576,11 +627,14 @@ def condition(state, has_checked_in, last_seen, now=None, asking=False, restarti
 
 def offered_hosts():
     """{hostname: machine id} of the machines the /fpgas/ pages offer: the newest
-    machine on each hostname (machine_hosts) that is_offered."""
-    states = fpga_states()
-    live = checked_in()
+    machine on each hostname (machine_hosts) that is_offered. Whether it checks in and its check are of one read
+    (Beat)."""
+    now = timezone.now()
+    read = beats()
+    checks = fpga_checks(boots=boots_of(read))
     return {host: machine for host, machine in machine_hosts().items()
-            if is_offered(states.get(machine, ""), machine in live)}
+            if machine in read and is_offered(checks[machine].state if machine in checks else "",
+                                              read[machine].checked_in(now))}
 
 
 def found_boards():
@@ -684,15 +738,27 @@ def fpga_reports(machines=None):
     return {machine: (check.state, check.boards) for machine, check in fpga_checks(machines).items()}
 
 
-def fpga_checks(machines=None):
-    """{machine id: Check}: fpga_reports() with the event each came from, from the same one read."""
+def _events_of_boots(boots, machines, *fields):
+    """(machine id, stage, *fields) of the FPGA check events of each machine's boot in `boots` ({machine id: boot id},
+    boots_of() of one read), oldest first: the boot that read saw, never the row's boot as it is by now (Beat).
+    `machines`: as _of() takes it."""
+    wanted = {boot for boot in boots.values() if boot}
+    events = _of(BootEvent.objects.filter(stage__in=FPGA_STAGES, boot_id__in=wanted), machines) \
+        .values_list("machine_id", "boot_id", "stage", *fields).order_by("id")
+    for machine, boot, stage, *rest in events:
+        if boots.get(machine) == boot:
+            yield (machine, stage, *rest)
+
+
+def fpga_checks(machines=None, boots=None):
+    """{machine id: Check}: fpga_reports() with the event each came from, from the same one read. `boots`: {machine
+    id: boot id} of the caller's own read (boots_of(beats(...))), so the check is of the boot that read saw; without
+    it, of a read made here."""
     checks = {}
-    events = _of(BootEvent.objects.filter(
-        stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id")), machines) \
-        .exclude(boot_id="") \
-        .values_list("machine_id", "machine__serial", "machine__hostname", "machine__verified_port", "stage", "detail",
-                     "ts").order_by("id")
-    for machine, serial, hostname, port, stage, detail, ts in events:
+    boots = boots_of(beats(machines)) if boots is None else boots
+    events = _events_of_boots(boots, machines, "machine__serial", "machine__hostname", "machine__verified_port",
+                              "detail", "ts")
+    for machine, stage, serial, hostname, port, detail, ts in events:
         if stage == "fpga-verifying":
             state, boards, detail = "verifying", [], {}
         elif isinstance(detail, dict) and detail.get("result"):
@@ -764,12 +830,14 @@ def offered_checks(names=None):
     those hostnames only (machine_hosts)."""
     newest = machine_hosts(names)
     machines = None if names is None else set(newest.values())
-    checks = fpga_checks(machines)
-    live = checked_in(machines)
+    now = timezone.now()
+    read = beats(machines)  # whether it checks in and its check, of one read (Beat)
+    checks = fpga_checks(machines, boots=boots_of(read))
     holds = held_boards(machines)
     return {host: replace(checks[machine], held_boards=tuple(holds.get(machine, ((), ()))[0]),
                           holds=holds.get(machine, ((), ()))[1])
-            for host, machine in newest.items() if machine in checks and is_offered(checks[machine].state, machine in live)}
+            for host, machine in newest.items()
+            if machine in checks and machine in read and is_offered(checks[machine].state, read[machine].checked_in(now))}
 
 
 def boot_event(serial, payload, port=""):
@@ -795,13 +863,14 @@ def boot_event(serial, payload, port=""):
 def reporting_machines(machines=None):
     """What each registered machine's FPGA boot check reported, for the pages
     that follow the device the check found: a list of
-    {"machine", "serial", "hostname", "checked_in", "last_seen", "state", "offered",
+    {"machine", "serial", "hostname", "checked_in", "last_seen", "state", "cut", "offered",
     "boards", "last_boards", "last_report", "last_report_at", "query", "holds"}, "machine" its id,
     "query" what the address of its own page needs (ports.query) and "holds" the hold on
     each of `last_boards`, or None (held(); () when none is held). `offered` does not know them.
 
     `offered` is is_offered's word for the machine: the same rule the /fpgas/
-    pages offer a Pi by.
+    pages offer a Pi by. `cut` is when its port's power was cut since its last beat, or None
+    (Beat.power_cut). `checked_in`, `cut`, `state` and `offered` are of one read (Beat).
 
     `hostname` is the short name the machine registered (pi-sw<s>-p<p> at a
     VLAN-per-port site: where it is now, by its own word; nothing here or in
@@ -832,8 +901,10 @@ def reporting_machines(machines=None):
         names = {h.split(".")[0] for h in Machine.objects.filter(pk__in=machine_ids(machines))
                  .values_list("hostname", flat=True)}
         newest = set(machine_hosts(names).values()) & set(machines)
-    reports = fpga_reports(None if machines is None else newest)
-    live = checked_in(None if machines is None else newest)
+    now = timezone.now()
+    read = beats(newest)  # whether it checks in, its power cut and its check, of one read (Beat)
+    reports = {machine: (check.state, check.boards) for machine, check in
+               fpga_checks(None if machines is None else newest, boots=boots_of(read)).items()}
     named = _naming_reports().filter(machine__in=newest) \
         .values("machine_id").annotate(newest=Max("id")).values_list("newest", flat=True)
     last = {machine: (event_id, _reported_boards(detail) if isinstance(detail, dict) else [], ts)
@@ -841,14 +912,15 @@ def reporting_machines(machines=None):
             .values_list("machine_id", "id", "detail", "ts")}
     found = []
     holds = held(None if machines is None else newest)
-    rows = Machine.objects.filter(pk__in=newest).values_list("pk", "serial", "hostname", "last_seen", "verified_port")
-    for machine, serial, hostname, last_seen, port in rows:
+    for machine, beat in read.items():
+        serial, hostname, last_seen, port, live = beat.serial, beat.hostname, beat.last_seen, beat.verified_port, \
+            beat.checked_in(now)
         state, boards = reports.get(machine, ("", []))
         state = setup_port_state(state, hostname)
         last_report, last_boards, last_report_at = last.get(machine, (0, [], None))
         found.append({"machine": machine, "serial": serial, "hostname": hostname.split(".")[0],
-                      "checked_in": machine in live, "last_seen": last_seen, "state": state,
-                      "offered": is_offered(state, machine in live), "holds": holds.get(machine, ()), "boards": boards,
+                      "checked_in": live, "last_seen": last_seen, "state": state, "cut": beat.power_cut(),
+                      "offered": is_offered(state, live), "holds": holds.get(machine, ()), "boards": boards,
                       "last_boards": last_boards, "last_report": last_report,
                       "last_report_at": last_report_at, "query": ports.query(port)})
     return found

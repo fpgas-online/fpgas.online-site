@@ -5,7 +5,7 @@ is a remembered table of which board is on which port."""
 import re
 from dataclasses import dataclass, field
 
-from django.db.models import Exists, F, OuterRef, Q, Subquery
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 from fleet.models import BootEvent, GatewayRecord, Machine
 from fleet.services import (
@@ -16,13 +16,13 @@ from fleet.services import (
     SETUP_PORT_REASON,
     _reported_boards,
     asking_for_address,
-    checked_in,
+    beat_of,
     condition,
     held_boards,
     machine_ids,
     on_setup_port,
-    restarting,
     setup_port_state,
+    with_cut,
 )
 from pibfpgas.pis import Pi, is_tiny_tapeout, page_hold
 from rpi_hwid import names
@@ -484,14 +484,22 @@ def hosts(now=None, machines=None):
     """Every registered machine, by switch and port, with its check of the boot it is running. `machines`: those
     machine ids only, by the same rules (a machine's row depends on its own rows alone)."""
     now = now or timezone.now()
-    live = checked_in(machines)
+    # One read of the rows decides whether each checks in, whether it is restarting, and which boot's check is its
+    # (fleet.services.Beat, site issue 331): a message committed during the other queries changes none of them.
+    registered = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
+    registered = list(with_cut(registered).select_related("latest_snapshot").order_by("hostname", "serial"))
+    read = {m.pk: beat_of(m) for m in registered}
+    live = {pk for pk, beat in read.items() if beat.checked_in(now)}
+    cut = {pk for pk, beat in read.items() if beat.restarting(now)}
     holds = held_boards(machines)
     checks = {}
-    events = BootEvent.objects.filter(stage__in=FPGA_STAGES, boot_id=F("machine__last_boot_id"))
-    if machines is not None:
-        events = events.filter(machine__in=machine_ids(machines))
-    events = events.exclude(boot_id="").values_list("machine_id", "stage", "detail", "ts").order_by("id")
-    for machine, stage, detail, ts in events:
+    boots = {pk: beat.boot_id for pk, beat in read.items() if beat.boot_id}
+    events = BootEvent.objects.filter(stage__in=FPGA_STAGES, boot_id__in=set(boots.values()),
+                                      machine__in=list(boots))
+    events = events.values_list("machine_id", "boot_id", "stage", "detail", "ts").order_by("id")
+    for machine, boot, stage, detail, ts in events:
+        if boots.get(machine) != boot:
+            continue
         if stage == "fpga-verifying":
             checks[machine] = ("verifying", {}, ts)
         elif isinstance(detail, dict) and detail.get("result"):
@@ -500,9 +508,6 @@ def hosts(now=None, machines=None):
             checks[machine] = ("unknown", {}, ts)
     rows = []
     asking = asking_for_address(machines, now)
-    registered = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
-    registered = list(registered.select_related("latest_snapshot").order_by("hostname", "serial"))
-    cut = restarting({m.pk: m.last_seen for m in registered if m.pk not in live}, now)
     for m in registered:
         state, detail, ts = checks.get(m.pk, ("", {}, None))
         found_none = state == "missing"  # a check that found no board has looked for every kind itself
