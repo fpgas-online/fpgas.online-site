@@ -171,14 +171,30 @@ function mount() {
         });
         if (r.ok) {
           // {"<port>": ["off", "pending"]}: the gateway switches the power back on by itself after a pause, and says
-          // so in this page's log ("snmp: set power on at ..."); ["off", "on"]: the request itself switched it on
-          let states = [];
+          // so in this page's log ("snmp: set power on at ..."); ["off", "on"]: the request itself switched it on.
+          // A cut and an on are said only from exactly those (site issue 313): anything else, an answer that is not
+          // JSON or has no entry for this board's port included, says that it is not known whether the power was cut
+          let body;
+          let shown = '(not JSON)';
           try {
-            states = Object.values(await r.json())[0] || [];
+            body = await r.json();
+            shown = JSON.stringify(body);
           } catch {
-            // no JSON: the site said it was done, which is all there is
+            body = undefined;
           }
-          const pending = states[1] === 'pending';
+          const states = body !== null && typeof body === 'object' ? body[d.port] : undefined;
+          const exactly = (off, on) => Array.isArray(states) && states.length === 2 && states[0] === off && states[1] === on;
+          if (!exactly('off', 'pending') && !exactly('off', 'on')) {
+            if (Array.isArray(states) && states[0] === 'on') {
+              appendLog('power-cycle: the switch did not cut the power: ' + shown);
+              answer('The power-cycle did not work: the switch did not cut the power.');
+            } else {
+              appendLog('power-cycle: the site\'s answer was ' + shown + ', which says neither that the power was cut nor that it was restored.');
+              answer('Not known whether the power was cut: the site\'s answer was ' + shown + '. Press the button again only if the board has not come back in five minutes.');
+            }
+            return;
+          }
+          const pending = exactly('off', 'pending');
           // what the page offers was decided when it was loaded. Two minutes for the Pi to start and three for the
           // check; a page loaded before they are over loads itself again until the board is back (ttsite/board.html)
           const done = pending

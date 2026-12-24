@@ -201,7 +201,7 @@ async function powerCycled(answer, upload = null, more = {}) {
 }
 
 test("a power cycle says that the board is away for a while, in the log and beside the button", async () => {
-  const p = await powerCycled({ ok: true });
+  const p = await powerCycled({ ok: true, json: async () => ({ 35: ["off", "on"] }) });
   // "power-cycle: done" is what the user docs say the log shows (fpgas.online-docs user/boards/reset.md)
   assert.match(p.log, /UTC: power-cycle: done\. The power was cut and restored\. .*takes about five minutes\. This page loads again then\.\n$/);
   assert.match(p.last, /^The power was cut and restored\. .*about five minutes\. This page loads again then\.$/);
@@ -224,6 +224,30 @@ test("a power cycle answered as before still says done", async () => {
   assert.match(p.log, /UTC: power-cycle: done\. The power was cut and restored\./);
 });
 
+for (const [name, answer] of [
+  ["not JSON", { ok: true, json: async () => { throw new SyntaxError("not JSON"); } }],
+  ["JSON null", { ok: true, json: async () => null }],
+  ["no entry for this port", { ok: true, json: async () => ({ 36: ["off", "on"] }) }],
+  ["an empty object", { ok: true, json: async () => ({}) }],
+  ["a first field that is not off", { ok: true, json: async () => ({ 35: [null, "pending"] }) }],
+  ["a second field that is neither", { ok: true, json: async () => ({ 35: ["off", null] }) }],
+  ["a third field", { ok: true, json: async () => ({ 35: ["off", "pending", "x"] }) }],
+]) {
+  test(`a power cycle answered with ${name} says it is not known whether the power was cut, and does not reload`, async () => {
+    const p = await powerCycled(answer);
+    assert.match(p.last, /^Not known whether the power was cut: the site's answer was .*\. Press the button again only if the board has not come back in five minutes\.$/);
+    assert.match(p.log, /UTC: power-cycle: the site's answer was .*, which says neither that the power was cut nor that it was restored\.\n$/);
+    assert.doesNotMatch(p.log, /power-cycle: done|power-cycle: the power is cut/);
+    assert.deepEqual(p.timers, []);
+  });
+}
+
+test("a power cycle the switch answered on says it did not cut the power, and does not reload", async () => {
+  const p = await powerCycled({ ok: true, json: async () => ({ 35: ["on", "on"] }) });
+  assert.equal(p.last, "The power-cycle did not work: the switch did not cut the power.");
+  assert.deepEqual(p.timers, []);
+});
+
 for (const [reason, said] of [
   ["held", /^Not done: this board's power was switched a moment ago\. Press the button again only if the board has not come back in five minutes\.$/],
   ["locked", /^Not done: this board's power is being switched at this moment\. Press the button again only if the board has not come back in five minutes\.$/],
@@ -238,7 +262,7 @@ for (const [reason, said] of [
 
 test("five minutes after a power cycle the page stays when a file was chosen meanwhile", async () => {
   const files = [];
-  const p = await powerCycled({ ok: true }, { elements: { file: { files } } });
+  const p = await powerCycled({ ok: true, json: async () => ({ 35: ["off", "on"] }) }, { elements: { file: { files } } });
   files.push({});
   p.timers[0][0]();
   assert.equal(p.reloads(), 0);
@@ -251,7 +275,7 @@ test("five minutes after a power cycle the page stays when a shell was opened, w
     "tt-shell-panel": { hidden: true, dataset: { src: "/wssh/" } }, "tt-shell": { replaceChildren() {} }, "tt-commander-panel": {},
     "tt-show-commander": tab(), "tt-show-shell": tab(), "tt-shell-restart": {},
   };
-  const p = await powerCycled({ ok: true }, null, tabs);
+  const p = await powerCycled({ ok: true, json: async () => ({ 35: ["off", "on"] }) }, null, tabs);
   tabs["tt-show-shell"].onclick();
   tabs["tt-show-commander"].onclick();
   p.timers[0][0]();
