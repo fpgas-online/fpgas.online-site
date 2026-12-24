@@ -773,7 +773,7 @@ def test_library_serves_and_loads_a_pdk_latches_design(c, boards, lib_index, lib
 
 
 def test_library_serves_and_loads_a_synthesis_differs_design(c, boards, lib_index, lib_daemon, lib_bins):
-    """Ruling CH: true is served as true, a missing key as null; the design loads like any other."""
+    """Ruling CH: true, false and null are served as written; the design loads like any other."""
     doc = json.loads(json.dumps(LIB_FIXTURE))
     doc["designs"][1]["synthesis_differs"] = True
     index, dropped = library.normalise(doc, LIB_BASE)
@@ -782,7 +782,7 @@ def test_library_serves_and_loads_a_synthesis_differs_design(c, boards, lib_inde
     assert dropped == []
     r = c.get("/api/board/fpga-1/library")
     assert r.status_code == 200
-    assert [e["synthesis_differs"] for e in r.json()["designs"]] == [None, True, None, None, None]
+    assert [e["synthesis_differs"] for e in r.json()["designs"]] == [None, True, None, True, None]
     fake = lib_daemon(enables=[(200, {"enabled": ROW1["id"], "released": []}, 1)])
     r = post_load(c, ROW1["id"])
     assert r.status_code == 200 and r.json()["enabled"] == ROW1["id"]
