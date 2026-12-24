@@ -455,6 +455,45 @@ def test_index_with_most_entries_dropped_keeps_the_last_good_copy(archive, clock
     assert len(json.loads(body)["designs"]) == 5
 
 
+def test_index_with_most_entries_dropped_is_logged_in_one_line_not_one_per_entry(archive, clock, caplog):
+    """A refused index is fetched again on every request: each refusal logs one line, not 5 (or 357)."""
+    archive(ok(without_key(FIXTURE, 5)), ok(without_key(FIXTURE, 5)))
+    with caplog.at_level(logging.WARNING, logger="ttsite.library"):
+        for _ in range(2):
+            with pytest.raises(library.ArchiveError):
+                library.index(clock() + 50)
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == ["VGA library: refused the archive index: 5 of 5 entries dropped, e.g. designs[0] "
+                     "synthesis_differs: missing"] * 2
+
+
+def test_index_kept_with_some_dropped_logs_each_dropped_entry(archive, clock, caplog):
+    archive(ok(without_key(FIXTURE, 2)))
+    with caplog.at_level(logging.WARNING, logger="ttsite.library"):
+        library.index(clock() + 50)
+    assert [r.getMessage() for r in caplog.records] == [
+        "VGA library: dropped designs[0] synthesis_differs: missing",
+        "VGA library: dropped designs[1] synthesis_differs: missing",
+    ]
+
+
+def test_index_with_exactly_half_dropped_is_served(archive, clock):
+    """"More than half": 2 of 4 dropped is still a library, served with its count."""
+    doc = without_key(FIXTURE, 2)
+    doc["designs"] = doc["designs"][:4]
+    archive(ok(doc))
+    body, _, _ = library.index(clock() + 50)
+    assert len(json.loads(body)["designs"]) == 2 and json.loads(body)["dropped"] == 2
+
+
+def test_index_with_most_entries_dropped_and_a_copy_too_old_is_an_archive_error(archive, clock):
+    archive(ok(), ok(without_key(FIXTURE, 4)))
+    library.index(clock() + 50)
+    clock.t = 1000.0 + library.STALE_SECONDS + 1
+    with pytest.raises(library.ArchiveError, match="4 of 5 entries dropped"):
+        library.index(clock() + 50)
+
+
 def test_index_with_fewer_than_half_dropped_is_served_and_says_how_many(archive, clock):
     archive(ok(without_key(FIXTURE, 2)))
     body, _, stale = library.index(clock() + 50)
