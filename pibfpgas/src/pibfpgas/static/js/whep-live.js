@@ -147,6 +147,7 @@
     let staleTo = 0; // answers to questions up to this one say nothing
     let answer = null; // {n, at, id}: the newest usable answer, the count and when it was asked for
     let misses = 0; // answers in a row with no count, or failures
+    let unsettled = 0; // questions not yet answered: a getStats that never answers counts as missing too
     let noStats = false;
     let frames = null; // the frame count at the last check, and when it last moved
     let movedAt = null;
@@ -295,11 +296,17 @@
       frames = null;
     }
     function ask() {
+      if (unsettled >= STATS_MISSES) {
+        miss(receiver);
+        if (noStats) return;
+      }
       const id = ++asked;
       const at = Date.now();
       const from = receiver;
+      unsettled += 1;
       receiver.getStats().then((report) => {
         if (from !== receiver) return;
+        unsettled -= 1;
         let n = null;
         report.forEach((s) => {
           if (s.type !== "inbound-rtp" || (s.kind || s.mediaType) !== "video") return;
@@ -312,7 +319,11 @@
         }
         misses = 0;
         if (id > staleTo && (!answer || id > answer.id)) answer = { n, at, id };
-      }, () => miss(from));
+      }, () => {
+        if (from !== receiver) return;
+        unsettled -= 1;
+        miss(from);
+      });
     }
     // {n, at}: a frame count and when it was taken; null when no usable answer has come since the last check
     function sample() {
@@ -345,7 +356,8 @@
         return;
       }
       if (got.n !== frames) {
-        // no new frame after the moment of this count: "since" is never earlier than the last frame
+        // no new frame after the moment of this count: after a stall, "since" is within one check after the last
+        // frame; a box raised at once (a power cut) knows frames only up to its last answer, within one check before
         frames = got.n;
         movedAt = got.at;
         moves += 1;
@@ -413,13 +425,14 @@
             // and the whole point is minimal glass-to-glass delay
             evt.receiver.jitterBufferTarget = 50;
           } catch (e) { /* not supported everywhere */ }
-          video.srcObject = evt.streams[0];
-          // the picture is judged by the video's receiver; a stream with sound has an audio track as well
+          // the picture is the video track's: a stream with sound has an audio track as well, maybe in its own stream
           if (evt.track && evt.track.kind && evt.track.kind !== "video") return;
+          video.srcObject = evt.streams[0];
           receiver = evt.receiver || null;
           staleTo = asked;
           answer = null;
           misses = 0;
+          unsettled = 0;
           noStats = false;
           haveTrack = everTrack = true;
           // a new track has its full STALL_MS from now; behind the box or the second player it is shown only once
