@@ -637,9 +637,9 @@ test("after a Reset the state line says the board is restarting, follows its boo
     page.says("port", "switch: link up");
     page.says("offline (connection-lost)");
     page.says("ssh-up");
-    assert.match(page.line(), /^Restarting: its power was cut at \d\d:\d\d:\d\d UTC; last step: ssh-up at \d\d:\d\d:\d\d UTC\./);
+    assert.match(page.line(), /^Restarting: its power was cut at \d\d:\d\d:\d\d UTC; last step: ssh-up, heard at \d\d:\d\d:\d\d UTC\./);
     page.says("fpga-verifying");
-    assert.match(page.line(), /last step: fpga-verifying at/);
+    assert.match(page.line(), /last step: fpga-verifying, heard at/);
     assert.ok(!page.fetches.some((f) => f.url === PAGE), "the server's line is not asked for before the result");
     page.says("fpga-verified");
     await settle();
@@ -654,12 +654,12 @@ test("a restart this page did not ask for (a root wave, the watchdog) also turns
     page.says("offline (connection-lost)");
     assert.equal(page.line(), "", "not at once: it may be the broker's restart");
     page.advance(60000);
-    assert.match(page.line(), /^Offline: its Raspberry Pi stopped answering at \d\d:\d\d:\d\d UTC\./);
+    assert.match(page.line(), /^Offline: its Raspberry Pi stopped answering; noticed at \d\d:\d\d:\d\d UTC\./);
     page.says("network-online");
-    assert.match(page.line(), /^Restarting: its Raspberry Pi started again at \d\d:\d\d:\d\d UTC\./);
+    assert.match(page.line(), /^Restarting: its Raspberry Pi was first heard from again at \d\d:\d\d:\d\d UTC\./);
     const fresh = pageWithLine();
     fresh.says("pi-identified");
-    assert.match(fresh.line(), /^Restarting: its Raspberry Pi started again at/);
+    assert.match(fresh.line(), /^Restarting: its Raspberry Pi was first heard from again at/);
 });
 
 test("lines of a running board leave the state line as it is", () => {
@@ -681,7 +681,7 @@ test("when the Pi is back online without a restart, the line is the server's aga
     page.advance(60000);
     assert.match(page.line(), /^Offline: /);
     page.says("online");
-    assert.match(page.line(), /last step: online at/);
+    assert.match(page.line(), /last step: online, heard at/);
     page.advance(59999);
     assert.ok(!page.fetches.some((f) => f.url === PAGE));
     page.advance(1);
@@ -793,7 +793,7 @@ test("a page without a terminal still follows the board when ssh is back", () =>
     page.elements.set("wssh_if", null);
     page.says("network-online");
     page.says("ssh-up");
-    assert.match(page.line(), /last step: ssh-up at/);
+    assert.match(page.line(), /last step: ssh-up, heard at/);
 });
 
 test("ssh-up from a restart of sshd on a running board leaves the visitors' terminals as they are", () => {
@@ -828,7 +828,7 @@ test("the server's answer is dropped when a new restart began while it was on it
     release();
     await settle();
     await settle();
-    assert.match(page.line(), /^Restarting: its Raspberry Pi started again at/);
+    assert.match(page.line(), /^Restarting: its Raspberry Pi was first heard from again at/);
     assert.equal(page.el("boot-check").innerHTML, OLD_LINE, "the old answer did not write the line");
 });
 
@@ -1208,7 +1208,7 @@ test("every open page says when the power was cut, by the switch's answer, and t
         + "This line says when it is ready again.");
     page.says("online");
     page.says("network-online");
-    assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC and switched on again at 20:09:26 UTC; last step: network-online at/);
+    assert.match(page.line(), /^Restarting: its power was cut at 20:09:16 UTC and switched on again at 20:09:26 UTC; last step: network-online, heard at/);
 });
 
 test("on the pressing page the cut's time is the switch's, whichever of the answer and the line comes first", async () => {

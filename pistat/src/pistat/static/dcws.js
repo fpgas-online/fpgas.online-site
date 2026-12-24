@@ -266,7 +266,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
         if (line === null || since === null) {
             return;
         }
-        line.textContent = since + (last ? '; last step: ' + last + ' at ' + utc_now() + ' UTC' : '')
+        // the times are when this page heard of each, not when it happened (site issue 311): an offline is the Pi's
+        // will, which the broker sends about 90 s after the Pi last spoke, and a boot's first step comes when its agent starts
+        line.textContent = since + (last ? '; last step: ' + last + ', heard at ' + utc_now() + ' UTC' : '')
             + '. This line says when it is ready again.';
         clearTimeout(settleTimer);
         settleTimer = setTimeout(server_state, settle_ms);
@@ -423,7 +425,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                 const at = utc_now();
                 offlineTimer = setTimeout(function(){
                     offlineTimer = null;
-                    since = 'Offline: its Raspberry Pi stopped answering at ' + at + ' UTC';
+                    since = 'Offline: its Raspberry Pi stopped answering; noticed at ' + at + ' UTC';
                     show_state();
                 }, BLIP_MS);
             } else if (since !== null) {
@@ -438,7 +440,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
         } else if (status === 'online' && since.startsWith('Offline')) {
             show_state(status, BLIP_MS);  // the server's line again soon, unless a boot starts
         } else if (BOOT_STARTS.has(status) && (since === null || !since.startsWith('Restarting'))) {
-            restarting('Restarting: its Raspberry Pi started again');
+            restarting('Restarting: its Raspberry Pi was first heard from again');
         } else if (since !== null && status !== 'lease' && status !== 'port') {
             if (since.startsWith('Restarting')) {
                 went_down();  // a boot's step: its ssh-up may come more than DOWN_MS after the Reset
