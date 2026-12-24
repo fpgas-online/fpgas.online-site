@@ -141,7 +141,10 @@ def status(serial, payload, retained=False, port=""):
         return None
     machine.online = bool(payload.get("online"))
     fields = ["online", "last_boot_id", "last_uptime_s", "last_start"]
-    if not retained:
+    # The will is the broker's word, not the Pi's: it sends it when the Pi's session runs out, about 90 s after the
+    # Pi last spoke. last_seen stays when the Pi last spoke (site issues 311, 315): stamped with the will's arrival it
+    # was after a power cut made in between, and the board was no longer restarting. A shutdown notice is the Pi's.
+    if not retained and not is_will(payload):
         machine.last_seen = timezone.now()
         fields.append("last_seen")
     if "boot_id" in payload:
@@ -293,6 +296,14 @@ def _cut_since_spoke():
     """The power-cycle lease records of OuterRef("pk")'s port that came after it last spoke."""
     return GatewayRecord.objects.filter(machine=OuterRef("pk"), kind="lease", doc__event="released",
                                         doc__cause="power-cycle", at__gt=OuterRef("last_seen"))
+
+
+WILL_REASON = "connection-lost"  # the will a Pi leaves with the broker (fpgas.online-setup-pi fleet-scripts/fleet_agent.py)
+
+
+def is_will(payload):
+    """Whether a status is a Pi's will: the broker's, sent when the Pi's session ran out, not the Pi's own word."""
+    return not payload.get("online") and payload.get("reason") == WILL_REASON
 
 
 def power_cut_since(machines):
