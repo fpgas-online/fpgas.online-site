@@ -20,9 +20,7 @@ When the low-latency view has shown a picture and then loses it, for example whe
 **Reset**, a box saying "Camera reconnecting: no picture since" and the time of the last picture, in UTC, covers it.
 The box adds that the board's power was cut, and when, only when the page was told so. The page keeps trying the
 fast view and the box goes as soon as a picture moves again: in the fast view, or in the slower stream once that
-has new video. Video from before the loss is never played as if live. The slower stream shown after a loss starts
-further behind than the **rewind** view: some 7 to 10 s, and about 2 to 3 s more half a minute later (measured at
-welland on 24 Dec 2026 with a loss made in the browser; not measured over longer). If you pressed **rewind**, your slower view
+has new video. Video from before the loss is never played as if live. If you pressed **rewind**, your slower view
 is left as it is.
 
 ```{figure} screenshots/camera-live.png
