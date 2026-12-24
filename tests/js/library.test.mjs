@@ -138,9 +138,11 @@ test("badges match the spec table", () => {
     ],
   );
   assert.deepEqual(L.badges({ ...ROWS[1], validation: "full-speed" }), []);
-  // only timing is a warning in the fixture, which has no latch designs
+  // only timing and the fixture's one synthesis_differs true (row 3, Ruling CH) are warnings; it has no latch designs
   for (const e of ROWS) {
-    for (const b of L.badges(e)) assert.equal(b.cls === "warn", b.text.startsWith("timing"));
+    for (const b of L.badges(e)) {
+      assert.equal(b.cls === "warn", b.text.startsWith("timing") || b.text === "Board picture may differ from the preview");
+    }
   }
 });
 
@@ -167,8 +169,9 @@ test("badges warn when the synthesised netlist differs from the preview (synthes
   for (const v of [false, null, "true", 1, "yes"]) {
     assert.deepEqual(L.badges({ ...ROWS[1], validation: "full-speed", synthesis_differs: v }), [], String(v));
   }
-  // absent
-  assert.deepEqual(L.badges({ ...ROWS[1], validation: "full-speed" }), []);
+  // absent: normalise drops such an entry (Ruling CH, step c), but the badge code still shows nothing for it
+  const { synthesis_differs: _, ...absent } = ROWS[1];
+  assert.deepEqual(L.badges({ ...absent, validation: "full-speed" }), []);
   // order: timing, pdk_latches, synthesis_differs, then validation
   assert.deepEqual(L.badges({ ...ROWS[4], pdk_latches: true, synthesis_differs: true }), [
     { text: "timing: 17.08 MHz < 25.175 MHz", cls: "warn" },
