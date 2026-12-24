@@ -412,7 +412,9 @@ function PiStatus(PiID, PiSwitch, PiName) {
     // release script, and the site takes only the causes it knows (fleet.services.LEASE_CAUSES); a visitor's line
     // carries no status (pistat.consumers). So every page open on the board says "Restarting" from the power cut,
     // not only the page that pressed Reset.
-    function follow_board(status, cause){
+    // `heard`: with an offline, when the Pi last spoke (ISO 8601, fleet.consumer._bridge), which the page cannot know:
+    // the will comes about 90 s later (site issue 311). Without it (a site from before), the line says when it noticed.
+    function follow_board(status, cause, heard){
         if (status === 'lease' && cause === 'power-cycle') {
             restarting('Restarting: its power was cut');
         } else if (status === 'fpga-verified') {
@@ -423,9 +425,12 @@ function PiStatus(PiID, PiSwitch, PiName) {
             // without a restart: "Offline" only when that is not what this is
             if (since === null && offlineTimer === null) {
                 const at = utc_now();
+                const last = typeof heard === 'string' && !isNaN(Date.parse(heard))
+                    ? new Date(heard).toISOString().slice(11, 19) : null;
                 offlineTimer = setTimeout(function(){
                     offlineTimer = null;
-                    since = 'Offline: its Raspberry Pi stopped answering; noticed at ' + at + ' UTC';
+                    since = last !== null ? 'Offline: its Raspberry Pi was last heard from at ' + last + ' UTC'
+                        : 'Offline: its Raspberry Pi stopped answering; noticed at ' + at + ' UTC';
                     show_state();
                 }, BLIP_MS);
             } else if (since !== null) {
@@ -651,7 +656,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                    refresh_video_player(false);
             };
             if (typeof data.status === 'string') {
-                follow_board(data.status, data.cause);
+                follow_board(data.status, data.cause, data.heard);
             };
             if (data.power !== null && typeof data.power === 'object') {
                 follow_power(data.power);
