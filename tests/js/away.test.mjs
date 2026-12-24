@@ -72,6 +72,8 @@ test("a reset that was not done says why, and can be pressed again", async () =>
   const refused = (status, error) => ({ ok: false, status, json: async () => ({ error }) });
   for (const [toggle, said] of [
     [refused(502, "switch: no answer"), /^The reset did not work: switch: no answer$/],
+    [{ ok: false, status: 500, json: async () => null }, /^The reset did not work: null$/],
+    [{ ok: false, status: 500, json: async () => ({}) }, /^The reset did not work: \{\}$/],
     [{ ...CUT, json: async () => ({ 46: ["on", "on"] }) }, /the switch did not cut the power/],
     [new Error("no network"), /may or may not have been cut/],
   ]) {

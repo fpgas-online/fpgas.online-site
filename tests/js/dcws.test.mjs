@@ -432,6 +432,15 @@ for (const answer of [null, 7, ["off", "on"]]) {
     });
 }
 
+test("a refused reset whose body has no error says what came, not undefined", async () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.answers["/snmp/toggle"] = { status: 500, json: {} };
+    page.click(`reset${PI}`);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(page.el("reset-answer").textContent, "The reset did not work: {}");
+});
+
 test("a refused reset whose body is not an object says what came, not undefined", async () => {
     const page = loadPage();
     page.sockets[0].open();

@@ -81,7 +81,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                     tell('Not known whether the power was cut: the switch\'s answer was ' + shown
                         + '. Press Reset again only if the board has not come back in three minutes.');
                 }
-                console.log(json);
+                console.log(body);
             });
         };
     };
