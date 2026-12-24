@@ -150,9 +150,10 @@
       select.setAttribute('aria-label', 'Shuttle');
       const count = el('span', 'tt-library-count');
       controls.append(search, select, count);
+      const left = el('p', 'tt-library-state tt-library-dropped');
       const results = el('div', 'tt-library-results');
-      container.append(controls, results);
-      ui = { search, select, count, results, shuttleKey: null };
+      container.append(controls, left, results);
+      ui = { search, select, count, left, results, shuttleKey: null };
       container.__ttLibrary = ui;
     }
     ui.search.oninput = () => state.onQuery(ui.search.value);
@@ -174,6 +175,11 @@
     const items = filter(state.designs, state.query, state.shuttle);
     const p = page(items, state.pageNo);
     ui.count.textContent = items.length + ' of ' + state.designs.length + ' designs';
+    // the entries the site left out, said under the controls, never hidden in the count (site issue 327)
+    ui.left.hidden = !(state.dropped > 0);
+    ui.left.textContent = state.dropped > 0
+      ? state.dropped + (state.dropped === 1 ? ' design' : ' designs') + ' in the library could not be shown.'
+      : '';
     ui.results.textContent = '';
     const onBoard = state.onBoard || [];
     if (!items.length) {
@@ -276,7 +282,7 @@
       if (st.indexKind !== 'ready') return { kind: st.indexKind };
       if (!st.index.designs.length) return { kind: 'empty' };
       return {
-        kind: 'ready', designs: st.index.designs, baseUrl: st.index.baseUrl,
+        kind: 'ready', designs: st.index.designs, baseUrl: st.index.baseUrl, dropped: st.index.dropped,
         query: st.query, shuttle: st.shuttle, pageNo: st.pageNo, busy: st.busy,
         onBoard: st.designs ? st.designs.onBoard : [], enabled: st.designs ? st.designs.enabled : null,
         onQuery: (q) => { st.query = q; st.pageNo = 1; draw(); },
@@ -315,7 +321,9 @@
       if (r.ok && b && Array.isArray(b.designs)) {
         const byId = {};
         b.designs.forEach((e) => { byId[e.id] = e; });
-        st.index = { designs: b.designs, baseUrl: b.base_url, byId };
+        // "dropped": the archive entries the site could not show (site issue 327); an older site sends none
+        const dropped = Number.isInteger(b.dropped) && b.dropped > 0 ? b.dropped : 0;
+        st.index = { designs: b.designs, baseUrl: b.base_url, byId, dropped };
         // a republished index may have dropped the shuttle the visitor filtered on
         if (st.shuttle && !shuttles(b.designs).includes(st.shuttle)) {
           st.shuttle = '';
