@@ -411,6 +411,37 @@ test("a reset whose power comes back by itself says the power is cut, not restor
     assert.match(page.el("reset-answer").textContent, /^The power is cut, and comes back on by itself in a few seconds\. The board then starts again and is checked before it can be used, which takes one and a half to three minutes, by board\.$/);
 });
 
+for (const answer of [null, 7, ["off", "on"]]) {
+    test(`a reset answered ${JSON.stringify(answer)}, not an object, says it is not known whether the power was cut, as it came`, async () => {
+        const page = loadPage();
+        page.sockets[0].open();
+        page.answers["/snmp/toggle"] = { status: 200, json: answer };
+        page.click(`reset${PI}`);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(page.el("reset-answer").textContent, `Not known whether the power was cut: the switch's answer was ${JSON.stringify(answer)}. Press Reset again only if the board has not come back in three minutes.`);
+        assert.match(page.log(), /UTC: reset: the switch's answer was .*, which says neither that the power was cut nor that it was restored\.$/m);
+    });
+
+    test(`a status check answered ${JSON.stringify(answer)} writes no Reset words and does not throw`, async () => {
+        const page = loadPage();
+        page.sockets[0].open();
+        page.answers["/snmp/status"] = { status: 200, json: answer };
+        page.click(`status${PI}`);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.doesNotMatch(page.log(), /Not known whether the power was cut|which says neither|undefined/);
+    });
+}
+
+test("a refused reset whose body is not an object says what came, not undefined", async () => {
+    const page = loadPage();
+    page.sockets[0].open();
+    page.answers["/snmp/toggle"] = { status: 500, json: null };
+    page.click(`reset${PI}`);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(page.el("reset-answer").textContent, "The reset did not work: null");
+    assert.match(page.log(), /UTC: reset failed \(500\): null$/m);
+});
+
 for (const answer of [{}, { 99: ["off", "on"] }, { other: 1 }]) {
     test(`a reset answered ${JSON.stringify(answer)}, with no entry for this board's port, says it is not known whether the power was cut`, async () => {
         const page = loadPage();

@@ -31,9 +31,13 @@ function PiStatus(PiID, PiSwitch, PiName) {
 
     function show_poe_result(what, tell = function(){}){
         return function(response){
-            return response.json().then(function(json){
+            return response.json().then(function(body){
+                // an answer that is not an object (JSON null, a number, a list) has no state, no entry and no error:
+                // it is read as an empty one, and shown as it came (site issue 318)
+                const json = body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {};
+                const why = json.error !== undefined ? json.error : JSON.stringify(body);
                 if (!response.ok) {
-                    addTextAndScrollToBottom(what + ' failed (' + response.status + '): ' + json.error);
+                    addTextAndScrollToBottom(what + ' failed (' + response.status + '): ' + why);
                     // a 429 says why (fpgas.online-poe): "held", the hold after the port's power was switched (a Reset,
                     // or the management pages); "locked", it is being switched at this moment. After a Reset another
                     // cut would cut the board's start short.
@@ -45,7 +49,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                         tell('Not done: this board\'s power is being switched at this moment. The status log shows what '
                             + 'happens; press Reset again only if the board has not come back in three minutes.');
                     } else {
-                        tell('The ' + what + ' did not work: ' + json.error);
+                        tell('The ' + what + ' did not work: ' + why);
                     }
                 } else if (json.state !== undefined) {
                     addTextAndScrollToBottom(what + ': PoE ' + json.state);
@@ -71,7 +75,7 @@ function PiStatus(PiID, PiSwitch, PiName) {
                 } else if (what === 'reset') {
                     // anything else says neither that the power was cut nor that it was restored (site issue 310),
                     // an answer with no entry for this board's port included (issue 314)
-                    const shown = JSON.stringify(json[PiID] !== undefined ? json[PiID] : json);
+                    const shown = JSON.stringify(json[PiID] !== undefined ? json[PiID] : body);
                     addTextAndScrollToBottom(what + ': the switch\'s answer was ' + shown
                         + ', which says neither that the power was cut nor that it was restored.');
                     tell('Not known whether the power was cut: the switch\'s answer was ' + shown
