@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 
 from django.conf import settings
 from django.db.models import F, Max, Min, OuterRef, Q, Subquery, TextField
-from django.db.models.functions import Cast
+from django.db.models.functions import Cast, Coalesce
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -276,10 +276,18 @@ def machine_hosts(names=None):
 
 
 def _newest_cut():
-    """The time of the newest power-cycle lease record of OuterRef("pk")'s port: the gateway's "released
-    (power-cycle)", which comes only after the switch confirmed the port off (fpgas.online-poe snmp_switch/views.py)."""
-    return (GatewayRecord.objects.filter(machine=OuterRef("pk"), kind="lease", doc__event="released",
-                                         doc__cause="power-cycle").order_by("-at").values("at")[:1])
+    """The time of the newest power-cycle lease record of OuterRef("pk")'s port that came after its last beat (or its
+    last word, for a row with no beat recorded): the gateway's "released (power-cycle)", which comes only after the
+    switch confirmed the port off (fpgas.online-poe snmp_switch/views.py). None when there is none since.
+
+    Bounded below by the row's own last beat, in the same SELECT: only a cut since the last beat counts (Beat), and
+    unbounded, the newest-first walk tested the JSON of every lease record of the machine until it met a power cycle:
+    a renewal comes every few minutes, so thousands a machine, for every machine on every read (deploy 84 made the
+    board list about a second slower). Machine.last_seen is never null, so every row has a bound."""
+    return (GatewayRecord.objects.filter(machine=OuterRef("pk"), kind="lease",
+                                         at__gt=Coalesce(OuterRef("last_beat"), OuterRef("last_seen")),
+                                         doc__event="released", doc__cause="power-cycle")
+            .order_by("-at").values("at")[:1])
 
 
 @dataclass(frozen=True)
@@ -298,7 +306,7 @@ class Beat:
     last_seen: datetime.datetime | None
     last_beat: datetime.datetime | None
     boot_id: str
-    cut: datetime.datetime | None  # its port's newest power-cycle record (_newest_cut), whenever it came
+    cut: datetime.datetime | None  # its port's newest power-cycle record since its last beat (_newest_cut)
     serial: str = ""
     hostname: str = ""
     verified_port: str = ""
