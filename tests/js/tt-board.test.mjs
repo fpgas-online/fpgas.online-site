@@ -94,6 +94,29 @@ test("an answer still pending leaves the pill as it is and is asked for again", 
   assert.equal(p.pill.textContent, "board present");
 });
 
+test("a Pi that checks in while its board's service does not answer is not called offline (site issue 329)", async () => {
+  const p = livePage([{ reachable: false, error: "the connection failed", pi: { checked_in: true, last_seen: "2026-12-24T08:58:05.123+00:00" } }]);
+  await settled();
+  assert.equal(p.pill.textContent, "board service not answering");
+  assert.equal(p.pill.className, "tt-pill tt-pill--noboard");
+  assert.equal(p.pill.title, "the connection failed; its Raspberry Pi still checks in: last at 08:58:05 UTC");
+});
+
+test("a Pi that stopped checking in is offline, and the pill says since when", async () => {
+  const p = livePage([{ reachable: false, error: "no answer in time", pi: { checked_in: false, last_seen: "2026-12-24T07:10:00+00:00" } }]);
+  await settled();
+  assert.equal(p.pill.textContent, "Pi offline");
+  assert.equal(p.pill.className, "tt-pill tt-pill--offline");
+  assert.equal(p.pill.title, "no answer in time; its Raspberry Pi last checked in at 07:10:00 UTC");
+});
+
+test("an answer that says nothing of the Pi is offline as before", async () => {
+  const p = livePage([{ reachable: false, error: "not connected" }]);
+  await settled();
+  assert.equal(p.pill.textContent, "Pi offline");
+  assert.equal(p.pill.title, "not connected");
+});
+
 test("the status log's connection is tried less and less often, and at 5 s again after one that lasted", () => {
   const p = livePage([]);
   const drop = () => {

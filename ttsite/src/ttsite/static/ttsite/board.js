@@ -26,6 +26,15 @@ function mount() {
   const pill = document.getElementById('tt-status');
   let idleState = '';  // what the Pi's daemon says of its idle display: "loaded" while that pattern runs
   let sayRunning = () => {};  // the designs' "Running now" line, once there are designs
+  // the fleet's word on the Pi, beside a daemon that did not answer: when it last checked in, in UTC as the log
+  const piWords = (pi) => {
+    if (!pi || !pi.last_seen) return '';
+    const at = new Date(pi.last_seen);
+    if (isNaN(at)) return '';
+    const when = at.toISOString().slice(11, 19) + ' UTC';
+    return pi.checked_in ? `its Raspberry Pi still checks in: last at ${when}`
+      : `its Raspberry Pi last checked in at ${when}`;
+  };
   async function refreshStatus() {
     try {
       const r = await fetch(d.statusUrl, { cache: 'no-store' });
@@ -42,11 +51,15 @@ function mount() {
       } else if (s.reachable) {
         cls = 'tt-pill--noboard';
         text = 'board not detected';
+      } else if (s.pi && s.pi.checked_in) {
+        // the Pi checks in with the fleet: only the board's service on it did not answer (site issue 329)
+        cls = 'tt-pill--noboard';
+        text = 'board service not answering';
       }
       if (s.config_error) text += ' · config error';
       pill.className = 'tt-pill ' + cls;
       pill.textContent = text;
-      pill.title = s.error || '';
+      pill.title = [s.error, piWords(s.pi)].filter(Boolean).join('; ');
     } catch (e) {
       pill.className = 'tt-pill tt-pill--unknown';
       pill.textContent = 'status unavailable';

@@ -1,9 +1,12 @@
+import datetime
 import re
 from pathlib import Path
 
 import pytest
 from django.core.cache import cache
 from django.test import Client
+from django.utils import timezone
+from fleet.models import Machine
 from ttsite.models import Board
 
 from ttsite import daemon
@@ -162,7 +165,30 @@ def test_status_json_proxies_health(c, boards, monkeypatch):
 def test_status_json_unreachable_is_200(c, boards, monkeypatch):
     monkeypatch.setattr(daemon, "health", lambda b, timeout=3.0: {"reachable": False, "error": "refused"})
     r = c.get("/board/tt06/status.json")
-    assert r.status_code == 200 and r.json() == {"reachable": False, "error": "refused"}
+    assert r.status_code == 200 and r.json()["reachable"] is False and r.json()["error"] == "refused"
+
+
+def test_status_json_says_the_pi_checks_in_when_only_the_boards_service_does_not_answer(c, boards, monkeypatch):
+    """The error alone cannot tell a stopped service from a Pi that is down (site issue 329): the answer carries the
+    Pi's own check-in beside it, the one that decides whether the board is offered."""
+    monkeypatch.setattr(daemon, "health", lambda b, timeout=3.0: {"reachable": False, "error": "the connection failed"})
+    seen = Machine.objects.get(hostname="pi-sw1-p6").last_seen
+    r = c.get("/board/tt06/status.json")
+    assert r.json() == {"reachable": False, "error": "the connection failed",
+                        "pi": {"checked_in": True, "last_seen": seen.isoformat()}}
+
+
+def test_status_json_says_the_pi_does_not_check_in_when_it_went_quiet(c, boards, monkeypatch):
+    monkeypatch.setattr(daemon, "health", lambda b, timeout=3.0: {"reachable": False, "error": "no answer in time"})
+    quiet = timezone.now() - datetime.timedelta(hours=1)
+    Machine.objects.filter(hostname="pi-sw1-p6").update(last_seen=quiet)
+    r = c.get("/board/tt06/status.json")
+    assert r.json()["pi"] == {"checked_in": False, "last_seen": quiet.isoformat()}
+
+
+def test_status_json_of_a_board_whose_service_answers_says_nothing_of_the_pi(c, boards, monkeypatch):
+    monkeypatch.setattr(daemon, "health", lambda b, timeout=3.0: {"reachable": True, "board": {"present": True}})
+    assert "pi" not in c.get("/board/tt06/status.json").json()
 
 
 def test_status_json_cached(c, boards, monkeypatch):

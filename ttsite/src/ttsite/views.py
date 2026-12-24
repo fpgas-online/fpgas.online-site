@@ -128,6 +128,13 @@ def board(request, slug):
     return render(request, "ttsite/board.html", ctx)
 
 
+def _pi_word(live):
+    """What the fleet last heard from a board's Pi, beside a daemon that did not answer: the error alone cannot tell a
+    stopped service from a Pi that is down (site issue 329). `checked_in` is the check-in that decides whether the
+    board is offered (fleet.services.checked_in); `last_seen` is when the Pi last spoke."""
+    return {"checked_in": bool(live.checked_in), "last_seen": live.last_seen.isoformat()}
+
+
 def board_status(request, slug):
     # the cache first: every viewer of a board polls this, and finding the board costs the fleet's tables
     key = f"ttsite:health:{slug}"
@@ -141,6 +148,8 @@ def board_status(request, slug):
             # instead of each opening their own request to the daemon
             cache.set(key, dict(PENDING), STATUS_PENDING_SECONDS)
             data = daemon.health(b)
+            if not data.get("reachable"):
+                data["pi"] = _pi_word(b.live)
         cache.set(key, data, STATUS_CACHE_SECONDS)
     return JsonResponse(data)
 
