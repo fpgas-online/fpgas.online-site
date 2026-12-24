@@ -98,7 +98,12 @@ class Command(BaseCommand):
             last = max(running, key=lambda hold: hold.until)
             board, kind, said, pi_serial = last.board, last.kind, last.label, last.pi_serial
         # pages give the end to the minute: the hold is never over before the minute it names begins
-        until = (now + datetime.timedelta(minutes=minutes, seconds=59)).replace(second=0, microsecond=0)
+        # (rounded up to the whole minute: adding 59 s and cutting the seconds ended a hold made in the first second
+        # of a minute up to 1 s short of its minutes)
+        end = now + datetime.timedelta(minutes=minutes)
+        until = end.replace(second=0, microsecond=0)
+        if until < end:
+            until += datetime.timedelta(minutes=1)
         with transaction.atomic():  # no moment without a hold between the old one and the new
             before = self._running(board, now).update(cleared_at=now, cleared_by=by, cleared_why="held anew")
             hold = BoardHold.objects.create(board=board, kind=kind, label=said, pi_serial=pi_serial, until=until, by=by, why=why)

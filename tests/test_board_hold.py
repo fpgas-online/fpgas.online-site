@@ -421,6 +421,25 @@ def test_a_hold_lasts_to_the_end_of_its_last_minute(c):
     assert until.second == 0 and datetime.timedelta(minutes=1) <= until - before <= datetime.timedelta(minutes=2)
 
 
+@pytest.mark.parametrize("second, microsecond, ends_after", [
+    (0, 0, 1),  # on the minute: the end is exactly the minutes asked
+    (0, 500_000, 2),  # in the first second of a minute: the end was 0.5 s short of the minute asked
+    (30, 0, 2),
+    (59, 999_999, 2),
+])
+def test_a_hold_is_never_shorter_than_its_minutes_whatever_the_second(c, monkeypatch, second, microsecond, ends_after):
+    """`--minutes 1` at hh:mm:ss.f ends at the first whole minute at least one minute later (site issue 324): never
+    before, whatever the second, the first second of a minute included."""
+    verified_pi(HOST, WILLOW)
+    minute = (timezone.now() + datetime.timedelta(minutes=1)).replace(second=0, microsecond=0)
+    now = minute.replace(second=second, microsecond=microsecond)
+    monkeypatch.setattr(timezone, "now", lambda: now)
+    hold_set(minutes=1)
+    until = BoardHold.objects.get().until
+    assert until == minute + datetime.timedelta(minutes=ends_after)
+    assert until - now >= datetime.timedelta(minutes=1)
+
+
 @pytest.mark.parametrize("left, words", [(119, "in 1 h 59 min"), (60, "in 1 h"), (45, "in 45 min"), (0, "in 0 min"), (-5, "in 0 min")])
 def test_the_words_say_how_long_to_the_minute(left, words):
     hold = BoardHold(until=timezone.now() + datetime.timedelta(minutes=left, seconds=5))
