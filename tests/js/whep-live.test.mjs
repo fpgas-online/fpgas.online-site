@@ -85,20 +85,33 @@ function liveVideo(el, page) {
 }
 
 // The video.js player beside it. `edge`: the end of its seekable range (the playlist's newest fragment); `at`: where
-// it plays; a pause keeps `at` where it was, and a play() resumes there, as a paused live player does.
+// it plays; a pause keeps `at` where it was, and a play() resumes there, as a paused live player does. A playing
+// player moves `at` on with the clock, shown or hidden (Chrome's did, behind the box), up to `edge`. A seek to the live
+// edge takes `seekMs`: until it lands, `at` and the frame shown stay where they were (in real Chrome the old frame
+// stood under a spinner for up to 3 s after the box went).
 function fakePlayer(page) {
     const p = {
         calls: [],
         isPaused: false,
         edge: 600,
         at: 597,
+        seekMs: 0,
+        seekTo: null,
+        seekingUntil: 0,
         paused: () => p.isPaused,
+        seeking: () => p.seekTo !== null,
+        currentTime: () => p.at,
         pause: () => { p.calls.push("pause"); p.isPaused = true; },
         play: () => { p.calls.push(`play@${p.at}`); p.isPaused = false; return Promise.resolve(); },
         src: (sources) => { p.calls.push(["src", sources]); p.at = p.edge - 3; },
         currentSources: () => SOURCES,
         seekable: () => ({ length: 1, start: () => p.edge - 600, end: () => p.edge }),
-        liveTracker: { seekToLiveEdge: () => { p.calls.push("live-edge"); p.at = p.edge; } },
+        liveTracker: { seekToLiveEdge: () => {
+            p.calls.push("live-edge");
+            if (!p.seekMs) { p.at = p.edge; return; }
+            p.seekTo = p.edge;
+            p.seekingUntil = page.now + p.seekMs;
+        } },
     };
     page.player = p;
     return p;
@@ -214,6 +227,13 @@ function loadPage({ withPlayer = true } = {}) {
             const next = page.timers[0];
             const step = next && next.at <= end ? next.at : end;
             if (page.moving) page.video.frames += Math.floor((step - page.now) * 6 / 1000);
+            const pl = page.player;
+            if (pl && pl.seekTo !== null && step >= pl.seekingUntil) {
+                pl.at = pl.seekTo;
+                pl.seekTo = null;
+            } else if (pl && pl.seekTo === null && !pl.isPaused && pl.autoAdvance) {
+                pl.at = Math.min(pl.at + (step - page.now) / 1000, pl.edge);
+            }
             if (page.erroring && Math.floor(step / 2000) > Math.floor(page.now / 2000)) {
                 page.reader().conf.onError("peer connection closed, retrying in some seconds");
             }
@@ -827,4 +847,45 @@ test("a counting track whose report loses its video entry is judged within secon
     page.advance(8000);
     assert.ok(page.box());
     assert.match(page.box().textContent, /since 19:01:40 UTC$/);
+});
+
+test("after the gap the second player replaces the box only once it plays at its live edge, never on its old frame", () => {
+    // Real Chrome, 25 Dec 2026 (scratch data/visitor/2026-12-25/whep-334, run-B1): the box went at 20:05:40.2 and the
+    // second player showed its frozen 20:04:48 frame under a spinner until its seek to the live edge landed.
+    const page = watching(38000);
+    const p = page.player;
+    p.autoAdvance = true;
+    p.seekMs = 2500;
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(30000);  // behind the box it played to the end of the frozen playlist: its old last frame
+    const old = p.at;
+    assert.ok(!page.secondShown());
+    for (let i = 0; i < 40; i++) {  // the gateway's playlist grows again, a fragment a second
+        if (page.now % 1000 === 0) p.edge += 1;
+        page.advance(250);
+        if (page.secondShown()) {
+            assert.ok(!p.seeking(), `shown while its seek is still on its way, at ${p.at}`);
+            assert.ok(p.at > old + 1, `shown on its old frame (${p.at}; old ${old})`);
+        }
+    }
+    assert.ok(page.secondShown() && page.box() === null, "it does replace the box");
+});
+
+test("a second player that stays paused after its seek (autoplay refused) still replaces the box, on the seeked frame", () => {
+    const page = watching(38000);
+    const p = page.player;
+    p.seekMs = 1000;
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(30000);
+    p.play = () => { p.calls.push(`play@${p.at}`); p.isPaused = true; return Promise.reject(new Error("NotAllowedError")); };
+    for (let i = 0; i < 40; i++) {
+        if (page.now % 1000 === 0) p.edge += 1;
+        page.advance(250);
+    }
+    assert.ok(page.secondShown() && page.box() === null, "a refused play() does not keep the box up while video exists");
+    assert.ok(!p.seeking());
 });
