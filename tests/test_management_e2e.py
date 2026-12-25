@@ -1,6 +1,7 @@
 """The newest browser test of this site, from the public GitHub API (management/e2e.py): the HTTP is mocked."""
 
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -36,20 +37,65 @@ def job(name, conclusion, at="2026-10-11T05:34:28Z", run=1, status="completed", 
     return found
 
 
-class Github:
-    """A fake `requests.get` answering the run list and each run's jobs; `calls` records the URLs asked."""
+SHA = "a" * 40  # the commit every run of a test is on, unless the test says otherwise
 
-    def __init__(self, runs, status=200, jobs_status=200):
-        self.runs, self.status, self.jobs_status, self.calls, self.timeouts = runs, status, jobs_status, [], []
+
+def ago(**delta):
+    return (datetime.now(timezone.utc) - timedelta(**delta)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Github:
+    """A fake `requests.get` answering the three reads of management.e2e: the runs of e2e.yml created since a time
+    (newest first, in pages), the check runs of one name on one commit, and one job with its steps. `runs` is
+    {run id: [jobs]}, newest first; `shas` and `created` give a run's commit and creation time (by default SHA, and
+    30 minutes ago: within the time read); `conclusions` a run's own conclusion. A check run
+    is made of each job, as GitHub makes one: its id finds the job again. `calls` records each request's URL, and
+    `asked` its URL and parameters."""
+
+    def __init__(self, runs, status=200, jobs_status=200, shas=None, created=None, conclusions=None, headers=None,
+                 checks_total=None):
+        self.runs, self.status, self.jobs_status = runs, status, jobs_status
+        self.shas, self.created, self.conclusions = shas or {}, created or {}, conclusions or {}
+        self.headers, self.checks_total = headers or {}, checks_total
+        self.calls, self.asked, self.timeouts = [], [], []
+        self.jobs = {}  # job id -> (run id, job)
+        for run_id, jobs in runs.items():
+            for n, found in enumerate(jobs):
+                self.jobs[run_id * 1000 + n] = (run_id, found)
+
+    def _created(self, run_id):
+        return self.created.get(run_id) or ago(minutes=30)
+
+    def _answer(self, status, body):
+        return SimpleNamespace(status_code=status, json=lambda: body, headers=self.headers)
 
     def __call__(self, url, params=None, timeout=None, headers=None):
+        params = params or {}
         self.calls.append(url)
+        self.asked.append((url, dict(params)))
         self.timeouts.append(timeout)
-        if url.endswith("/runs"):
-            return SimpleNamespace(status_code=self.status, json=lambda: {
-                "workflow_runs": [{"id": run_id} for run_id in self.runs]})
-        run_id = int(url.split("/runs/")[1].split("/")[0])
-        return SimpleNamespace(status_code=self.jobs_status, json=lambda: {"jobs": self.runs[run_id]})
+        if url.endswith("/actions/workflows/e2e.yml/runs"):
+            since = params["created"][len(">="):]
+            listed = [n for n in self.runs if self._created(n) >= since]
+            size, page = params["per_page"], params.get("page", 1)
+            shown = listed[(page - 1) * size:page * size]
+            return self._answer(self.status, {"total_count": len(listed), "workflow_runs": [
+                {"id": n, "head_sha": self.shas.get(n, SHA), "check_suite_id": n * 10 + 7, "created_at": self._created(n),
+                 "conclusion": self.conclusions.get(n, "success")} for n in shown]})
+        if "/commits/" in url and url.endswith("/check-runs"):
+            sha = url.split("/commits/")[1].split("/")[0]
+            found = [{"id": job_id, "name": j["name"], "status": j["status"], "conclusion": j["conclusion"],
+                      "completed_at": j["completed_at"], "html_url": j["html_url"],
+                      "check_suite": {"id": run_id * 10 + 7}}
+                     for job_id, (run_id, j) in self.jobs.items()
+                     if self.shas.get(run_id, SHA) == sha and j["name"] == params["check_name"]]
+            total = len(found) if self.checks_total is None else self.checks_total
+            size, page = params["per_page"], params.get("page", 1)
+            return self._answer(self.jobs_status, {"total_count": total,
+                                                   "check_runs": found[(page - 1) * size:page * size]})
+        if "/actions/jobs/" in url:
+            return self._answer(self.jobs_status, self.jobs[int(url.rsplit("/", 1)[1])][1])
+        raise AssertionError(f"management.e2e asked for {url}")
 
 
 @pytest.fixture
@@ -84,13 +130,13 @@ def test_runs_that_did_not_test_the_site_are_skipped(github):
     assert run["result"] == "failed" and "/runs/1/" in run["url"]
 
 
-def test_no_completed_run_in_the_newest_few_is_an_error_with_the_reason(github):
+def test_no_run_that_tested_the_site_in_the_window_is_its_own_error_with_the_reason(github):
     github({1: [job("shared", "skipped")]})
-    with pytest.raises(e2e.E2EError, match="no completed e2e run for welland among the newest"):
+    with pytest.raises(e2e.NoTest, match=r"no e2e run tested welland in the last 25 h \(1 run read\)"):
         e2e.latest("welland")
 
 
-@pytest.mark.parametrize("kw, reason", [({"status": 403}, "HTTP 403"), ({"jobs_status": 500}, "HTTP 500")])
+@pytest.mark.parametrize("kw, reason", [({"status": 500}, "HTTP 500"), ({"jobs_status": 500}, "HTTP 500")])
 def test_an_api_error_status_is_an_error_with_the_status(github, kw, reason):
     github({1: []} if "status" in kw else {1: [job("shared (welland)", "success")]}, **kw)
     with pytest.raises(e2e.E2EError, match=reason):
@@ -113,7 +159,7 @@ def test_an_unreachable_api_and_an_unexpected_answer_are_errors(monkeypatch):
         e2e.latest("welland")
 
 
-def test_an_answer_is_cached_ten_minutes_and_a_failure_one(github, monkeypatch):
+def test_an_answer_and_a_failure_are_cached_twenty_minutes(github, monkeypatch):
     fake = github({1: [job("shared (welland)", "success")]})
     stored = {}
     from django.core.cache import caches
@@ -135,11 +181,11 @@ def test_an_answer_is_cached_ten_minutes_and_a_failure_one(github, monkeypatch):
     asked = len(fake.calls)
     e2e.latest("welland")
     assert len(fake.calls) == asked  # the second read came from the cache
-    assert stored["management-e2e-welland"] == 600
+    assert stored["management-e2e-welland"] == e2e.CACHE_SECONDS == 1200
     github({})
     with pytest.raises(e2e.E2EError):
         e2e.latest("ps1")
-    assert stored["management-e2e-ps1"] == 60
+    assert stored["management-e2e-ps1"] == e2e.FAILURE_SECONDS == 1200
     assert real.get("management-e2e-welland-lock") is None  # the lock is released after a read
 
 
@@ -192,9 +238,9 @@ def test_with_no_answer_within_the_budget_the_wait_is_an_error_saying_so(github,
 
 
 def test_one_read_ends_within_the_budget_and_the_lock_outlives_it(github, monkeypatch):
-    # every request takes 4 s: the runs list and three runs' jobs fit 15 s, the fifth request is not made
+    # every request takes 4 s: the runs list and three commits' check runs fit 15 s, the fifth request is not made
     clock = Clock(monkeypatch)
-    fake = github({n: [job("shared", "skipped")] for n in range(10, 0, -1)})
+    fake = github({n: [job("shared", "skipped")] for n in range(10, 0, -1)}, shas={n: f"{n:040d}" for n in range(1, 11)})
     real_call = fake.__call__
 
     def slow(url, params=None, timeout=None, headers=None):
@@ -280,4 +326,171 @@ def test_a_failed_job_whose_steps_cannot_be_read_is_an_error_not_a_guess(github,
                    1: [job("shared (welland)", "success", run=1)]})
     with pytest.raises(e2e.E2EError, match=reason):
         e2e.latest("welland")
-    assert not any("/runs/1/" in url for url in fake.calls)
+    assert not any(url.endswith("/actions/jobs/1000") for url in fake.calls)  # run 1's job is never asked for
+
+
+# --- Reading by time (site issue 344): under four schedule slots an hour most runs test nothing
+
+
+def not_due():
+    return [job("plan", "success"), job("shared", "skipped"), job("When not due: nothing tested", "success")]
+
+
+def test_forty_not_due_runs_after_one_testing_run_find_it_in_two_requests(github):
+    runs = {n: not_due() for n in range(41, 1, -1)}
+    runs[1] = [job("shared (welland)", "success", at=ago(hours=10), run=1), job("shared (ps1)", "failure", run=1)]
+    fake = github(runs, created={**{n: ago(minutes=15 * (42 - n)) for n in range(2, 42)}, 1: ago(hours=10, minutes=20)})
+    run = e2e.latest("welland")
+    assert run["result"] == "passed" and run["url"].endswith("/runs/1/job/10")
+    assert len(fake.calls) == 2  # the runs of the window, and the check runs of their one commit
+    url, params = fake.asked[0]
+    assert params["per_page"] == 100 and params["created"].startswith(">=")
+    since = datetime.fromisoformat(params["created"][2:].replace("Z", "+00:00"))
+    assert abs(datetime.now(timezone.utc) - e2e.STALE_AFTER - e2e.LOOK_BACK - since) < timedelta(minutes=1)
+    assert fake.asked[1][1]["check_name"] == "shared (welland)" and fake.asked[1][1]["filter"] == "all"
+
+
+def test_not_due_runs_on_several_commits_cost_one_request_per_commit(github):
+    runs = {n: not_due() for n in range(41, 1, -1)}
+    runs[1] = [job("shared (welland)", "failure", run=1)]
+    shas = {n: f"{n // 10:040d}" for n in range(1, 42)}  # main moved every ten runs: commits 4, 3, 2, 1, 0
+    fake = github(runs, shas=shas)
+    assert e2e.latest("welland")["result"] == "failed"
+    assert len(fake.calls) == 1 + 5 + 1  # the runs, five commits' check runs, and the failed job's steps
+
+
+def test_the_newest_run_that_tested_is_chosen_across_commits(github):
+    # commit A's newest run did not test, but A has an older run that did; B's run that tested is newer than it
+    fake = github({10: not_due(), 9: [job("shared (welland)", "success", run=9)],
+                   2: [job("shared (welland)", "failure", run=2)]},
+                  shas={10: "a" * 40, 9: "b" * 40, 2: "a" * 40})
+    run = e2e.latest("welland")
+    assert run["result"] == "passed" and "/runs/9/" in run["url"]
+    assert not any("/actions/jobs/" in url for url in fake.calls)  # run 2's failed job is never read
+
+
+def test_a_rerun_of_the_job_in_the_same_run_is_read_as_its_newest_attempt(github):
+    github({1: [job("shared (welland)", "failure", run=1), job("shared (welland)", "success", run=1)]})
+    assert e2e.latest("welland")["result"] == "passed"
+
+
+def test_a_run_that_tested_on_the_second_page_is_found_and_the_second_page_is_read_only_then(github):
+    runs = {n: not_due() for n in range(150, 1, -1)}
+    runs[1] = [job("shared (welland)", "success", run=1)]
+    created = {n: ago(minutes=150 - n) for n in range(1, 151)}
+    fake = github(runs, created=created)
+    assert e2e.latest("welland")["result"] == "passed"
+    assert [params.get("page", 1) for url, params in fake.asked if url.endswith("/runs")] == [1, 2]
+
+
+def test_more_requests_than_the_bound_is_its_own_error_and_no_more_are_made(github):
+    fake = github({n: not_due() for n in range(17, 0, -1)}, shas={n: f"{n:040d}" for n in range(1, 18)})
+    with pytest.raises(e2e.E2EError, match=f"more than {e2e.MAX_REQUESTS} GitHub API requests") as raised:
+        e2e.latest("welland")
+    assert not isinstance(raised.value, (e2e.NoTest, e2e.Refused))
+    assert len(fake.calls) == e2e.MAX_REQUESTS == 15
+
+
+def test_a_development_day_of_ten_commits_is_read_within_the_bound(github):
+    # 24 Dec 2026: ten commits in the window, the newest runs not testing welland (dispatches for ps1, say)
+    runs = {n: [job("shared (ps1)", "success")] for n in range(11, 1, -1)}
+    runs[1] = [job("shared (welland)", "success", run=1)]
+    fake = github(runs, shas={n: f"{n:040d}" for n in range(1, 12)})
+    assert e2e.latest("welland")["result"] == "passed"
+    assert len(fake.calls) == 1 + 11
+
+
+def test_the_bound_and_the_cache_times_keep_a_site_within_githubs_60_an_hour():
+    reads_an_hour = 3600 / min(e2e.CACHE_SECONDS, e2e.FAILURE_SECONDS)
+    assert reads_an_hour * e2e.MAX_REQUESTS <= 45  # of 60: room for a request that fails part-way, and a restart
+
+
+def test_check_runs_of_one_commit_beyond_one_page_are_read_page_by_page(github):
+    # a commit that has stayed main's for weeks: 120 testing runs on it, the newest passed
+    runs = {n: [job("shared (welland)", "success" if n == 120 else "failure", run=n)] for n in range(120, 0, -1)}
+    fake = github(runs)
+    run = e2e.latest("welland")
+    assert run["result"] == "passed" and "/runs/120/" in run["url"]
+    assert [params.get("page", 1) for url, params in fake.asked if url.endswith("/check-runs")] == [1, 2]
+
+
+def test_check_runs_that_end_before_their_count_are_an_error_not_a_guess(github):
+    github({1: [job("shared (welland)", "success")]}, checks_total=101)  # says 101, gives 1 and then nothing
+    with pytest.raises(e2e.E2EError, match="ended before its count"):
+        e2e.latest("welland")
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_github_refusing_is_its_own_error_saying_when_the_limit_resets_and_cached_until_then(github, monkeypatch, status):
+    reset = int(time.time()) + 600
+    github({1: []}, status=status, headers={"x-ratelimit-limit": "60", "x-ratelimit-remaining": "0",
+                                           "x-ratelimit-reset": str(reset)})
+    stored = recording_cache(monkeypatch)
+    with pytest.raises(e2e.Refused, match=rf"GitHub refused the read \(HTTP {status}\): 0 of 60 requests left") as raised:
+        e2e.latest("welland")
+    assert datetime.fromtimestamp(reset, timezone.utc).strftime("%H:%M UTC") in str(raised.value)
+    assert "no e2e run tested" not in str(raised.value)
+    assert 590 <= stored["management-e2e-welland"] <= 600
+
+
+@pytest.mark.parametrize("headers, seconds", [
+    ({}, 1200),  # no rate-limit headers: the failure time
+    ({"retry-after": "120", "x-ratelimit-reset": "9999999999"}, 120),  # a secondary limit's retry-after comes first
+    ({"x-ratelimit-reset": "0"}, 60),  # a reset already past: at least a minute
+    ({"x-ratelimit-reset": "9999999999"}, 3600),  # never more than an hour
+])
+def test_a_refusal_is_cached_until_the_reset_within_a_minute_and_an_hour(github, monkeypatch, headers, seconds):
+    github({1: []}, status=403, headers=headers)
+    stored = recording_cache(monkeypatch)
+    with pytest.raises(e2e.Refused):
+        e2e.latest("welland")
+    assert stored["management-e2e-welland"] == seconds
+
+
+def test_a_retry_after_is_said(github):
+    github({1: []}, status=403, headers={"retry-after": "120"})
+    with pytest.raises(e2e.Refused, match=r"GitHub refused the read \(HTTP 403\): retry after 120 s"):
+        e2e.latest("welland")
+
+
+def test_a_job_answer_of_an_unknown_shape_says_an_answer_not_a_run_list(github):
+    github({1: [{"name": "shared (welland)", "status": "completed", "conclusion": "failure",
+                 "completed_at": "2026-10-11T05:34:28Z", "html_url": "u"}]})  # the job's answer has no steps key at all
+    with pytest.raises(e2e.E2EError, match="without its steps"):
+        e2e.latest("welland")
+    from django.core.cache import caches
+
+    caches["poe"].clear()
+    github({1: [{"name": "shared (welland)", "status": "completed", "conclusion": "failure", "completed_at": "t",
+                 "html_url": "u", "steps": [{"name": "x", "conclusion": "success"}]}]}, jobs_status=200)
+    real = e2e._steps
+    e2e._steps = lambda job: job["missing"]  # an answer missing a key, wherever it is read
+    try:
+        with pytest.raises(e2e.E2EError, match="answered in a shape this page does not know"):
+            e2e.latest("welland")
+    finally:
+        e2e._steps = real
+
+
+def test_stale_is_a_day_not_a_stretch_of_dropped_slots():
+    assert e2e.STALE_AFTER == timedelta(hours=24) and e2e.LOOK_BACK == timedelta(hours=1)
+
+
+def recording_cache(monkeypatch):
+    """The shared cache, recording each key's time to live."""
+    from django.core.cache import caches
+
+    real, stored = caches["poe"], {}
+
+    class Recording:
+        get = staticmethod(real.get)
+        add = staticmethod(real.add)
+        delete = staticmethod(real.delete)
+
+        @staticmethod
+        def set(key, value, timeout=None):
+            stored[key] = timeout
+            real.set(key, value, timeout)
+
+    monkeypatch.setattr(e2e, "caches", {"poe": Recording})
+    return stored
