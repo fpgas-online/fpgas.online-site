@@ -7,9 +7,10 @@
 // 1. Site issue 343: an attempt that has not connected 10 s after its answer is ended, as a reported failure is
 //    (its session DELETEd, then a retry). Upstream waits for Chrome to fail it, about 134 s, while mediamtx's own
 //    webrtcHandshakeTimeout (10 s by default) has already dropped the server's side. Retries after these timeouts
-//    pause 2, 4, 8, 16, then 30 s for the first 10 minutes (an attempt every 40 to 45 s at most in real Chrome),
-//    then double to at most 5 minutes; a connection resets that. Other errors keep upstream's 2 s pause. Held by tests/js/mediamtx-reader.test.mjs, which a pristine
-//    upstream copy fails. Every changed place is marked "fpgas.online local change 1".
+//    pause 2, 4, 8, 16, then 30 s for the first 10 minutes (in real Chrome an attempt every 46 s at most: the pause,
+//    the 10 s, and the requests), then double to at most 5 minutes; a connection resets that. Other errors keep
+//    upstream's 2 s pause. Held by tests/js/mediamtx-reader.test.mjs, which a pristine upstream copy fails. Every
+//    changed place is marked "fpgas.online local change 1".
 "use strict";
 
 /**
