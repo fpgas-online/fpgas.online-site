@@ -549,7 +549,7 @@ def test_a_fresh_branch_run_does_not_stand_in_for_a_main_older_than_the_time_rea
     github({2: [job("shared (welland)", "success", run=2)], 1: [job("shared (welland)", "success", run=1)]},
            branches={2: "own-window-74"}, branch_filter=False,
            created={2: ago(minutes=20), 1: ago(hours=30)})
-    with pytest.raises(e2e.NoTest, match=r"no e2e run on main tested welland in the last 25 h \(1 run read\)"):
+    with pytest.raises(e2e.NoTest, match=r"no e2e run on main tested welland in the last 25 h \(0 runs read\)"):
         e2e.latest("welland")
 
 
@@ -572,3 +572,35 @@ def test_a_repository_answer_without_a_default_branch_is_an_error_not_a_guess(gi
         e2e.latest("welland")
     assert not isinstance(raised.value, (e2e.NoTest, e2e.Refused))
     assert fake.calls == [REPO]  # no runs are read without it
+
+
+@pytest.mark.parametrize("which", ["repository", "job"])
+@pytest.mark.parametrize("body", [[], "text", None])
+def test_an_answer_that_is_not_an_object_is_an_error_of_its_own_and_cached(github, monkeypatch, which, body):
+    # review of site PR 348: a 200 whose JSON is not an object was an AttributeError, never cached, so every page view
+    # asked again; it is the module's own error now, cached FAILURE_SECONDS like any other
+    fake = github({1: [job("shared (welland)", "failure", run=1)]})
+    real_call = fake.__call__
+
+    def odd(url, params=None, timeout=None, headers=None):
+        answer = real_call(url, params, timeout, headers)
+        if (which == "repository" and url == REPO) or (which == "job" and "/actions/jobs/" in url):
+            return SimpleNamespace(status_code=200, json=lambda: body, headers={})
+        return answer
+
+    monkeypatch.setattr("management.e2e.requests.get", odd)
+    with pytest.raises(e2e.E2EError, match="not a JSON object") as raised:
+        e2e.latest("welland")
+    assert not isinstance(raised.value, (e2e.NoTest, e2e.Refused))
+    asked = len(fake.calls)
+    with pytest.raises(e2e.E2EError, match="not a JSON object"):
+        e2e.latest("welland")
+    assert len(fake.calls) == asked  # the failure came from the cache
+
+
+def test_the_runs_read_in_the_stopped_wording_are_only_the_default_branchs(github):
+    # review of site PR 348: a list that ignores the branch parameter must not count other branches' runs as read
+    github({3: [job("shared", "skipped")], 2: [job("shared", "skipped")], 1: [job("shared", "skipped")]},
+           branches={3: "simulate-hold", 2: "terminal-text"}, branch_filter=False)
+    with pytest.raises(e2e.NoTest, match=r"no e2e run on main tested welland in the last 25 h \(1 run read\)"):
+        e2e.latest("welland")

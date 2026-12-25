@@ -406,7 +406,8 @@ def test_a_stale_main_is_stale_though_a_branch_run_is_fresh(switches, monkeypatc
     monkeypatch.setattr("management.e2e.requests.get", Github(
         {2: [job("shared (welland)", "success", at=ago_z(minutes=10), run=2)],
          1: [job("shared (welland)", "success", at=ago_z(hours=24, minutes=20), run=1)]},
-        branches={2: "visitor-board-names"}, created={2: ago_z(minutes=20), 1: ago_z(hours=24, minutes=40)}))
+        branches={2: "visitor-board-names"}, branch_filter=False,  # the list's filter aside: the reader's own check
+        created={2: ago_z(minutes=20), 1: ago_z(hours=24, minutes=40)}))
     row = find(table(), area="Browser test")
     assert (row["state"], row["value"]) == ("needs attention", "⊘")
     assert row["title"] == "stopped: no completed run for 1 d (the last passed)"
