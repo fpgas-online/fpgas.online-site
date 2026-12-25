@@ -389,12 +389,41 @@ def test_a_boot_check_from_the_future_fails_its_row_only(fleet, switches, browse
 
 
 @pytest.mark.django_db
-def test_a_browser_test_older_than_three_scheduled_runs_is_a_failure(switches, monkeypatch):
+def test_a_browser_test_older_than_a_day_is_a_failure(switches, monkeypatch):
     switches([as_inventory_says(1)])
-    monkeypatch.setattr("management.e2e.requests.get", Github({1: [job("shared (welland)", "success", at=ago_z(hours=8))]}))
+    monkeypatch.setattr("management.e2e.requests.get", Github(
+        {1: [job("shared (welland)", "success", at=ago_z(hours=24, minutes=20))]}))
     row = find(table(), area="Browser test")
-    assert (row["state"], row["value"], row["title"]) == ("needs attention", "⊘", "stopped: no completed run for 8 h (the last passed)")
+    assert (row["state"], row["value"]) == ("needs attention", "⊘")
+    assert row["title"].startswith("stopped: no completed run for 24 h") and row["title"].endswith("(the last passed)")
     assert row["href"] == "https://github.com/fpgas-online/fpgas.online-e2e-tests/actions/workflows/e2e.yml"
+
+
+@pytest.mark.django_db
+def test_a_browser_test_ten_hours_old_is_no_alarm_a_stretch_of_dropped_slots_is_normal(switches, monkeypatch):
+    switches([as_inventory_says(1)])
+    monkeypatch.setattr("management.e2e.requests.get", Github({1: [job("shared (welland)", "success", at=ago_z(hours=10))]}))
+    row = find(table(), area="Browser test")
+    assert (row["state"], row["value"], row["title"]) == ("operational", "✓", "passed")
+
+
+@pytest.mark.django_db
+def test_no_run_that_tested_in_the_window_is_a_stopped_row_not_cannot_be_read(switches, monkeypatch):
+    switches([as_inventory_says(1)])
+    monkeypatch.setattr("management.e2e.requests.get", Github(
+        {2: [job("shared", "skipped")], 1: [job("shared (welland)", "success", at=ago_z(hours=30))]}))
+    row = find(table(), area="Browser test")
+    assert (row["state"], row["value"]) == ("needs attention", "⊘")
+    assert row["title"] == "stopped: no e2e run tested welland in the last 25 h (1 run read)"
+    assert row["href"] == "https://github.com/fpgas-online/fpgas.online-e2e-tests/actions/workflows/e2e.yml"
+
+
+@pytest.mark.django_db
+def test_github_refusing_is_a_cannot_be_read_row_saying_so(switches, monkeypatch):
+    switches([as_inventory_says(1)])
+    monkeypatch.setattr("management.e2e.requests.get", Github({1: []}, status=403))
+    row = find(table(), area="Browser test")
+    assert (row["state"], row["value"], row["title"]) == ("needs attention", "✗", "cannot be read: GitHub refused the read (HTTP 403)")
 
 
 @pytest.mark.django_db
