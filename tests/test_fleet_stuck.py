@@ -113,13 +113,13 @@ def test_a_check_run_again_restarts_the_15_minutes(site):
 
 def test_a_verifying_of_an_earlier_boot_does_not_count(site):
     """The newest `fpga-verifying` of any boot gave the board page its start: with no start of this boot known, a check
-    that the boot before began 20 minutes ago made a Pi that started a minute ago "stuck" (fleet.services.busy_since)."""
+    that the boot before began 20 minutes ago made a Pi that started a minute ago "stuck" (fleet.services.busy_since).
+    An agent that sends no uptime (an older one) never gives a start of any boot."""
     send("registration", DOC)
-    beat(OLD, uptime=4000)
+    send("status", {"online": True, "boot_id": OLD})
     verifying_began(timedelta(minutes=20), boot=OLD)
     event(OLD, "fpga-verified", PASS, ago=timedelta(minutes=19))
-    # the next boot beats with an uptime that is no live boot start (a retained copy, an older agent), so no booted_at
-    Machine.objects.filter(pk=machine().pk).update(last_boot_id=NEW, booted_at=None)
+    send("status", {"online": True, "boot_id": NEW})
     page = Client(HTTP_HOST="welland.fpgas.online").get(PAGE).content.decode()
     assert "still not ended" not in page and "is starting</h1>" in page
     assert services.busy_since(machine().pk) is None
@@ -207,3 +207,23 @@ def test_the_registry_read_makes_no_more_queries_for_it(site):
     with CaptureQueriesContext(connection) as read:
         fpga.hosts(machines=[machine().pk])
     assert stuck_queries == len(read.captured_queries)
+
+
+@pytest.mark.parametrize("first_word", [
+    lambda: consumer.dispatch(PI + "status", json.dumps({"online": True, "boot_id": NEW, "uptime_s": 20}).encode(),
+                              retained=True),
+    lambda: send("status", {"online": True, "boot_id": NEW, "uptime_s": 20.5}),
+    lambda: send("status", {"online": True, "boot_id": NEW}),
+], ids=["retained", "fractional-uptime", "no-uptime"])
+def test_a_new_boot_is_not_stuck_on_the_start_of_the_boot_before(site, first_word):
+    """booted_at is the start of the boot the row names: a new boot whose first word gives no start of its own (the
+    broker's retained copy, replayed as the consumer restarts after a reboot; an uptime that is no live start; an agent
+    that sends none) is a boot whose start is unknown, not one that began when the boot before did (the review of site
+    PR 341). Stuck "never means a board in its first 15 minutes" (site issue 340)."""
+    started(boot=OLD, ago=timedelta(hours=3))
+    verifying_began(timedelta(hours=3), boot=OLD)
+    event(OLD, "fpga-verified", PASS, ago=timedelta(hours=3))
+    first_word()
+    assert machine().last_boot_id == NEW and machine().booted_at is None
+    assert (host().condition, host().stuck_since) == ("unknown", None)
+    assert board_page_state() == away.STARTING
