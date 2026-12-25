@@ -124,6 +124,20 @@ def test_marks_docs_and_sort_buttons_are_hit_over_24_px_without_growing():
     assert "position: absolute" in hit and "inset: min(0px, calc(50% - 12px))" in hit and 'content: ""' in hit
 
 
+def test_the_fleet_summary_rows_stay_in_line_with_their_24_px_count_links():
+    """On a phone each summary row is a flex row of cells; a cell whose count is a 24 px link sat 2 px lower than one
+    without (review of PR 352): the cells line up by their text."""
+    found = phone(MANAGEMENT.read_text(), "(max-width: 40rem)")
+    assert "align-items: baseline" in found[".mgmt-summary tr"]
+
+
+def test_a_doc_link_after_a_jump_link_is_a_24_px_box_of_its_own():
+    """In the facts table a row header is a 24 px jump link and a "?" that wraps under it; as a 24 px box the "?"'s hit
+    area stays on its own line instead of reaching over the jump link's bottom edge (review of PR 352)."""
+    doc = phone(MANAGEMENT.read_text(), "(max-width: 40rem)")[".mgmt-goto + .mgmt-doc"]
+    assert "inline-block" in doc and px(doc, "min-height") >= 24 and px(doc, "line-height") >= 24
+
+
 def test_results_dates_stay_on_one_line_on_a_phone():
     found = phone(MANAGEMENT.read_text(), "(max-width: 40rem)")
     assert "nowrap" in found[".mgmt-registrations td[data-sort], .mgmt-history td[data-sort]"]

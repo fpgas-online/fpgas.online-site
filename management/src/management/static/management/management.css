@@ -506,6 +506,11 @@ td.mgmt-c-state-word span { font-weight: 700; }
   a.mgmt-test-pass, .mgmt-mark a { display: inline-block; min-height: 24px; line-height: 24px; margin: 2px 0; }
   .mgmt-table th .mgmt-sort::before, .mgmt-doc::before, a.mgmt-test-pass::before, .mgmt-mark a::before {
     content: ""; position: absolute; inset: min(0px, calc(50% - 12px)); }  /* each side out to 12 px from the middle */
+  /* a row header's "?" that wraps under its 24 px jump link (the facts table): a 24 px box of its own, so its hit area
+     stays on its own line and not over the jump link's bottom edge */
+  .mgmt-goto + .mgmt-doc { display: inline-block; min-height: 24px; line-height: 24px; }
+  /* the summary's rows are flex rows of cells: the cells line up by their text, a 24 px count link or not */
+  .mgmt-summary tr { align-items: baseline; }
   .mgmt-table summary { min-height: 24px; line-height: 24px; }
   .mgmt-poe-button { min-height: 24px; }
   .mgmt-link-badge { height: 24px; line-height: 22px; }
