@@ -2,6 +2,7 @@
 by board type. Everything comes from the fleet registry (each Pi's registration and boot events); nothing here
 is a remembered table of which board is on which port."""
 
+import datetime
 import re
 from dataclasses import dataclass, field
 
@@ -13,15 +14,18 @@ from fleet.services import (
     CONDITIONS,
     FPGA_STAGES,
     MAX_BOARDS,
+    RESTART_WITHIN,
     SETUP_PORT_REASON,
     _reported_boards,
     asking_for_address,
     beat_of,
+    busy_from,
     condition,
     held_boards,
     machine_ids,
     on_setup_port,
     setup_port_state,
+    stuck,
     with_cut,
 )
 from pibfpgas.pis import Pi, is_tiny_tapeout, page_hold
@@ -48,6 +52,8 @@ SNAPSHOT_TT = "TT board"
 SNAPSHOT_KINDS = {"tt-demo-board": SNAPSHOT_TT, "arty-a7": "Arty A7", "xilinx-pcie": "PCIe card",
                   "acorn-cle-215+": "Acorn", "netv2": "NeTV2", "fomu": "Fomu", "acorn": "Acorn"}
 NO_BOARD = "no board"
+# a check that has not ended this long after it began is stuck (fleet.services.stuck), in the reason's words
+STUCK_MINUTES = int(RESTART_WITHIN.total_seconds() // 60)
 NOT_READ = "not read"  # null in a registration: the Pi could not read it (setup-pi's collect.py), so it is not "none"
 TT_UNIDENTIFIED = "TT board, not identified"  # the check could not tell which: the Boot check cell says why
 # rpi-hwid's names for a board by its Device DNA (rpi_hwid.names): the name on its label. An Arty's name depends on
@@ -377,6 +383,8 @@ class Host:
     holds: tuple = ()  # the hold on each of held_boards, or None (fleet.services.held_boards)
     held_boards: tuple = ()  # the boards `holds` are about: its last report's that named any
     restarting: bool = False  # its power was cut since its last beat (fleet.services.restarting): condition UNKNOWN
+    # when its boot or its boot check began, for one that is stuck (fleet.services.stuck): condition ATTENTION; or None
+    stuck_since: object = None
 
     @property
     def held(self):
@@ -442,6 +450,9 @@ class Host:
                 return ("it has stopped checking in, but the gateway still gives it an address: it keeps restarting, "
                         "its start does not finish, or its fleet agent has died")
             return "it has stopped checking in"
+        if self.stuck_since is not None:
+            return (f"its boot check has not ended {STUCK_MINUTES} minutes after it began "
+                    f"({self.stuck_since.astimezone(datetime.UTC):%Y-%m-%d %H:%M} UTC)")
         if self.state == "":
             return "its boot check has not started this boot"
         if self.state == "verifying":
@@ -492,7 +503,7 @@ def hosts(now=None, machines=None):
     live = {pk for pk, beat in read.items() if beat.checked_in(now)}
     cut = {pk for pk, beat in read.items() if beat.restarting(now)}
     holds = held_boards(machines)
-    checks = {}
+    checks, began = {}, {}
     boots = {pk: beat.boot_id for pk, beat in read.items() if beat.boot_id}
     events = BootEvent.objects.filter(stage__in=FPGA_STAGES, boot_id__in=set(boots.values()),
                                       machine__in=list(boots))
@@ -502,6 +513,7 @@ def hosts(now=None, machines=None):
             continue
         if stage == "fpga-verifying":
             checks[machine] = ("verifying", {}, ts)
+            began[machine] = ts  # the newest start of this boot's check (fleet.services.busy_from)
         elif isinstance(detail, dict) and detail.get("result"):
             checks[machine] = (_text(str(detail["result"]), 20), detail, ts)
         else:
@@ -523,10 +535,13 @@ def hosts(now=None, machines=None):
                 or (NOT_READ if unread else NO_BOARD)
         has_checked_in = m.pk in live
         asking_at = None if has_checked_in else asking.get(m.pk)
+        # the start of the boot that read saw (Beat.booted_at) and of its check: of the same read
+        since = busy_from(read[m.pk].booted_at, began.get(m.pk))
         rows.append(Host(machine=m, state=state, asking_at=asking_at,
                          condition=condition(state, has_checked_in, m.last_seen, now, asking_at is not None,
-                                             m.pk in cut),
+                                             m.pk in cut, since),
                          restarting=m.pk in cut,
+                         stuck_since=since if m.pk not in cut and stuck(state, has_checked_in, since, now) else None,
                          checked=ts, boards=boards, board_type=board_type, checked_in=has_checked_in,
                          boards_unread=unread,
                          registered_kinds=list(dict.fromkeys(_text(k, 40) for k in kinds if k)),
