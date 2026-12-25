@@ -469,6 +469,10 @@
           // reader retries by itself every few seconds; meanwhile fall back.
           // On hosts that never serve WHEP (no mediamtx) stop retrying
           // eventually instead of polling a 404 forever.
+          // A first track that ends in an error without its picture ever moving has given way too: the reader ends
+          // an attempt that never connects 10 s after its answer, just before FIRST_FRAME_MS, and its retries' black
+          // tracks stay behind the second player until one moves (site issue 343).
+          if (haveTrack && !everTrack) gaveWay = true;
           haveTrack = false;
           frames = null;
           moves = 0;
