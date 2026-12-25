@@ -1,6 +1,15 @@
 // Vendored from mediamtx v1.20.1 (MIT License, Copyright (c) 2019 aler9)
 // https://github.com/bluenviron/mediamtx/blob/v1.20.1/internal/servers/webrtc/reader.js
 // Defines window-global class MediaMTXWebRTCReader (WHEP, auto-reconnect).
+//
+// Local changes (nothing goes upstream; re-apply each one after a re-vendor, and keep its tests passing):
+//
+// 1. Site issue 343: an attempt that has not connected 10 s after its answer is ended, as a reported failure is
+//    (its session DELETEd, then a retry). Upstream waits for Chrome to fail it, about 134 s, while mediamtx's own
+//    webrtcHandshakeTimeout (10 s by default) has already dropped the server's side. Retries after these timeouts
+//    pause 2, 4, 8, 16, then 30 s for the first 10 minutes, then double to at most 5 minutes; a connection resets
+//    that. Other errors keep upstream's 2 s pause. Held by tests/js/mediamtx-reader.test.mjs, which a pristine
+//    upstream copy fails. Every changed place is marked "fpgas.online local change 1".
 "use strict";
 
 /**
@@ -34,6 +43,17 @@
 class MediaMTXWebRTCReader {
   static #RETRY_PAUSE = 2000;
 
+  // fpgas.online local change 1 (site issue 343): the timeout and its back-off.
+  static #CONNECT_TIMEOUT = 10000;
+  static #NOT_CONNECTED = "not connected within 10 s";
+  static #TIMEOUT_PAUSES = [2000, 4000, 8000, 16000, 30000];
+  static #BACK_OFF_AFTER = 10 * 60 * 1000;
+  static #TIMEOUT_PAUSE_MAX = 5 * 60 * 1000;
+  #connectTimeout = null;
+  #timeouts = 0; // attempts in a row that never connected
+  #timeoutsSince = 0; // when the first of them ended
+  #timeoutPause = 0;
+
   #conf;
   #state = "getting_codecs";
   #restartTimeout = null;
@@ -57,6 +77,7 @@ class MediaMTXWebRTCReader {
    */
   close() {
     this.#state = "closed";
+    this.#stopConnectTimeout(); // fpgas.online local change 1 (site issue 343)
 
     if (this.#pc !== null) {
       this.#pc.close();
@@ -412,6 +433,8 @@ class MediaMTXWebRTCReader {
   /** @param {string} err */
   #handleError(err) {
     if (this.#state === "running") {
+      this.#stopConnectTimeout(); // fpgas.online local change 1 (site issue 343)
+
       if (this.#pc !== null) {
         this.#pc.close();
         this.#pc = null;
@@ -431,7 +454,7 @@ class MediaMTXWebRTCReader {
 
       this.#restartTimeout = window.setTimeout(
         () => this.#restart(),
-        MediaMTXWebRTCReader.#RETRY_PAUSE,
+        this.#retryPause(err), // fpgas.online local change 1 (site issue 343)
       );
 
       if (this.#conf.onError !== undefined) {
@@ -443,6 +466,46 @@ class MediaMTXWebRTCReader {
       if (this.#conf.onError !== undefined) {
         this.#conf.onError(err);
       }
+    }
+  }
+
+  // fpgas.online local change 1 (site issue 343): how long to pause before the next attempt.
+  #retryPause(err) {
+    if (err !== MediaMTXWebRTCReader.#NOT_CONNECTED) {
+      return MediaMTXWebRTCReader.#RETRY_PAUSE;
+    }
+    this.#timeouts += 1;
+    if (this.#timeouts === 1) {
+      this.#timeoutsSince = Date.now();
+    }
+    const pauses = MediaMTXWebRTCReader.#TIMEOUT_PAUSES;
+    if (this.#timeouts <= pauses.length) {
+      this.#timeoutPause = pauses[this.#timeouts - 1];
+    } else if (Date.now() - this.#timeoutsSince >= MediaMTXWebRTCReader.#BACK_OFF_AFTER) {
+      this.#timeoutPause = Math.min(
+        this.#timeoutPause * 2,
+        MediaMTXWebRTCReader.#TIMEOUT_PAUSE_MAX,
+      );
+    }
+    return this.#timeoutPause;
+  }
+
+  // fpgas.online local change 1 (site issue 343)
+  #startConnectTimeout() {
+    this.#stopConnectTimeout();
+    this.#connectTimeout = window.setTimeout(() => {
+      this.#connectTimeout = null;
+      if (this.#pc !== null && this.#pc.connectionState !== "connected") {
+        this.#handleError(MediaMTXWebRTCReader.#NOT_CONNECTED);
+      }
+    }, MediaMTXWebRTCReader.#CONNECT_TIMEOUT);
+  }
+
+  // fpgas.online local change 1 (site issue 343)
+  #stopConnectTimeout() {
+    if (this.#connectTimeout !== null) {
+      clearTimeout(this.#connectTimeout);
+      this.#connectTimeout = null;
     }
   }
 
@@ -598,6 +661,8 @@ class MediaMTXWebRTCReader {
           return;
         }
 
+        this.#startConnectTimeout(); // fpgas.online local change 1 (site issue 343)
+
         if (this.#queuedCandidates.length !== 0) {
           this.#sendLocalCandidates(this.#queuedCandidates);
           this.#queuedCandidates = [];
@@ -655,6 +720,12 @@ class MediaMTXWebRTCReader {
     // the close() method being called at all.
     // It happens when the other peer sends a termination
     // message like a DTLS CloseNotify.
+    // fpgas.online local change 1 (site issue 343): a connection ends the timeout and resets the back-off.
+    if (this.#pc.connectionState === "connected") {
+      this.#stopConnectTimeout();
+      this.#timeouts = 0;
+    }
+
     if (
       this.#pc.connectionState === "failed" ||
       this.#pc.connectionState === "closed"
