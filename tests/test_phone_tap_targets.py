@@ -131,11 +131,14 @@ def test_the_fleet_summary_rows_stay_in_line_with_their_24_px_count_links():
     assert "align-items: baseline" in found[".mgmt-summary tr"]
 
 
-def test_a_doc_link_after_a_jump_link_is_a_24_px_box_of_its_own():
-    """In the facts table a row header is a 24 px jump link and a "?" that wraps under it; as a 24 px box the "?"'s hit
-    area stays on its own line instead of reaching over the jump link's bottom edge (review of PR 352)."""
+def test_a_doc_link_after_a_jump_link_has_a_24_px_line_and_stays_a_circle():
+    """In the facts table a row header is a 24 px jump link and a "?" that wraps under it; with margins that make its line
+    24 px the "?"'s hit area stays on its own line instead of reaching over the jump link's bottom edge (review of PR
+    352). The "?" is a circle 1.15em across: a height of its own would draw it as an oval (re-review of PR 352), so only
+    its margins grow."""
     doc = phone(MANAGEMENT.read_text(), "(max-width: 40rem)")[".mgmt-goto + .mgmt-doc"]
-    assert "inline-block" in doc and px(doc, "min-height") >= 24 and px(doc, "line-height") >= 24
+    assert "margin-block: calc((24px - 1.15em) / 2)" in doc and "vertical-align: middle" in doc
+    assert not re.search(r"(?:^|[;\s])(?:min-)?height\s*:|line-height\s*:", doc)
 
 
 def test_results_dates_stay_on_one_line_on_a_phone():
