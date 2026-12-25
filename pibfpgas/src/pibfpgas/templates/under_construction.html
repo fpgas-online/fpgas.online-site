@@ -41,6 +41,9 @@
   opacity: 0.7;
 }
 #fo-uc-dismiss:hover, #fo-uc-dismiss:focus { opacity: 1; }
+@media (max-width: 800px) {  /* a finger (site issue 349): 44 px square */
+  #fo-uc-dismiss { min-width: 44px; min-height: 44px; }
+}
 </style>
 <script>
 (function () {
