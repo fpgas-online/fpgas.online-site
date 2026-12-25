@@ -44,16 +44,23 @@ def ago(**delta):
     return (datetime.now(timezone.utc) - timedelta(**delta)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+E2E_REPO = "fpgas-online/fpgas.online-e2e-tests"
+
+
 class Github:
-    """A fake `requests.get` answering the three reads of management.e2e: the runs of e2e.yml created since a time
-    (newest first, in pages), the check runs of one name on one commit, and one job with its steps. `runs` is
-    {run id: [jobs]}, newest first; `shas` and `created` give a run's commit and creation time (by default SHA, and
-    30 minutes ago: within the time read); `conclusions` a run's own conclusion. A check run
-    is made of each job, as GitHub makes one: its id finds the job again. `calls` records each request's URL, and
-    `asked` its URL and parameters."""
+    """A fake `requests.get` answering the four reads of management.e2e: the repository (its default branch), the runs
+    of e2e.yml created since a time (newest first, in pages, of one branch when asked so), the check runs of one name on
+    one commit, and one job with its steps. `runs` is {run id: [jobs]}, newest first; `shas` and `created` give a run's
+    commit and creation time (by default SHA, and 30 minutes ago: within the time read); `conclusions` a run's own
+    conclusion; `branches` its branch (by default "main") and `forks` the repository its branch is in (by default
+    e2e-tests itself); `default_branch` the repository's (None: an answer without it). `branch_filter` False: the runs
+    list ignores its branch parameter. A check run is made of each job, as GitHub makes one: its id finds the job
+    again. `calls` records each request's URL, and `asked` its URL and parameters."""
 
     def __init__(self, runs, status=200, jobs_status=200, shas=None, created=None, conclusions=None, headers=None,
-                 checks_total=None):
+                 checks_total=None, branches=None, forks=None, default_branch="main", branch_filter=True):
+        self.branches, self.forks, self.default_branch = branches or {}, forks or {}, default_branch
+        self.branch_filter = branch_filter
         self.runs, self.status, self.jobs_status = runs, status, jobs_status
         self.shas, self.created, self.conclusions = shas or {}, created or {}, conclusions or {}
         self.headers, self.checks_total = headers or {}, checks_total
@@ -74,14 +81,20 @@ class Github:
         self.calls.append(url)
         self.asked.append((url, dict(params)))
         self.timeouts.append(timeout)
+        if url == REPO:
+            return self._answer(self.status, {"full_name": E2E_REPO} if self.default_branch is None
+                                else {"full_name": E2E_REPO, "default_branch": self.default_branch})
         if url.endswith("/actions/workflows/e2e.yml/runs"):
             since = params["created"][len(">="):]
             listed = [n for n in self.runs if self._created(n) >= since]
+            if self.branch_filter and "branch" in params:
+                listed = [n for n in listed if self.branches.get(n, "main") == params["branch"]]
             size, page = params["per_page"], params.get("page", 1)
             shown = listed[(page - 1) * size:page * size]
             return self._answer(self.status, {"total_count": len(listed), "workflow_runs": [
                 {"id": n, "head_sha": self.shas.get(n, SHA), "check_suite_id": n * 10 + 7, "created_at": self._created(n),
-                 "conclusion": self.conclusions.get(n, "success")} for n in shown]})
+                 "conclusion": self.conclusions.get(n, "success"), "head_branch": self.branches.get(n, "main"),
+                 "head_repository": {"full_name": self.forks.get(n, E2E_REPO)}} for n in shown]})
         if "/commits/" in url and url.endswith("/check-runs"):
             sha = url.split("/commits/")[1].split("/")[0]
             found = [{"id": job_id, "name": j["name"], "status": j["status"], "conclusion": j["conclusion"],
@@ -132,7 +145,7 @@ def test_runs_that_did_not_test_the_site_are_skipped(github):
 
 def test_no_run_that_tested_the_site_in_the_window_is_its_own_error_with_the_reason(github):
     github({1: [job("shared", "skipped")]})
-    with pytest.raises(e2e.NoTest, match=r"no e2e run tested welland in the last 25 h \(1 run read\)"):
+    with pytest.raises(e2e.NoTest, match=r"no e2e run on main tested welland in the last 25 h \(1 run read\)"):
         e2e.latest("welland")
 
 
@@ -150,8 +163,9 @@ def test_an_unreachable_api_and_an_unexpected_answer_are_errors(monkeypatch):
     monkeypatch.setattr("management.e2e.requests.get", timeout)
     with pytest.raises(e2e.E2EError, match=r"not reachable \(Timeout\)"):
         e2e.latest("welland")
-    monkeypatch.setattr("management.e2e.requests.get", lambda *a, **k: SimpleNamespace(
-        status_code=200, json=lambda: {"unexpected": 1}))
+    # the repository answers as it should (its own test covers an answer without a default branch); the runs do not
+    monkeypatch.setattr("management.e2e.requests.get", lambda url, *a, **k: SimpleNamespace(
+        status_code=200, json=lambda: {"default_branch": "main"} if url == REPO else {"unexpected": 1}))
     from django.core.cache import caches
 
     caches["poe"].clear()  # the shared cache holds the failure above
@@ -238,7 +252,7 @@ def test_with_no_answer_within_the_budget_the_wait_is_an_error_saying_so(github,
 
 
 def test_one_read_ends_within_the_budget_and_the_lock_outlives_it(github, monkeypatch):
-    # every request takes 4 s: the runs list and three commits' check runs fit 15 s, the fifth request is not made
+    # every request takes 4 s: the repository, the runs list and two commits' check runs fit 15 s, the fifth is not made
     clock = Clock(monkeypatch)
     fake = github({n: [job("shared", "skipped")] for n in range(10, 0, -1)}, shas={n: f"{n:040d}" for n in range(1, 11)})
     real_call = fake.__call__
@@ -336,18 +350,19 @@ def not_due():
     return [job("plan", "success"), job("shared", "skipped"), job("When not due: nothing tested", "success")]
 
 
-def test_forty_not_due_runs_after_one_testing_run_find_it_in_two_requests(github):
+def test_forty_not_due_runs_after_one_testing_run_find_it_in_three_requests(github):
     runs = {n: not_due() for n in range(41, 1, -1)}
     runs[1] = [job("shared (welland)", "success", at=ago(hours=10), run=1), job("shared (ps1)", "failure", run=1)]
     fake = github(runs, created={**{n: ago(minutes=15 * (42 - n)) for n in range(2, 42)}, 1: ago(hours=10, minutes=20)})
     run = e2e.latest("welland")
     assert run["result"] == "passed" and run["url"].endswith("/runs/1/job/10")
-    assert len(fake.calls) == 2  # the runs of the window, and the check runs of their one commit
-    url, params = fake.asked[0]
-    assert params["per_page"] == 100 and params["created"].startswith(">=")
+    assert len(fake.calls) == 3  # the repository's default branch, the runs of the window, their one commit's checks
+    assert fake.asked[0] == (REPO, {})
+    url, params = fake.asked[1]
+    assert params["per_page"] == 100 and params["created"].startswith(">=") and params["branch"] == "main"
     since = datetime.fromisoformat(params["created"][2:].replace("Z", "+00:00"))
     assert abs(datetime.now(timezone.utc) - e2e.STALE_AFTER - e2e.LOOK_BACK - since) < timedelta(minutes=1)
-    assert fake.asked[1][1]["check_name"] == "shared (welland)" and fake.asked[1][1]["filter"] == "all"
+    assert fake.asked[2][1]["check_name"] == "shared (welland)" and fake.asked[2][1]["filter"] == "all"
 
 
 def test_not_due_runs_on_several_commits_cost_one_request_per_commit(github):
@@ -356,7 +371,7 @@ def test_not_due_runs_on_several_commits_cost_one_request_per_commit(github):
     shas = {n: f"{n // 10:040d}" for n in range(1, 42)}  # main moved every ten runs: commits 4, 3, 2, 1, 0
     fake = github(runs, shas=shas)
     assert e2e.latest("welland")["result"] == "failed"
-    assert len(fake.calls) == 1 + 5 + 1  # the runs, five commits' check runs, and the failed job's steps
+    assert len(fake.calls) == 1 + 1 + 5 + 1  # the repository, the runs, five commits' check runs, the failed job
 
 
 def test_the_newest_run_that_tested_is_chosen_across_commits(github):
@@ -397,7 +412,7 @@ def test_a_development_day_of_ten_commits_is_read_within_the_bound(github):
     runs[1] = [job("shared (welland)", "success", run=1)]
     fake = github(runs, shas={n: f"{n:040d}" for n in range(1, 12)})
     assert e2e.latest("welland")["result"] == "passed"
-    assert len(fake.calls) == 1 + 11
+    assert len(fake.calls) == 1 + 1 + 11  # the repository, the runs, eleven commits' check runs
 
 
 def test_the_bound_and_the_cache_times_keep_a_site_within_githubs_60_an_hour():
@@ -494,3 +509,98 @@ def recording_cache(monkeypatch):
 
     monkeypatch.setattr(e2e, "caches", {"poe": Recording})
     return stored
+
+
+# Site issue 347: only runs of the repository's default branch count. A run dispatched from a development branch tests
+# that branch's code against the site; it says nothing of the site as main's tests see it.
+
+def test_a_newer_run_on_another_branch_after_a_run_on_main_is_not_the_sites_test(github):
+    fake = github({3: [job("shared (welland)", "failure", run=3)], 2: [job("shared (welland)", "failure", run=2)],
+                   1: [job("shared (welland)", "success", run=1)]},
+                  branches={3: "visitor-board-names", 2: "boards-by-label-62"})
+    run = e2e.latest("welland")
+    assert run["result"] == "passed" and "/runs/1/" in run["url"]
+    assert [params.get("branch") for url, params in fake.asked if url.endswith("/runs")] == ["main"]
+    assert not any("/actions/jobs/" in url for url in fake.calls)  # the branches' failed jobs are never read
+
+
+def test_runs_of_another_branch_are_skipped_even_when_the_list_ignores_its_branch_parameter(github):
+    github({3: [job("shared (welland)", "failure", run=3)], 1: [job("shared (welland)", "success", run=1)]},
+           branches={3: "simulate-hold"}, branch_filter=False)
+    run = e2e.latest("welland")
+    assert run["result"] == "passed" and "/runs/1/" in run["url"]
+
+
+def test_a_forks_branch_of_the_same_name_is_not_the_repositorys(github):
+    github({3: [job("shared (welland)", "failure", run=3)], 1: [job("shared (welland)", "success", run=1)]},
+           forks={3: "someone/fpgas.online-e2e-tests"}, branch_filter=False)
+    assert "/runs/1/" in e2e.latest("welland")["url"]
+
+
+def test_the_branch_is_the_repositorys_default_as_github_says_it_not_a_name_in_the_code(github):
+    fake = github({2: [job("shared (welland)", "failure", run=2)], 1: [job("shared (welland)", "success", run=1)]},
+                  branches={2: "main", 1: "trunk"}, default_branch="trunk")
+    assert "/runs/1/" in e2e.latest("welland")["url"]
+    assert [params.get("branch") for url, params in fake.asked if url.endswith("/runs")] == ["trunk"]
+
+
+def test_a_fresh_branch_run_does_not_stand_in_for_a_main_older_than_the_time_read(github):
+    # main's newest test is 30 h old (older than STALE_AFTER + LOOK_BACK); a branch's run tested 20 minutes ago
+    github({2: [job("shared (welland)", "success", run=2)], 1: [job("shared (welland)", "success", run=1)]},
+           branches={2: "own-window-74"}, branch_filter=False,
+           created={2: ago(minutes=20), 1: ago(hours=30)})
+    with pytest.raises(e2e.NoTest, match=r"no e2e run on main tested welland in the last 25 h \(0 runs read\)"):
+        e2e.latest("welland")
+
+
+def test_a_fresh_branch_run_does_not_stand_in_for_a_stale_main_run_inside_the_time_read(github):
+    # main's newest test completed 24 h 20 min ago (in the time read, older than STALE_AFTER); a branch run is fresh:
+    # the answer is main's old run, which the row then calls stale
+    github({2: [job("shared (welland)", "success", at=ago(minutes=10), run=2)],
+            1: [job("shared (welland)", "success", at=ago(hours=24, minutes=20), run=1)]},
+           branches={2: "terminal-text"}, branch_filter=False,
+           created={2: ago(minutes=20), 1: ago(hours=24, minutes=40)})
+    run = e2e.latest("welland")
+    assert "/runs/1/" in run["url"]
+    assert datetime.now(timezone.utc) - run["completed_at"] > e2e.STALE_AFTER
+
+
+@pytest.mark.parametrize("default_branch", [None, 7, ""])
+def test_a_repository_answer_without_a_default_branch_is_an_error_not_a_guess(github, default_branch):
+    fake = github({1: [job("shared (welland)", "success", run=1)]}, default_branch=default_branch)
+    with pytest.raises(e2e.E2EError, match="default branch") as raised:
+        e2e.latest("welland")
+    assert not isinstance(raised.value, (e2e.NoTest, e2e.Refused))
+    assert fake.calls == [REPO]  # no runs are read without it
+
+
+@pytest.mark.parametrize("which", ["repository", "job"])
+@pytest.mark.parametrize("body", [[], "text", None])
+def test_an_answer_that_is_not_an_object_is_an_error_of_its_own_and_cached(github, monkeypatch, which, body):
+    # review of site PR 348: a 200 whose JSON is not an object was an AttributeError, never cached, so every page view
+    # asked again; it is the module's own error now, cached FAILURE_SECONDS like any other
+    fake = github({1: [job("shared (welland)", "failure", run=1)]})
+    real_call = fake.__call__
+
+    def odd(url, params=None, timeout=None, headers=None):
+        answer = real_call(url, params, timeout, headers)
+        if (which == "repository" and url == REPO) or (which == "job" and "/actions/jobs/" in url):
+            return SimpleNamespace(status_code=200, json=lambda: body, headers={})
+        return answer
+
+    monkeypatch.setattr("management.e2e.requests.get", odd)
+    with pytest.raises(e2e.E2EError, match="not a JSON object") as raised:
+        e2e.latest("welland")
+    assert not isinstance(raised.value, (e2e.NoTest, e2e.Refused))
+    asked = len(fake.calls)
+    with pytest.raises(e2e.E2EError, match="not a JSON object"):
+        e2e.latest("welland")
+    assert len(fake.calls) == asked  # the failure came from the cache
+
+
+def test_the_runs_read_in_the_stopped_wording_are_only_the_default_branchs(github):
+    # review of site PR 348: a list that ignores the branch parameter must not count other branches' runs as read
+    github({3: [job("shared", "skipped")], 2: [job("shared", "skipped")], 1: [job("shared", "skipped")]},
+           branches={3: "simulate-hold", 2: "terminal-text"}, branch_filter=False)
+    with pytest.raises(e2e.NoTest, match=r"no e2e run on main tested welland in the last 25 h \(1 run read\)"):
+        e2e.latest("welland")
