@@ -501,6 +501,8 @@ td.mgmt-c-state-word span { font-weight: 700; }
   .mgmt-goto { display: inline-block; min-width: 24px; min-height: 24px; line-height: 24px; }
   .mgmt-nav a, p > a:only-child, .mgmt-table td > a { display: inline-block; min-height: 24px; line-height: 24px; }
   .mgmt-table th .mgmt-sort, .mgmt-doc, a.mgmt-test-pass, .mgmt-mark a { position: relative; }
+  /* an inline box gives its ::before no height to measure 50% of: these links are boxes of their own */
+  a.mgmt-test-pass, .mgmt-mark a { display: inline-block; }
   .mgmt-table th .mgmt-sort::before, .mgmt-doc::before, a.mgmt-test-pass::before, .mgmt-mark a::before {
     content: ""; position: absolute; inset: min(0px, calc(50% - 12px)); }  /* each side out to 12 px from the middle */
   .mgmt-table summary { min-height: 24px; line-height: 24px; }

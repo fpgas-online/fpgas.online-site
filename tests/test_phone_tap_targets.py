@@ -117,6 +117,7 @@ def test_marks_docs_and_sort_buttons_are_hit_over_24_px_without_growing():
     found = phone(MANAGEMENT.read_text(), "(max-width: 40rem)")
     targets = ".mgmt-table th .mgmt-sort, .mgmt-doc, a.mgmt-test-pass, .mgmt-mark a"
     assert "position: relative" in found[targets]
+    assert "inline-block" in found["a.mgmt-test-pass, .mgmt-mark a"]  # else the ::before has no height to reach from
     hit = found[", ".join(t + "::before" for t in targets.split(", "))]
     assert "position: absolute" in hit and "inset: min(0px, calc(50% - 12px))" in hit and 'content: ""' in hit
 
