@@ -163,8 +163,9 @@ def test_an_unreachable_api_and_an_unexpected_answer_are_errors(monkeypatch):
     monkeypatch.setattr("management.e2e.requests.get", timeout)
     with pytest.raises(e2e.E2EError, match=r"not reachable \(Timeout\)"):
         e2e.latest("welland")
-    monkeypatch.setattr("management.e2e.requests.get", lambda *a, **k: SimpleNamespace(
-        status_code=200, json=lambda: {"unexpected": 1}))
+    # the repository answers as it should (its own test covers an answer without a default branch); the runs do not
+    monkeypatch.setattr("management.e2e.requests.get", lambda url, *a, **k: SimpleNamespace(
+        status_code=200, json=lambda: {"default_branch": "main"} if url == REPO else {"unexpected": 1}))
     from django.core.cache import caches
 
     caches["poe"].clear()  # the shared cache holds the failure above
