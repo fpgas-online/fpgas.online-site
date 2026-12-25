@@ -73,10 +73,10 @@
   const SECOND_STALL_MS = 6000;
   // The second player's seek behind the box: its source again when the seek has not landed this long after it began,
   // or when, landed, it has not played on this long after it landed (site issue 335, Z1: one budget for both left a
-  // seek that landed after about 8.5 s never shown).
+  // seek that landed after about 8 s never shown).
   const SEEK_RETRY_MS = 10000;
   // A first track whose picture has not moved this long after it came gives way to the second player (site issue 335,
-  // note 1): it is shown again by itself once its picture moves.
+  // note 1), whether or not any packet came: it is shown again by itself once its picture moves.
   const FIRST_FRAME_MS = 10000;
   // Answers in a row from the receiver's getStats with no frame count (or failures) before the <video>'s own counter
   // is used instead.
@@ -163,6 +163,7 @@
     let frames = null; // the frame count at the last check, and when it last moved
     let movedAt = null;
     let judgeFrom = null; // without receiver stats: when the tab was last seen hidden
+    let gaveWay = false; // a first track gave way (FIRST_FRAME_MS): the reader's next ones are shown once they move
     let moves = 0; // checks in a row at which the count moved: a picture is back only after 2
     let liveOk = false; // the live view's track moves: "live" may be offered
     let gone = null; // while the live view has no picture: {box, since, cut, first, started, timer}
@@ -269,15 +270,17 @@
           gone.first = end;
         } else if (end !== null && end > gone.first + GROWN_S && !gone.seek) {
           // new video: to its live edge, still behind the box (until the seek lands it shows its old frame)
-          const seek = { from: null, seeked: false, at: Date.now(), onSeeked: null };
+          const seek = { from: null, landed: false, seeked: false, at: Date.now(), onSeeked: null };
           seek.onSeeked = () => { seek.seeked = true; };
           gone.seek = seek;
           if (p.one) p.one("seeked", seek.onSeeked);
           if (p.liveTracker && p.liveTracker.seekToLiveEdge) p.liveTracker.seekToLiveEdge();
           gone.timer = setTimeout(second, FRAME_CHECK_MS);
           return;
-        } else if (gone.seek && gone.seek.from === null && !(p.seeking && p.seeking())) {
-          // landed: where it landed, and its own SEEK_RETRY_MS to play on from there
+        } else if (gone.seek && !gone.seek.landed && !(p.seeking && p.seeking())) {
+          // landed: where it landed (null if that cannot be read: never shown, started afresh), and its own
+          // SEEK_RETRY_MS to play on from there
+          gone.seek.landed = true;
           gone.seek.from = p.currentTime ? p.currentTime() : null;
           gone.seek.at = Date.now();
         } else if (gone.seek && Date.now() - gone.seek.at >= SEEK_RETRY_MS) {
@@ -378,6 +381,16 @@
       ask();
       return got;
     }
+    // A first track whose picture has never moved is no lost picture (lose() leaves it), but shown it is black: after
+    // FIRST_FRAME_MS from the track (movedAt is set by onTrack) the second player instead, with no box (site issue 335,
+    // note 1). Also while getStats has no count to give: a track that never gets a packet (ICE that never connects).
+    function firstGivesWay(now) {
+      if (!everTrack && wantLive && !gone && !onSecond && wrap.classList.contains("whep-active")
+          && now - Math.max(movedAt, judgeFrom || 0) >= FIRST_FRAME_MS) {
+        gaveWay = true;
+        show(false);
+      }
+    }
     // Every FRAME_CHECK_MS while the live view has its track: a count that has not moved for STALL_MS is a lost
     // picture, and one that moves at 2 checks in a row is a picture back.
     function check() {
@@ -394,7 +407,10 @@
         return;
       }
       const got = sample();
-      if (!got) return;
+      if (!got) {
+        firstGivesWay(now);
+        return;
+      }
       if (frames === null) {
         frames = got.n;
         if (movedAt === null) movedAt = got.at;
@@ -430,10 +446,7 @@
         offerLive();
       }
       if (!everTrack) {
-        // a first track whose picture has never moved is no lost picture (lose() leaves it), but shown it is black:
-        // after FIRST_FRAME_MS the second player instead, with no box (site issue 335, note 1)
-        if (wantLive && !gone && !onSecond && wrap.classList.contains("whep-active")
-            && now - Math.max(movedAt, judgeFrom || 0) >= FIRST_FRAME_MS) show(false);
+        firstGivesWay(now);
         return;
       }
       if (wantLive && !onSecond && !gone) lose(null);
@@ -498,7 +511,9 @@
           moves = 0;
           movedAt = Date.now();
           judgeFrom = null;
-          if (gone || onSecond) return;
+          // a reader's retry after a first track gave way: no black view for FIRST_FRAME_MS on each retry (check()
+          // shows it once its picture moves)
+          if (gone || onSecond || (gaveWay && !everTrack)) return;
           show(wantLive);
         },
       });

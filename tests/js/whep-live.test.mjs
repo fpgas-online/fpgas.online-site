@@ -940,6 +940,23 @@ test("a second player whose seek never lands is started afresh, then replaces th
 });
 
 
+test("a second player with no currentTime whose seek lands is still started afresh (site PR 342 review, N2)", () => {
+    const page = watching(38000);
+    const p = page.player;
+    delete p.currentTime;  // where its seek landed cannot be read: it can never be shown, so it must not be left
+    page.moving = false;
+    page.advance(4000);
+    page.error();
+    page.advance(10000);
+    const before = srcCalls(p);
+    for (let i = 0; i < 120; i++) {
+        if (page.now % 1000 === 0) p.edge += 1;
+        page.advance(250);
+    }
+    assert.ok(srcCalls(p) > before, "given its source again, as before the landing had its own budget");
+    assert.ok(!page.secondShown(), "and never shown: where it landed is unknown");
+});
+
 // Site issue 335, note 1: a first track that connects but never sends a frame (and never fails) was shown, black, for
 // good: lose() does nothing before the view has had a picture. After FIRST_FRAME_MS it gives way to the second player,
 // with no box (there never was a picture), and comes back by itself once its picture moves.
@@ -955,6 +972,31 @@ test("a first track that never sends a frame gives way to the second player afte
     neverResumed(page.player);
 });
 
+test("a first track that never gets a packet gives way after 10 s too (site PR 342 review, S1)", () => {
+    const page = loadPage();
+    page.statsEmptyUntil = Infinity;  // ICE never connects: the receiver's report never has a video entry
+    page.track();
+    page.moving = false;
+    page.advance(9500);
+    assert.ok(page.liveShown(), "a start slower than this is not yet given up");
+    page.advance(1500);
+    assert.ok(page.secondShown() && !page.liveShown(), "the second player after 10 s, not after the stats give up");
+    assert.equal(page.box(), null);
+    neverResumed(page.player);
+});
+
+test("a first track whose packets come late, after the fallback, is shown by itself", () => {
+    const page = loadPage();
+    page.statsEmptyUntil = page.now + 12000;  // the connection takes 12 s
+    page.track();
+    page.moving = false;
+    page.advance(11000);
+    assert.ok(page.secondShown(), "given way at 10 s");
+    page.moving = true;
+    page.advance(5000);
+    assert.ok(page.liveShown() && !page.secondShown(), "the live view again once its picture moves");
+});
+
 test("a first track whose picture moves after the fallback is shown by itself", () => {
     const page = loadPage();
     page.track();
@@ -964,6 +1006,29 @@ test("a first track whose picture moves after the fallback is shown by itself", 
     page.moving = true;  // a start slower than FIRST_FRAME_MS: its picture moves after all
     page.advance(3000);
     assert.ok(page.liveShown() && !page.secondShown(), "the live view again, with no click");
+});
+
+test("once a first track has given way, the reader's next black track stays behind the second player (site PR 342 review, N1)", () => {
+    const page = loadPage();
+    page.track();
+    page.moving = false;
+    page.advance(11000);
+    assert.ok(page.secondShown(), "given way at 10 s");
+    const sources = srcCalls(page.player);
+    for (let round = 0; round < 3; round++) {
+        page.error();
+        page.advance(2000);
+        page.track();  // the reader's retry: another track, as black
+        page.moving = false;
+        for (let i = 0; i < 20; i++) {
+            page.advance(1000);
+            assert.ok(page.secondShown() && !page.liveShown(), `round ${round}: black again ${i + 1} s after the new track`);
+        }
+    }
+    assert.equal(srcCalls(page.player), sources, "the second player is not started afresh on each retry");
+    page.moving = true;
+    page.advance(3000);
+    assert.ok(page.liveShown() && !page.secondShown(), "and the live view once a track's picture moves");
 });
 
 test("a first track that starts within 10 s is never hidden", () => {
@@ -978,7 +1043,7 @@ test("a first track that starts within 10 s is never hidden", () => {
 });
 
 // Site issue 335, Z1: SEEK_RETRY_MS counted from the start of the seek, and covered the seek, a check, 0.5 s of play
-// and another check: a seek that landed after about 8.5 s was never shown, and was started afresh every 10 to 15 s.
+// and another check: a seek that landed after about 8 s was never shown, and was started afresh every 10 to 15 s.
 // The budget counts from the seek's start only until it lands, then from its landing.
 test("a second player whose seek lands after 9 s replaces the box, and is not started afresh", () => {
     const page = watching(38000);
