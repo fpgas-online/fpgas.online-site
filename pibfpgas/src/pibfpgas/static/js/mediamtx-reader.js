@@ -7,8 +7,8 @@
 // 1. Site issue 343: an attempt that has not connected 10 s after its answer is ended, as a reported failure is
 //    (its session DELETEd, then a retry). Upstream waits for Chrome to fail it, about 134 s, while mediamtx's own
 //    webrtcHandshakeTimeout (10 s by default) has already dropped the server's side. Retries after these timeouts
-//    pause 2, 4, 8, 16, then 30 s for the first 10 minutes, then double to at most 5 minutes; a connection resets
-//    that. Other errors keep upstream's 2 s pause. Held by tests/js/mediamtx-reader.test.mjs, which a pristine
+//    pause 2, 4, 8, 16, then 30 s for the first 10 minutes (an attempt every 40 to 45 s at most in real Chrome),
+//    then double to at most 5 minutes; a connection resets that. Other errors keep upstream's 2 s pause. Held by tests/js/mediamtx-reader.test.mjs, which a pristine
 //    upstream copy fails. Every changed place is marked "fpgas.online local change 1".
 "use strict";
 
@@ -490,12 +490,15 @@ class MediaMTXWebRTCReader {
     return this.#timeoutPause;
   }
 
-  // fpgas.online local change 1 (site issue 343)
-  #startConnectTimeout() {
+  // fpgas.online local change 1 (site issue 343): the timeout of the attempt whose connection is pc, and only of that one.
+  #startConnectTimeout(pc) {
+    if (this.#pc !== pc) {
+      return; // an older attempt's answer, set after a newer attempt began
+    }
     this.#stopConnectTimeout();
     this.#connectTimeout = window.setTimeout(() => {
       this.#connectTimeout = null;
-      if (this.#pc !== null && this.#pc.connectionState !== "connected") {
+      if (this.#pc === pc && pc.connectionState !== "connected") {
         this.#handleError(MediaMTXWebRTCReader.#NOT_CONNECTED);
       }
     }, MediaMTXWebRTCReader.#CONNECT_TIMEOUT);
@@ -649,6 +652,8 @@ class MediaMTXWebRTCReader {
       throw new Error("closed");
     }
 
+    const pc = this.#pc; // fpgas.online local change 1 (site issue 343)
+
     return this.#pc
       .setRemoteDescription(
         new RTCSessionDescription({
@@ -661,7 +666,7 @@ class MediaMTXWebRTCReader {
           return;
         }
 
-        this.#startConnectTimeout(); // fpgas.online local change 1 (site issue 343)
+        this.#startConnectTimeout(pc); // fpgas.online local change 1 (site issue 343)
 
         if (this.#queuedCandidates.length !== 0) {
           this.#sendLocalCandidates(this.#queuedCandidates);
