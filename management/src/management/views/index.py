@@ -150,6 +150,8 @@ def _board_reason(host, now):
         return SETUP_PORT_REASON
     if not host.checked_in:
         return "asks for an address, does not check in" if host.asking_at else "stopped checking in"
+    if host.stuck_since is not None:  # its check has not ended (fleet.services.stuck)
+        return f"boot check not ended after {fpga.STUCK_MINUTES} min"
     names = list(dict.fromkeys(name for board in host.boards for name in board["failing"]))
     for name in names:
         if not CHECK_NAME.fullmatch(name):

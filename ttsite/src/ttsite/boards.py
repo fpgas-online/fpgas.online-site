@@ -61,6 +61,7 @@ from fleet.services import (
     naming,
     on_setup_port,
     reporting_machines,
+    stuck,
 )
 from pibfpgas.pis import Pi
 
@@ -449,8 +450,7 @@ class Page:
             return "restarting" if heard or self.link_up is not None else ""
         if self.live.state not in _NOT_CURRENT:
             return ""
-        since = busy_since(self.live.machine)
-        if since is not None and timezone.now() - since > RESTART_WITHIN:
+        if stuck(self.live.state, True, busy_since(self.live.machine), timezone.now()):  # the board page's rule
             return ""
         return "checking" if self.live.state else "starting"
 

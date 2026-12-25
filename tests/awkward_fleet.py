@@ -172,7 +172,7 @@ def build(site="welland", stamped=False):
         b.check(190, serial, tt(usb, shuttle="tt06"), ("arty", "a7-35"), boot="b1")
         b.beat(30, serial, uptime=20)
         b.lease(4, 2, port, serial)
-        b.beat(1, serial)
+        b.beat(1, serial, uptime=49)  # the same boot, 29 s on: started 50 s ago, so its check is not stuck (site #340)
     b.event(2, CHECKING, "fpga-verifying")
     b.event(20, FOUND_NONE, "fpga-verified", {"result": "missing"})
     b.pi(TT_HOST, 2, 23, tt(USB_FPGA, demoboard="tt-fpga v1", sdk="2.0.1"))

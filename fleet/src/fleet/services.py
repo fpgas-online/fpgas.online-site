@@ -150,6 +150,7 @@ def status(serial, payload, retained=False, port=""):
         if machine.online:  # a beat: the Pi says it is up (a shutdown notice is its word too, but no beat)
             machine.last_beat = machine.last_seen
             fields.append("last_beat")
+    another_boot = "boot_id" in payload and payload["boot_id"] != machine.last_boot_id
     if "boot_id" in payload:
         machine.last_boot_id = payload["boot_id"]
         machine.last_start = start_reason(serial, payload.get("start"))  # of this boot, so never the one before's
@@ -160,6 +161,12 @@ def status(serial, payload, retained=False, port=""):
         if not retained and not is_will(payload) and _is_int(payload["uptime_s"]) and payload["uptime_s"] >= 0:
             machine.booted_at = machine.last_seen - datetime.timedelta(seconds=payload["uptime_s"])
             fields.append("booted_at")
+    if another_boot and "booted_at" not in fields:
+        # booted_at is the start of the boot the row names: a new boot whose first word gives no start (a retained copy,
+        # an uptime that is no live start, an agent that sends none) has none known yet, not the boot before's (the
+        # review of site PR 341: that made a Pi seconds into its boot "stuck", fleet.services.stuck)
+        machine.booted_at = None
+        fields.append("booted_at")
     machine.save(update_fields=fields)
     return machine
 
@@ -307,6 +314,9 @@ class Beat:
     last_beat: datetime.datetime | None
     boot_id: str
     cut: datetime.datetime | None  # its port's newest power-cycle record since its last beat (_newest_cut)
+    # when the boot it runs began, of that boot: status() writes it from a live beat and clears it when another boot
+    # comes without one; None when unknown
+    booted_at: datetime.datetime | None = None
     serial: str = ""
     hostname: str = ""
     verified_port: str = ""
@@ -342,8 +352,8 @@ class Beat:
 
 def _beat_of(row):
     return Beat(online=row["online"], last_seen=row["last_seen"], last_beat=row["last_beat"],
-                boot_id=row["last_boot_id"], cut=row["cut"], serial=row["serial"], hostname=row["hostname"],
-                verified_port=row["verified_port"])
+                boot_id=row["last_boot_id"], cut=row["cut"], booted_at=row["booted_at"], serial=row["serial"],
+                hostname=row["hostname"], verified_port=row["verified_port"])
 
 
 def with_cut(queryset):
@@ -354,15 +364,15 @@ def with_cut(queryset):
 def beat_of(machine):
     """The Beat of a Machine read with with_cut()."""
     return Beat(online=machine.online, last_seen=machine.last_seen, last_beat=machine.last_beat,
-                boot_id=machine.last_boot_id, cut=machine.cut, serial=machine.serial, hostname=machine.hostname,
-                verified_port=machine.verified_port)
+                boot_id=machine.last_boot_id, cut=machine.cut, booted_at=machine.booted_at, serial=machine.serial,
+                hostname=machine.hostname, verified_port=machine.verified_port)
 
 
 def beats(machines=None):
     """{machine id: Beat} of every machine (ports.rows()), or of those machine ids, from one SELECT."""
     asked = ports.rows() if machines is None else Machine.objects.filter(pk__in=machine_ids(machines))
-    rows = with_cut(asked).values("pk", "online", "last_seen", "last_beat", "last_boot_id", "cut", "serial",
-                                  "hostname", "verified_port")
+    rows = with_cut(asked).values("pk", "online", "last_seen", "last_beat", "last_boot_id", "cut", "booted_at",
+                                  "serial", "hostname", "verified_port")
     return {row["pk"]: _beat_of(row) for row in rows}
 
 
@@ -615,11 +625,28 @@ def asking_for_address(machines=None, now=None, last_seen=None):
             is not None and row["newest"] > seen + CHECKED_IN_WITHIN}
 
 
-def condition(state, has_checked_in, last_seen, now=None, asking=False, restarting=False):
+def busy_from(booted_at, began):
+    """When a Pi began what it is doing while its board is not offered yet, from the start of the boot it runs and the
+    newest start of that boot's check (either None when unknown): the later one, so a check run again later counts
+    from then. None when neither is known."""
+    return max((said for said in (booted_at, began) if said is not None), default=None)
+
+
+def stuck(state, has_checked_in, since, now):
+    """Whether a Pi is stuck (site issue 340): it checks in, the check of the boot it runs has not ended ("" not
+    started, "verifying" running), and RESTART_WITHIN has passed since it began that (`since`, busy_from()): longer than
+    any start and any check takes. Not when `since` is unknown. The board page says "stuck" and offers its Reset by
+    this rule (pibfpgas.away), and the registry says "attention" (condition)."""
+    return has_checked_in and state in ("", "verifying") and since is not None and now - since > RESTART_WITHIN
+
+
+def condition(state, has_checked_in, last_seen, now=None, asking=False, restarting=False, since=None):
     """How a registered machine is doing, for the management pages (#68), by the one rule that offers it
     (is_offered): OPERATIONAL when it is offered, or would be were its board not held(); MISSING when it has not checked in for MISSING_AFTER;
-    UNKNOWN when it checks in and its FPGA check has not finished this boot (not started, or running);
-    otherwise ATTENTION: it checks in and its check failed, could not finish or sent what cannot be read, or it
+    UNKNOWN when it checks in and its FPGA check has not finished this boot (not started, or running), until it is
+    stuck(): RESTART_WITHIN after the boot or the check began (`since`, busy_from());
+    otherwise ATTENTION: it checks in and its check failed, could not finish or sent what cannot be read, or is
+    stuck, or it
     has stopped checking in within MISSING_AFTER, or longer ago while it is `asking`
     (asking_for_address). So a machine that needs attention is one that is not offered
     and should be.
@@ -633,7 +660,7 @@ def condition(state, has_checked_in, last_seen, now=None, asking=False, restarti
     now = now or timezone.now()
     if not has_checked_in and not asking and (last_seen is None or now - last_seen > MISSING_AFTER):
         return MISSING
-    if has_checked_in and state in ("", "verifying"):
+    if has_checked_in and state in ("", "verifying") and not stuck(state, has_checked_in, since, now):
         return UNKNOWN
     return ATTENTION
 
@@ -789,15 +816,18 @@ def busy_since(pi):
 
 
 def busy_since_each(pis):
-    """busy_since() of each of those machine ids, by id, in two queries."""
-    newest = BootEvent.objects.filter(machine__in=pis, stage="fpga-verifying").order_by().values("machine") \
-        .annotate(newest=Max("id")).values("newest")
-    times = {pi: [] for pi in pis}
-    for machine, began in (*Machine.objects.filter(pk__in=pis).values_list("pk", "booted_at"),
-                           *BootEvent.objects.filter(id__in=newest).values_list("machine", "ts")):
-        if began is not None:
-            times[machine].append(began)
-    return {pi: max(said, default=None) for pi, said in times.items()}
+    """busy_since() of each of those machine ids, by id, in two queries: busy_from() of its booted_at and the newest
+    `fpga-verifying` of the boot it runs. Of that boot only: the boot before's, with no start of this one known, made a
+    Pi that had just started "stuck" (site issue 340)."""
+    rows = {pk: (boot, booted_at) for pk, boot, booted_at in
+            Machine.objects.filter(pk__in=pis).values_list("pk", "last_boot_id", "booted_at")}
+    began = {}
+    for machine, boot, ts in BootEvent.objects.filter(
+            machine__in=list(rows), stage="fpga-verifying",
+            boot_id__in={boot for boot, _ in rows.values() if boot}).values_list("machine", "boot_id", "ts").order_by("id"):
+        if boot == rows[machine][0]:
+            began[machine] = ts  # the newest by arrival, as hosts() and fpga_checks() take a boot's events
+    return {pi: busy_from(rows[pi][1], began.get(pi)) if pi in rows else None for pi in pis}
 
 
 LINK_DOWN = datetime.timedelta(minutes=1)  # longer than the link of a Pi that starts is down for
@@ -876,14 +906,15 @@ def boot_event(serial, payload, port=""):
 def reporting_machines(machines=None):
     """What each registered machine's FPGA boot check reported, for the pages
     that follow the device the check found: a list of
-    {"machine", "serial", "hostname", "checked_in", "last_seen", "state", "cut", "offered",
+    {"machine", "serial", "hostname", "checked_in", "last_seen", "state", "cut", "offered", "since",
     "boards", "last_boards", "last_report", "last_report_at", "query", "holds"}, "machine" its id,
     "query" what the address of its own page needs (ports.query) and "holds" the hold on
     each of `last_boards`, or None (held(); () when none is held). `offered` does not know them.
 
     `offered` is is_offered's word for the machine: the same rule the /fpgas/
     pages offer a Pi by. `cut` is when its port's power was cut since its last beat, or None
-    (Beat.power_cut). `checked_in`, `cut`, `state` and `offered` are of one read (Beat).
+    (Beat.power_cut). `since` is busy_from() of the boot's start and its check's, for stuck(). `checked_in`, `cut`,
+    `state`, `offered` and `since` are of one read (Beat).
 
     `hostname` is the short name the machine registered (pi-sw<s>-p<p> at a
     VLAN-per-port site: where it is now, by its own word; nothing here or in
@@ -916,8 +947,9 @@ def reporting_machines(machines=None):
         newest = set(machine_hosts(names).values()) & set(machines)
     now = timezone.now()
     read = beats(newest)  # whether it checks in, its power cut and its check, of one read (Beat)
-    reports = {machine: (check.state, check.boards) for machine, check in
-               fpga_checks(None if machines is None else newest, boots=boots_of(read)).items()}
+    # a check that is running: its newest event is its `fpga-verifying`, whose time is when it began
+    reports = {machine: (check.state, check.boards, check.at if check.state == "verifying" else None)
+               for machine, check in fpga_checks(None if machines is None else newest, boots=boots_of(read)).items()}
     named = _naming_reports().filter(machine__in=newest) \
         .values("machine_id").annotate(newest=Max("id")).values_list("newest", flat=True)
     last = {machine: (event_id, _reported_boards(detail) if isinstance(detail, dict) else [], ts)
@@ -928,12 +960,13 @@ def reporting_machines(machines=None):
     for machine, beat in read.items():
         serial, hostname, last_seen, port, live = beat.serial, beat.hostname, beat.last_seen, beat.verified_port, \
             beat.checked_in(now)
-        state, boards = reports.get(machine, ("", []))
+        state, boards, began = reports.get(machine, ("", [], None))
         state = setup_port_state(state, hostname)
         last_report, last_boards, last_report_at = last.get(machine, (0, [], None))
         found.append({"machine": machine, "serial": serial, "hostname": hostname.split(".")[0],
                       "checked_in": live, "last_seen": last_seen, "state": state, "cut": beat.power_cut(),
-                      "offered": is_offered(state, live), "holds": holds.get(machine, ()), "boards": boards,
+                      "offered": is_offered(state, live), "since": busy_from(beat.booted_at, began),
+                      "holds": holds.get(machine, ()), "boards": boards,
                       "last_boards": last_boards, "last_report": last_report,
                       "last_report_at": last_report_at, "query": ports.query(port)})
     return found

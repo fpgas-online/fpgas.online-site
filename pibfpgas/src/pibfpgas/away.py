@@ -14,14 +14,13 @@ from fleet.models import BootEvent, GatewayRecord, Machine
 from fleet.services import (
     RELOAD_SECONDS,
     RESTART_WITHIN,
-    busy_since,
-    busy_since_each,
     held,
     held_words,
     link_up_since_each,
     machine_hosts,
     on_setup_port,
     reporting_machines,
+    stuck,
 )
 from fleet.timeago import said_ago_time
 from management.fpga import report_boards
@@ -53,7 +52,7 @@ RESETTABLE = (GONE, STUCK, FAILED)
 
 def away_state(machine, since, tt_url, now=None, link_up=None):
     """The state of one of fleet.services.reporting_machines() that no board page is made for. `since`: busy_since() of
-    it; `tt_url`: its board's page on the Tiny Tapeout site, or ""; `link_up`:
+    it (reporting_machines' "since"); `tt_url`: its board's page on the Tiny Tapeout site, or ""; `link_up`:
     link_up_since() of it."""
     now = now or timezone.now()
     if on_setup_port(machine["hostname"]):
@@ -70,7 +69,7 @@ def away_state(machine, since, tt_url, now=None, link_up=None):
         return HIDDEN if machine["boards"] and not any(shown_here(board) for board in machine["boards"]) else CHECKING
     if machine["state"] not in ("", "verifying"):
         return FAILED
-    if since is not None and now - since > RESTART_WITHIN:
+    if stuck(machine["state"], machine["checked_in"], since, now):  # the registry's "attention" by the same rule
         return STUCK
     return CHECKING if machine["state"] else STARTING
 
@@ -133,12 +132,11 @@ def not_ready(cards):
     waiting = [machine for machine in reporting_machines(lately)
                if (not machine["offered"] or page_hold(machine["last_boards"], machine["holds"]) is not None)
                and Pi.from_hostname(machine["hostname"])]
-    since = busy_since_each([machine["machine"] for machine in waiting])
     details = dict(BootEvent.objects.filter(pk__in=[machine["last_report"] for machine in waiting])
                    .values_list("pk", "detail"))
     offered = {card.title for card in cards if card.ids}
     named = [(machine, *names_in(machine, details.get(machine["last_report"]))) for machine in waiting]
-    states = away_states([(machine, since[machine["machine"]], tt_url) for machine, _, tt_url in named], now)
+    states = away_states([(machine, machine["since"], tt_url) for machine, _, tt_url in named], now)
     # the restarting ones whose power was cut since their last beat: the list says "restarting", as their pages do;
     # the cut is of the same read as the rest of the entry (reporting_machines, site issue 331)
     found = []
@@ -238,7 +236,7 @@ def away(request, hostname, uploading=False):
         return render(request, "visitor/no_board.html", {"uploading": uploading}, status=404)
     machine = machines[0]
     name, tt_url = board_names(machine)
-    since = busy_since(pi)
+    since = machine["since"]  # of the same read as the rest of the entry (reporting_machines)
     now = timezone.now()
     [(state, link_up)] = away_states([(machine, since, tt_url)], now)
     hold = page_hold(machine["last_boards"], machine["holds"]) if state == HELD else None
