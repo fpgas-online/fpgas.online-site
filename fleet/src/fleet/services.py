@@ -150,6 +150,7 @@ def status(serial, payload, retained=False, port=""):
         if machine.online:  # a beat: the Pi says it is up (a shutdown notice is its word too, but no beat)
             machine.last_beat = machine.last_seen
             fields.append("last_beat")
+    another_boot = "boot_id" in payload and payload["boot_id"] != machine.last_boot_id
     if "boot_id" in payload:
         machine.last_boot_id = payload["boot_id"]
         machine.last_start = start_reason(serial, payload.get("start"))  # of this boot, so never the one before's
@@ -160,6 +161,12 @@ def status(serial, payload, retained=False, port=""):
         if not retained and not is_will(payload) and _is_int(payload["uptime_s"]) and payload["uptime_s"] >= 0:
             machine.booted_at = machine.last_seen - datetime.timedelta(seconds=payload["uptime_s"])
             fields.append("booted_at")
+    if another_boot and "booted_at" not in fields:
+        # booted_at is the start of the boot the row names: a new boot whose first word gives no start (a retained copy,
+        # an uptime that is no live start, an agent that sends none) has none known yet, not the boot before's (the
+        # review of site PR 341: that made a Pi seconds into its boot "stuck", fleet.services.stuck)
+        machine.booted_at = None
+        fields.append("booted_at")
     machine.save(update_fields=fields)
     return machine
 
@@ -307,7 +314,8 @@ class Beat:
     last_beat: datetime.datetime | None
     boot_id: str
     cut: datetime.datetime | None  # its port's newest power-cycle record since its last beat (_newest_cut)
-    # when the boot it runs began: written by the same live beat as boot_id (status), so of that boot; None when unknown
+    # when the boot it runs began, of that boot: status() writes it from a live beat and clears it when another boot
+    # comes without one; None when unknown
     booted_at: datetime.datetime | None = None
     serial: str = ""
     hostname: str = ""
@@ -816,9 +824,9 @@ def busy_since_each(pis):
     began = {}
     for machine, boot, ts in BootEvent.objects.filter(
             machine__in=list(rows), stage="fpga-verifying",
-            boot_id__in={boot for boot, _ in rows.values() if boot}).values_list("machine", "boot_id", "ts"):
-        if boot == rows[machine][0] and (machine not in began or ts > began[machine]):
-            began[machine] = ts
+            boot_id__in={boot for boot, _ in rows.values() if boot}).values_list("machine", "boot_id", "ts").order_by("id"):
+        if boot == rows[machine][0]:
+            began[machine] = ts  # the newest by arrival, as hosts() and fpga_checks() take a boot's events
     return {pi: busy_from(rows[pi][1], began.get(pi)) if pi in rows else None for pi in pis}
 
 
