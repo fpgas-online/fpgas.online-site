@@ -1080,3 +1080,23 @@ test("a second player started afresh again and again keeps at most one seeked li
     assert.ok(srcCalls(p) >= before + 3, "it was started afresh several times");
     assert.ok((p.handlers.seeked || []).length <= 1, `${(p.handlers.seeked || []).length} seeked listeners`);
 });
+
+// Site issue 343: the reader now ends an attempt that has not connected 10 s after its answer. In Chrome an attempt's
+// track comes at the answer, before the connection (scratch data/visitor/2026-12-25/whep-335/README.md), so each such
+// attempt brings a track before its error. The give-up rule (ten errors with no track) therefore never closes the
+// reader of a visitor whose media path is blocked from page load, and the live view still comes back when it opens.
+test("attempts that time out after their track, as Chrome orders them, never close the reader (site issue 343)", () => {
+    const page = loadPage();
+    for (let attempt = 0; attempt < 30; attempt++) {
+        page.track();
+        page.moving = false;  // no packet reaches it
+        page.advance(10000);
+        page.reader().conf.onError("not connected within 10 s, retrying in some seconds");
+        page.advance(30000);
+        assert.ok(page.secondShown() && !page.liveShown() && !page.box(), `the second player at attempt ${attempt}`);
+    }
+    assert.equal(page.reader().closed, false, "it keeps trying");
+    page.track();
+    page.advance(4000);
+    assert.ok(page.liveShown() && !page.secondShown(), "the live view comes back once the path opens");
+});
