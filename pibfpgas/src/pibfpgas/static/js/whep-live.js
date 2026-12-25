@@ -71,8 +71,13 @@
   // The second player, once it is the picture, whose playlist has not grown for this long has lost the camera too:
   // fragments are about 0.9 s (fpgas.online-infra stream_server pib.conf.j2, hls_fragment 900ms).
   const SECOND_STALL_MS = 6000;
-  // The second player's seek behind the box, with no new frame since: its source again.
+  // The second player's seek behind the box: its source again when the seek has not landed this long after it began,
+  // or when, landed, it has not played on this long after it landed (site issue 335, Z1: one budget for both left a
+  // seek that landed after about 8.5 s never shown).
   const SEEK_RETRY_MS = 10000;
+  // A first track whose picture has not moved this long after it came gives way to the second player (site issue 335,
+  // note 1): it is shown again by itself once its picture moves.
+  const FIRST_FRAME_MS = 10000;
   // Answers in a row from the receiver's getStats with no frame count (or failures) before the <video>'s own counter
   // is used instead.
   const STATS_MISSES = 3;
@@ -264,14 +269,21 @@
           gone.first = end;
         } else if (end !== null && end > gone.first + GROWN_S && !gone.seek) {
           // new video: to its live edge, still behind the box (until the seek lands it shows its old frame)
-          const seek = { from: null, seeked: false, at: Date.now() };
+          const seek = { from: null, seeked: false, at: Date.now(), onSeeked: null };
+          seek.onSeeked = () => { seek.seeked = true; };
           gone.seek = seek;
-          if (p.one) p.one("seeked", () => { seek.seeked = true; });
+          if (p.one) p.one("seeked", seek.onSeeked);
           if (p.liveTracker && p.liveTracker.seekToLiveEdge) p.liveTracker.seekToLiveEdge();
           gone.timer = setTimeout(second, FRAME_CHECK_MS);
           return;
+        } else if (gone.seek && gone.seek.from === null && !(p.seeking && p.seeking())) {
+          // landed: where it landed, and its own SEEK_RETRY_MS to play on from there
+          gone.seek.from = p.currentTime ? p.currentTime() : null;
+          gone.seek.at = Date.now();
         } else if (gone.seek && Date.now() - gone.seek.at >= SEEK_RETRY_MS) {
-          // no new frame in all that time (a seek that never lands, a player that never moves): its source again
+          // a seek that never lands, or a player that never plays on from where it landed: its source again, and
+          // the seek's listener gone with it (Z3)
+          if (p.off && gone.seek.onSeeked) p.off("seeked", gone.seek.onSeeked);
           gone.seek = null;
           gone.first = null;
           fresh(p);
@@ -285,7 +297,6 @@
             onSecond = { end: seekableEnd(p), seenAt: Date.now(), timer: setTimeout(watchSecond, SECOND_CHECK_MS) };
             return;
           }
-          if (gone.seek.from === null) gone.seek.from = at;
         }
       }
       gone.timer = setTimeout(second, gone.seek ? FRAME_CHECK_MS : SECOND_CHECK_MS);
@@ -407,6 +418,8 @@
         } else if (wantLive && onSecond) {
           leaveSecond(); // the live view's new track moves: it is the picture again
           show(true);
+        } else if (wantLive && !wrap.classList.contains("whep-active")) {
+          show(true); // a first track that gave way to the second player (FIRST_FRAME_MS) moves after all
         }
         return;
       }
@@ -415,6 +428,13 @@
       if (liveOk) {
         liveOk = false;
         offerLive();
+      }
+      if (!everTrack) {
+        // a first track whose picture has never moved is no lost picture (lose() leaves it), but shown it is black:
+        // after FIRST_FRAME_MS the second player instead, with no box (site issue 335, note 1)
+        if (wantLive && !gone && !onSecond && wrap.classList.contains("whep-active")
+            && now - Math.max(movedAt, judgeFrom || 0) >= FIRST_FRAME_MS) show(false);
+        return;
       }
       if (wantLive && !onSecond && !gone) lose(null);
     }
