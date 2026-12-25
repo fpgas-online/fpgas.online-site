@@ -1100,3 +1100,30 @@ test("attempts that time out after their track, as Chrome orders them, never clo
     page.advance(4000);
     assert.ok(page.liveShown() && !page.secondShown(), "the live view comes back once the path opens");
 });
+
+// Site issue 343, found in real Chrome (ice3 after, scratch whep-335/ice3-after.out): the reader's timeout ends an
+// attempt 10 s after its answer, and Chrome gives the track at the answer, so the error came just before
+// FIRST_FRAME_MS: its show(false) hid the live view before the first track could give way, and every retry's black
+// track was then shown for about 10 s. A first track that ends in an error without ever moving has given way too.
+test("a first track whose attempt fails before it gives way still keeps the retries' black tracks behind the second player", () => {
+    const page = loadPage();
+    page.track();
+    page.moving = false;  // no packet reaches it
+    page.advance(9900);   // the reader's timeout, just before FIRST_FRAME_MS
+    assert.ok(page.liveShown(), "the first track is shown for up to 10 s, as site PR 342 allows");
+    page.reader().conf.onError("not connected within 10 s, retrying in some seconds");
+    assert.ok(page.secondShown() && !page.liveShown());
+    for (let attempt = 0; attempt < 5; attempt++) {
+        page.advance(2000);
+        page.track();  // the retry's track, at its answer: black
+        page.moving = false;
+        for (let i = 0; i < 20; i++) {
+            page.advance(500);
+            assert.ok(page.secondShown() && !page.liveShown(), `black live view at attempt ${attempt}, ${i * 500} ms`);
+        }
+        page.reader().conf.onError("not connected within 10 s, retrying in some seconds");
+    }
+    page.track();
+    page.advance(4000);  // the path opens: this track moves
+    assert.ok(page.liveShown() && !page.secondShown(), "the retry's track is shown once it moves");
+});
