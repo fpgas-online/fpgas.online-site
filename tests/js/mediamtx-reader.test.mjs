@@ -158,7 +158,9 @@ test("timeouts back off: 2, 4, 8, 16 then 30 s pauses, so a restore is found wit
     const g = gaps(b.posts());
     assert.deepEqual(g.slice(0, 5), [12, 14, 18, 26, 40]);
     assert.ok(g.every((s) => s <= 40), `every gap within 40 s for the first 10 min: ${g}`);
-    assert.equal(b.deletes().length, b.posts().length - 1, "every ended attempt's session deleted");
+    // every ended attempt's session is deleted; the newest attempt may still be waiting
+    const ended = b.deletes().length;
+    assert.ok([b.posts().length - 1, b.posts().length].includes(ended), `${ended} of ${b.posts().length}`);
 });
 
 test("after 10 minutes of timeouts the pause keeps doubling to 5 minutes: about 12 attempts an hour per tab", async () => {
@@ -189,7 +191,7 @@ test("a connection resets the back-off: the next timeout after it pauses 2 s aga
     pc.onconnectionstatechange();
     const failedAt = b.now - T0;
     await b.advance(2000 + 10000 + 2000 + 1);
-    const after = b.posts().filter((at) => at >= failedAt);
+    const after = b.posts().filter((at) => at > failedAt);  // the connected attempt itself started at failedAt
     assert.deepEqual(gaps(after), [12], `a retry 2 s after the failure, then 2 s after its timeout: ${after}`);
 });
 
