@@ -491,3 +491,20 @@ td.mgmt-c-state-word span { font-weight: 700; }
 .mgmt-console-box th, .mgmt-console-box td { border-width: 0 1px 1px 0; }
 .mgmt-console-box tr > :first-child { border-left-width: 1px; }
 .mgmt-console-box thead th { border-top-width: 1px; }
+
+/* A finger, not a pointer (site issue 351): on a phone every link and button of a host's page that is not part of a
+   sentence can be hit over at least 24 by 24 px (WCAG 2.5.8), and the dates in its tables stay on one line ("13 d ago"
+   was set as three). The marks, the "?" and the sort buttons inside a table keep their drawn size: an invisible
+   ::before around each widens where a finger hits it, so no header widens its column (#81) and no table grows. A wider
+   window keeps the sizes above. */
+@media (max-width: 40rem) {
+  .mgmt-goto { display: inline-block; min-width: 24px; min-height: 24px; line-height: 24px; }
+  .mgmt-nav a, p > a:only-child, .mgmt-table td > a { display: inline-block; min-height: 24px; line-height: 24px; }
+  .mgmt-table th .mgmt-sort, .mgmt-doc, a.mgmt-test-pass, .mgmt-mark a { position: relative; }
+  .mgmt-table th .mgmt-sort::before, .mgmt-doc::before, a.mgmt-test-pass::before, .mgmt-mark a::before {
+    content: ""; position: absolute; inset: min(0px, calc(50% - 12px)); }  /* each side out to 12 px from the middle */
+  .mgmt-table summary { min-height: 24px; line-height: 24px; }
+  .mgmt-poe-button { min-height: 24px; }
+  .mgmt-link-badge { height: 24px; line-height: 22px; }
+  .mgmt-registrations td[data-sort], .mgmt-history td[data-sort] { white-space: nowrap; }
+}

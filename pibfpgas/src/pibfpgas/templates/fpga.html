@@ -124,6 +124,25 @@
     table.buttons { float: none; }
     #wssh_if { height: 60vh; }
     h1 { font-size: 1.4em; overflow-wrap: anywhere; }
+    /* a finger, not a pointer (site issue 349): every button and field at least 44 px high, as the phones' own
+       guidelines ask (WCAG 2.5.8's floor is 24 px), with 8 px between neighbours; a desktop keeps the browser's
+       sizes; the player's own controls (video.js) keep theirs, already 40 by 30 */
+    input[type=submit], input[type=button], input[type=text], button:not(.video-js button):not(.whep-btn) {
+      min-height: 44px;
+      min-width: 44px;
+      margin: 4px;
+      padding: 0 12px;
+    }
+    input[type=file] { margin: 4px; }
+    /* the links that stand alone (the header's, the load links, the useful links) 24 px high, a little apart; a
+       useful link is its list item's whole line, so a link of two lines keeps its bullet on the first */
+    .top a, p.load a { display: inline-block; min-height: 24px; line-height: 24px; margin: 2px 0; }
+    body > ul a { display: block; min-height: 24px; line-height: 24px; margin: 2px 0; }
+    input[type=text] { box-sizing: border-box; max-width: calc(100% - 8px); }
+    input[type=file]::file-selector-button {
+      min-height: 44px;
+      padding: 0 12px;
+    }
   }
   </style>
 

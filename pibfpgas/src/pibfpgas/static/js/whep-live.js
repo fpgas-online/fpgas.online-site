@@ -56,6 +56,9 @@
       background: rgba(0,0,0,.65); color: #fff; border: 1px solid #888;
       border-radius: 3px; }
     .whep-goto-live { position: absolute; z-index: 10; top: 6px; right: 6px; }
+    @media (max-width: 800px) {  /* a finger (site issue 349): 44 px high, as the board page's other buttons */
+      .whep-btn { min-height: 44px; padding: 8px 14px; font-size: 14px; }
+    }
     .whep-gone { position: absolute; z-index: 5; inset: 0; box-sizing: border-box; display: flex;
       align-items: center; justify-content: center; padding: 8px; text-align: center;
       background: #222; color: #ddd; font: 16px sans-serif; }
