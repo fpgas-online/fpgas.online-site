@@ -156,9 +156,12 @@ class _Reader:
         if response.status_code != 200:
             raise E2EError(f"GitHub API answered HTTP {response.status_code}")
         try:
-            return response.json()
+            answer = response.json()
         except ValueError as exc:
             raise E2EError("GitHub API answered something that is not JSON") from exc
+        if not isinstance(answer, dict):  # every answer read here is an object: anything else is this module's error,
+            raise E2EError(f"GitHub API answered {path} with {type(answer).__name__}, not a JSON object")  # cached
+        return answer
 
 
 def _hours(delta):
@@ -207,7 +210,7 @@ def _fetch(site):
     reader = _Reader(site)
     window = STALE_AFTER + LOOK_BACK
     since = (datetime.now(timezone.utc) - window).strftime("%Y-%m-%dT%H:%M:%SZ")
-    checked, read, page = {}, 0, 1  # checked: commit -> its check runs by suite
+    checked, read, ours, page = {}, 0, 0, 1  # checked: commit -> its check runs by suite; ours: runs of `branch` read
     try:
         branch = _default_branch(reader)
         while True:
@@ -216,6 +219,7 @@ def _fetch(site):
             for run in runs["workflow_runs"]:
                 if not _ours(run, branch):
                     continue
+                ours += 1
                 sha = run["head_sha"]
                 if sha not in checked:
                     checked[sha] = _checks(reader, sha, site)
@@ -230,7 +234,7 @@ def _fetch(site):
     except (KeyError, TypeError) as exc:
         raise E2EError(f"GitHub API answered in a shape this page does not know ({exc!r})") from exc
     raise NoTest(f"no e2e run on {branch} tested {site} in the last {_hours(window)} "
-                 f"({read} run{'' if read == 1 else 's'} read)")
+                 f"({ours} run{'' if ours == 1 else 's'} read)")
 
 
 def _steps(job):
