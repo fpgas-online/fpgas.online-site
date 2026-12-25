@@ -90,7 +90,9 @@ class Github:
                      for job_id, (run_id, j) in self.jobs.items()
                      if self.shas.get(run_id, SHA) == sha and j["name"] == params["check_name"]]
             total = len(found) if self.checks_total is None else self.checks_total
-            return self._answer(self.jobs_status, {"total_count": total, "check_runs": found})
+            size, page = params["per_page"], params.get("page", 1)
+            return self._answer(self.jobs_status, {"total_count": total,
+                                                   "check_runs": found[(page - 1) * size:page * size]})
         if "/actions/jobs/" in url:
             return self._answer(self.jobs_status, self.jobs[int(url.rsplit("/", 1)[1])][1])
         raise AssertionError(f"management.e2e asked for {url}")
@@ -157,7 +159,7 @@ def test_an_unreachable_api_and_an_unexpected_answer_are_errors(monkeypatch):
         e2e.latest("welland")
 
 
-def test_an_answer_and_a_failure_are_cached_fifteen_minutes(github, monkeypatch):
+def test_an_answer_and_a_failure_are_cached_twenty_minutes(github, monkeypatch):
     fake = github({1: [job("shared (welland)", "success")]})
     stored = {}
     from django.core.cache import caches
@@ -179,11 +181,11 @@ def test_an_answer_and_a_failure_are_cached_fifteen_minutes(github, monkeypatch)
     asked = len(fake.calls)
     e2e.latest("welland")
     assert len(fake.calls) == asked  # the second read came from the cache
-    assert stored["management-e2e-welland"] == e2e.CACHE_SECONDS == 900
+    assert stored["management-e2e-welland"] == e2e.CACHE_SECONDS == 1200
     github({})
     with pytest.raises(e2e.E2EError):
         e2e.latest("ps1")
-    assert stored["management-e2e-ps1"] == e2e.FAILURE_SECONDS == 900
+    assert stored["management-e2e-ps1"] == e2e.FAILURE_SECONDS == 1200
     assert real.get("management-e2e-welland-lock") is None  # the lock is released after a read
 
 
@@ -382,21 +384,39 @@ def test_a_run_that_tested_on_the_second_page_is_found_and_the_second_page_is_re
 
 
 def test_more_requests_than_the_bound_is_its_own_error_and_no_more_are_made(github):
-    fake = github({n: not_due() for n in range(12, 0, -1)}, shas={n: f"{n:040d}" for n in range(1, 13)})
+    fake = github({n: not_due() for n in range(17, 0, -1)}, shas={n: f"{n:040d}" for n in range(1, 18)})
     with pytest.raises(e2e.E2EError, match=f"more than {e2e.MAX_REQUESTS} GitHub API requests") as raised:
         e2e.latest("welland")
     assert not isinstance(raised.value, (e2e.NoTest, e2e.Refused))
-    assert len(fake.calls) == e2e.MAX_REQUESTS == 10
+    assert len(fake.calls) == e2e.MAX_REQUESTS == 15
+
+
+def test_a_development_day_of_ten_commits_is_read_within_the_bound(github):
+    # 24 Dec 2026: ten commits in the window, the newest runs not testing welland (dispatches for ps1, say)
+    runs = {n: [job("shared (ps1)", "success")] for n in range(11, 1, -1)}
+    runs[1] = [job("shared (welland)", "success", run=1)]
+    fake = github(runs, shas={n: f"{n:040d}" for n in range(1, 12)})
+    assert e2e.latest("welland")["result"] == "passed"
+    assert len(fake.calls) == 1 + 11
 
 
 def test_the_bound_and_the_cache_times_keep_a_site_within_githubs_60_an_hour():
     reads_an_hour = 3600 / min(e2e.CACHE_SECONDS, e2e.FAILURE_SECONDS)
-    assert reads_an_hour * e2e.MAX_REQUESTS <= 40  # of 60: room for a request that fails part-way, and a restart
+    assert reads_an_hour * e2e.MAX_REQUESTS <= 45  # of 60: room for a request that fails part-way, and a restart
 
 
-def test_check_runs_of_one_commit_beyond_one_page_are_an_error_not_a_guess(github):
-    github({1: [job("shared (welland)", "success")]}, checks_total=101)
-    with pytest.raises(e2e.E2EError, match="more than one page"):
+def test_check_runs_of_one_commit_beyond_one_page_are_read_page_by_page(github):
+    # a commit that has stayed main's for weeks: 120 testing runs on it, the newest passed
+    runs = {n: [job("shared (welland)", "success" if n == 120 else "failure", run=n)] for n in range(120, 0, -1)}
+    fake = github(runs)
+    run = e2e.latest("welland")
+    assert run["result"] == "passed" and "/runs/120/" in run["url"]
+    assert [params.get("page", 1) for url, params in fake.asked if url.endswith("/check-runs")] == [1, 2]
+
+
+def test_check_runs_that_end_before_their_count_are_an_error_not_a_guess(github):
+    github({1: [job("shared (welland)", "success")]}, checks_total=101)  # says 101, gives 1 and then nothing
+    with pytest.raises(e2e.E2EError, match="ended before its count"):
         e2e.latest("welland")
 
 
@@ -414,7 +434,8 @@ def test_github_refusing_is_its_own_error_saying_when_the_limit_resets_and_cache
 
 
 @pytest.mark.parametrize("headers, seconds", [
-    ({}, 900),  # no rate-limit headers (a secondary limit, say): the failure time
+    ({}, 1200),  # no rate-limit headers: the failure time
+    ({"retry-after": "120", "x-ratelimit-reset": "9999999999"}, 120),  # a secondary limit's retry-after comes first
     ({"x-ratelimit-reset": "0"}, 60),  # a reset already past: at least a minute
     ({"x-ratelimit-reset": "9999999999"}, 3600),  # never more than an hour
 ])
@@ -424,6 +445,31 @@ def test_a_refusal_is_cached_until_the_reset_within_a_minute_and_an_hour(github,
     with pytest.raises(e2e.Refused):
         e2e.latest("welland")
     assert stored["management-e2e-welland"] == seconds
+
+
+def test_a_retry_after_is_said(github):
+    github({1: []}, status=403, headers={"retry-after": "120"})
+    with pytest.raises(e2e.Refused, match=r"GitHub refused the read \(HTTP 403\): retry after 120 s"):
+        e2e.latest("welland")
+
+
+def test_a_job_answer_of_an_unknown_shape_says_an_answer_not_a_run_list(github):
+    github({1: [{"name": "shared (welland)", "status": "completed", "conclusion": "failure",
+                 "completed_at": "2026-10-11T05:34:28Z", "html_url": "u"}]})  # the job's answer has no steps key at all
+    with pytest.raises(e2e.E2EError, match="without its steps"):
+        e2e.latest("welland")
+    from django.core.cache import caches
+
+    caches["poe"].clear()
+    github({1: [{"name": "shared (welland)", "status": "completed", "conclusion": "failure", "completed_at": "t",
+                 "html_url": "u", "steps": [{"name": "x", "conclusion": "success"}]}]}, jobs_status=200)
+    real = e2e._steps
+    e2e._steps = lambda job: job["missing"]  # an answer missing a key, wherever it is read
+    try:
+        with pytest.raises(e2e.E2EError, match="answered in a shape this page does not know"):
+            e2e.latest("welland")
+    finally:
+        e2e._steps = real
 
 
 def test_stale_is_a_day_not_a_stretch_of_dropped_slots():

@@ -10,9 +10,10 @@ page that shows the detail. The areas:
   of their own, so a new fault does not hide behind it), or one row saying it is as the inventory says; a switch that
   does not answer is a failure row;
 * Boot checks: the newest check across the fleet (a Pi whose check failed is a Boards row);
-* Browser test: the newest completed run of the e2e workflow for this site (management.e2e); one older than
-  e2e.STALE_AFTER, or none in the time read (e2e.NoTest), is a failure: the test stopped running. A run that observed nothing (every live test skipped,
-  e2e.NOT_OBSERVED) is a failure row marked ⊘ "not observed": not a pass, and not "failed" (site issue 275).
+* Browser test: the newest completed run of the e2e workflow for this site (management.e2e); one older
+  than e2e.STALE_AFTER, or none in the time read (e2e.NoTest), is a failure: the test stopped running. A run
+  that observed nothing (every live test skipped, e2e.NOT_OBSERVED) is a failure row marked ⊘ "not observed":
+  not a pass, and not "failed" (site issue 275).
 
 Fail loud: a value the code does not know (a condition, a check name, a boot check result, a time in the future) is an
 exception with the reason; the exception becomes a failure row naming it, never an "unknown" cell. An area whose
