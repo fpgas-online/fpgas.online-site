@@ -51,7 +51,7 @@ def renewals(m, port, host, mac, count, before):
 
 
 def steps(read):
-    """The SQLite virtual machine steps `read()` takes, to the nearest 100."""
+    """The SQLite virtual machine steps `read()` takes (the handler is called at every step)."""
     connection.ensure_connection()
     raw = connection.connection
     counted = [0]
@@ -60,12 +60,12 @@ def steps(read):
         counted[0] += 1
         return 0
 
-    raw.set_progress_handler(handler, 100)
+    raw.set_progress_handler(handler, 1)
     try:
         read()
     finally:
         raw.set_progress_handler(None, 0)
-    return counted[0] * 100
+    return counted[0]
 
 
 @pytest.mark.django_db
@@ -76,7 +76,8 @@ def test_a_read_does_not_walk_the_records_from_before_the_last_beat():
     few = steps(lambda: services.beats([m.pk]))
     renewals(m, port, host, mac, 3000, last_beat - timedelta(seconds=150 * 50))
     many = steps(lambda: services.beats([m.pk]))
-    assert many < 2 * few + 1000, f"{few} steps with 50 renewals before the last beat, {many} with 3,050"
+    # walking the 3,000 more renewals costs about 15 steps each (45,000): a bounded read takes the same steps
+    assert many - few < 100, f"{few} steps with 50 renewals before the last beat, {many} with 3,050"
 
 
 @pytest.mark.django_db
