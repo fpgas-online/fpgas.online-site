@@ -15,6 +15,12 @@ commit, not per run (the not-due runs between two tests are nearly all on main's
 completed with success or failure is the answer, as before. A re-run of the job in one run is read as its newest attempt
 (the highest id). No run that tested the site in that time is NoTest (the row: "stopped"), not a failure to read.
 
+Only runs of e2e-tests' default branch count, scheduled or dispatched alike (site issue 347): a run dispatched from a
+development branch tests that branch's code against the site, and says nothing of the site as main's tests see it. The
+branch is the repository's default_branch as GitHub answers it (no setting of the site names it): the runs list is asked
+for that branch's runs, and each run is checked again to be of that branch in this repository (a fork's branch of the
+same name is not), so a fresh branch run never stands in for a main that has stopped testing.
+
 A failed job is "not observed", not "failed", only on e2e-tests' positive sign (e2e/observed.py, e2e-tests PR 61): its
 step named NOTHING_OBSERVED_STEP failed and its suite step (SUITE_STEP) succeeded: live tests ran and every one skipped
 (a visitor on every board of the kind, or no IPv6 route), so the job saw nothing of the site, good or bad. Any other
@@ -53,7 +59,7 @@ NOT_OBSERVED = "not observed"
 NOTHING_OBSERVED_STEP = "Nothing observed"
 SUITE_STEP = "Run the suite against {site}"
 RUNS_PER_PAGE = 100  # the API's most
-MAX_REQUESTS = 15  # in one read: the runs' pages, the commits' check runs (a page each), a failed job's steps
+MAX_REQUESTS = 15  # in one read: the default branch, the runs' pages, the commits' checks (a page each), a job's steps
 TIMEOUT = 5  # seconds, per request
 BUDGET_SECONDS = 15  # one read, every request of it; a read that needs longer is a failure saying so
 CACHE_SECONDS = 1200
@@ -182,16 +188,34 @@ def _checks(reader, sha, site):
     return newest
 
 
+def _default_branch(reader):
+    """e2e-tests' default branch as GitHub answers it: the branch whose runs are the site's tests."""
+    branch = reader.get(f"/repos/{REPO}").get("default_branch")
+    if not isinstance(branch, str) or not branch:
+        raise E2EError(f"GitHub API answered the repository {REPO} without its default branch ({branch!r}): which "
+                       "runs are the site's tests cannot be told")
+    return branch
+
+
+def _ours(run, branch):
+    """Whether a run is of `branch` in e2e-tests itself (not a development branch, not a fork's branch of that name)."""
+    head = run["head_repository"]
+    return run["head_branch"] == branch and isinstance(head, dict) and head.get("full_name") == REPO
+
+
 def _fetch(site):
     reader = _Reader(site)
     window = STALE_AFTER + LOOK_BACK
     since = (datetime.now(timezone.utc) - window).strftime("%Y-%m-%dT%H:%M:%SZ")
     checked, read, page = {}, 0, 1  # checked: commit -> its check runs by suite
     try:
+        branch = _default_branch(reader)
         while True:
             runs = reader.get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs", created=f">={since}",
-                              per_page=RUNS_PER_PAGE, page=page)
+                              branch=branch, per_page=RUNS_PER_PAGE, page=page)
             for run in runs["workflow_runs"]:
+                if not _ours(run, branch):
+                    continue
                 sha = run["head_sha"]
                 if sha not in checked:
                     checked[sha] = _checks(reader, sha, site)
@@ -205,7 +229,8 @@ def _fetch(site):
             page += 1
     except (KeyError, TypeError) as exc:
         raise E2EError(f"GitHub API answered in a shape this page does not know ({exc!r})") from exc
-    raise NoTest(f"no e2e run tested {site} in the last {_hours(window)} ({read} run{'' if read == 1 else 's'} read)")
+    raise NoTest(f"no e2e run on {branch} tested {site} in the last {_hours(window)} "
+                 f"({read} run{'' if read == 1 else 's'} read)")
 
 
 def _steps(job):
