@@ -82,7 +82,12 @@ function browser({ post = () => 201 } = {}) {
         createDataChannel() {}
         createOffer() { return Promise.resolve({ type: "offer", sdp: OFFER }); }
         setLocalDescription() { return Promise.resolve(); }
-        setRemoteDescription() { this.remote = true; return Promise.resolve(); }
+        setRemoteDescription() {
+            this.remote = true;
+            if (!b.holdRemote || !this.onconnectionstatechange) return Promise.resolve();  // not the codec probes
+            b.holdRemote = false;
+            return new Promise((resolve) => { b.releaseRemote = resolve; });
+        }
         close() { this.closed = true; }
     }
     b.connect = () => {
@@ -141,6 +146,7 @@ test("close() stops the timeout: no error and no new attempt after it", async ()
     b.open();
     await b.advance(5000);
     b.reader.close();
+    assert.deepEqual(b.timers, [], "no timer left pending: the timeout is cleared, not only ignored");
     await b.advance(600 * 1000);
     assert.deepEqual(b.errors, []);
     assert.deepEqual(b.posts(), [0]);
@@ -203,4 +209,39 @@ test("a stream that is not found keeps upstream's 2 s pause, and is not a timeou
     assert.ok(g.length >= 25, `about one attempt every 2 s: ${g.length + 1} in a minute`);
     assert.ok(g.every((s) => s === 2), `${g}`);
     assert.ok(b.errors.every(([, err]) => !err.startsWith("not connected")));
+});
+
+test("a connection that drops to disconnected inside the 10 s is not ended by the timeout", async () => {
+    // Chrome's "disconnected" is transient: the connection may come back by itself, and the reader leaves it to Chrome
+    const b = browser();
+    b.open();
+    await b.advance(800);
+    b.connect();
+    const pc = b.pcs.filter((p) => p.onconnectionstatechange && !p.closed).pop();
+    await b.advance(4200);
+    pc.connectionState = "disconnected";
+    pc.onconnectionstatechange();
+    await b.advance(60 * 1000);
+    assert.deepEqual(b.deletes(), []);
+    assert.deepEqual(b.errors, []);
+});
+
+test("an old attempt's late answer does not move the new attempt's timeout (site PR 346 review)", async () => {
+    const b = browser();
+    b.holdRemote = true;  // the first attempt's answer is set only later
+    b.open();
+    await b.advance(1000);
+    const first = b.pcs.filter((p) => p.onconnectionstatechange && !p.closed).pop();
+    first.connectionState = "failed";  // it fails while its answer is still being set
+    first.onconnectionstatechange();
+    await b.advance(2000);  // the retry, upstream's 2 s later: its answer is set at once
+    const second = b.posts()[1];
+    assert.equal(second, 3000);
+    await b.advance(5000);
+    b.releaseRemote();  // the first attempt's answer, 5 s into the second's wait
+    await b.advance(5000 - 1);
+    const ends = () => b.deletes().filter((r) => r.url.endsWith("/session-2")).map((r) => r.at);
+    assert.deepEqual(ends(), [], "nothing before 10 s");
+    await b.advance(1);
+    assert.deepEqual(ends(), [second + 10000], "the second attempt ends 10 s after its own answer");
 });
