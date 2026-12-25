@@ -121,6 +121,17 @@
   /* a phone: one column, and the picture and the terminal each a size of their own */
   @media (max-width: 800px) {
     table, tbody, tr, td { display: block; width: auto !important; height: auto; }
+    /* the board's camera right after its heading and boot-check line, before the upload form and the buttons, so that
+       it is on the first screen (site issue 350): the outer table's rows give their cells to one flex column, and only
+       the order in which they are drawn changes. The template's order, which a keyboard and a screen reader follow,
+       stays today's, and a desktop keeps its table. Not done by moving the camera up in the template: the desktop
+       table's rows fix its order, and keeping its look would need a grid that would then read the camera before the
+       upload form on a desktop, where a keyboard is common, while drawing it after. */
+    body > table > tbody { display: flex; flex-direction: column; }
+    body > table > tbody > tr { display: contents; }
+    body > table > tbody > tr > td { order: 2; }
+    body > table > tbody > tr > td:has(> h1[data-hostname]) { order: 0; }
+    body > table > tbody > tr > td:has(> .camera) { order: 1; }
     table.buttons { float: none; }
     #wssh_if { height: 60vh; }
     h1 { font-size: 1.4em; overflow-wrap: anywhere; }
