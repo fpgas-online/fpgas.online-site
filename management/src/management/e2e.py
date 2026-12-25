@@ -6,24 +6,35 @@ of the two, and a scheduled run that was not due has no matrix jobs at all, only
 completed run for this site is the newest run that has a completed "shared (<site>)" job with a result of success or
 failure; its job is what the row reports and links to.
 
+The runs are read by time, not by count (site issue 344): e2e-tests runs four schedule slots an hour and most of those
+runs test nothing (not due), so the newest 10 runs could all be such runs for hours. The runs created in the last
+STALE_AFTER + LOOK_BACK, newest first (pages of 100, the second only when the first holds no answer); then, for each
+commit those runs are on, newest run first, the check runs named "shared (<site>)" on that commit: one request per
+commit, not per run (the not-due runs between two tests are nearly all on main's one commit). Each check run is a job
+(the same id and page) and names its run by check suite (the run's check_suite_id); the newest run whose check run
+completed with success or failure is the answer, as before. A re-run of the job in one run is read as its newest attempt
+(the highest id). No run that tested the site in that time is NoTest (the row: "stopped"), not a failure to read.
+
 A failed job is "not observed", not "failed", only on e2e-tests' positive sign (e2e/observed.py, e2e-tests PR 61): its
 step named NOTHING_OBSERVED_STEP failed and its suite step (SUITE_STEP) succeeded: live tests ran and every one skipped
 (a visitor on every board of the kind, or no IPv6 route), so the job saw nothing of the site, good or bad. Any other
 failed job is "failed". A failed job whose steps the answer does not carry, or carries in a shape this page does not
 know, is an E2EError (fpgas.online-site issue 275: neither "not observed" nor "passed" on a guess). The steps come in
-the same answer as the jobs: no request more.
+the job's own answer: one request more, for a failed job only.
 
 Read server-side from the public GitHub API with no token (the repository is public), with a short timeout.
 Unauthenticated reads are limited to 60 an hour per address, so the answer goes in the SHARED cache (the redis
 "poe" cache every worker reads; the default cache is per process, so each worker would ask on its own): an answer
-for CACHE_SECONDS, a failure for FAILURE_SECONDS. One worker reads at a time (an add-lock); one read, all of its
+for CACHE_SECONDS, a failure for FAILURE_SECONDS, and GitHub refusing (Refused: HTTP 403 or 429) until the reset its
+answer gives (within REFUSED_SECONDS). One read makes at most MAX_REQUESTS requests (more is its own failure, saying
+so), so a site asks at most MAX_REQUESTS × 3600 / 900 = 40 an hour of the 60. One worker reads at a time (an add-lock); one read, all of its
 requests, ends within BUDGET_SECONDS, and the lock outlives it. A request that finds the lock taken does not ask
 too: it shows the last answer read (kept LAST_SECONDS), or, when there is none, waits for the reader's answer for
 up to the budget."""
 
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import requests
 from django.conf import settings
@@ -40,22 +51,42 @@ NOT_OBSERVED = "not observed"
 # The steps of e2e.yml's shared job that mark "nothing observed": STEP in e2e-tests' e2e/observed.py, and the suite.
 NOTHING_OBSERVED_STEP = "Nothing observed"
 SUITE_STEP = "Run the suite against {site}"
-RUNS_LOOKED_AT = 10
+RUNS_PER_PAGE = 100  # the API's most
+MAX_REQUESTS = 10  # in one read: the runs' pages, the commits' check runs, a failed job's steps
 TIMEOUT = 5  # seconds, per request
 BUDGET_SECONDS = 15  # one read, every request of it; a read that needs longer is a failure saying so
-CACHE_SECONDS = 600
-FAILURE_SECONDS = 60
+CACHE_SECONDS = 900
+FAILURE_SECONDS = 900
+REFUSED_SECONDS = (60, 3600)  # a refusal is kept until GitHub's reset time, at least a minute and at most an hour
 LOCK_SECONDS = BUDGET_SECONDS + 5  # outlives the read it guards
 LAST_SECONDS = 86400  # the last answer, shown while another request reads a new one
 WAIT_STEP = 0.25  # seconds between looks at the cache while waiting for another request's read
-# The workflow runs every 2 hours (its schedule); a newest completed run older than three of those is a failure:
-# the test has stopped running, and an old pass says nothing about the site now.
-STALE_AFTER = timedelta(hours=6)
+# e2e-tests runs four schedule slots an hour, and a run tests only when no scheduled run that tested started in the last
+# 4 h 30 min (e2e-tests PR 119), so a test comes about every 4 h 30 min to 5 h when GitHub starts its slots. GitHub drops
+# slots in stretches (gaps of 8.9 h on 24 to 25 Dec 2026, a median of 8 h at the old two-hourly cron, and 34.8 h once).
+# A newest completed run older than a day is a failure: the test has stopped running, and an old pass says nothing about
+# the site now. A day, as e2e-tests' own alarms (run_alarm.py STALE_AFTER and UNTESTED_AFTER), so a stretch of dropped
+# slots is not called one.
+STALE_AFTER = timedelta(hours=24)
+# The runs read are those created in the last STALE_AFTER and this much more: a run is created before its job completes.
+LOOK_BACK = timedelta(hours=1)
 SITE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 class E2EError(Exception):
     """The newest run cannot be read or does not exist; the message says why."""
+
+
+class NoTest(E2EError):
+    """No run tested the site in the time read: the test has stopped running (or never ran)."""
+
+
+class Refused(E2EError):
+    """GitHub refused the read (HTTP 403 or 429): `seconds` until it will answer again, by its rate-limit reset."""
+
+    def __init__(self, message, seconds):
+        super().__init__(message)
+        self.seconds = seconds
 
 
 def site_name():
@@ -68,36 +99,97 @@ def site_name():
     return named
 
 
-def _get(deadline, path, **params):
-    left = deadline - time.monotonic()
-    if left <= 0:
-        raise E2EError(f"GitHub API did not answer every request within {BUDGET_SECONDS} s")
+def _refused(response):
+    """Refused, saying when GitHub's limit resets (its x-ratelimit-* headers), kept until then within
+    REFUSED_SECONDS; with no reset in the answer (a secondary limit, say), kept FAILURE_SECONDS."""
+    headers = response.headers
+    message = f"GitHub refused the read (HTTP {response.status_code})"
     try:
-        response = requests.get(f"{API}{path}", params=params, timeout=min(TIMEOUT, left),
-                                headers={"Accept": "application/vnd.github+json"})
-    except requests.RequestException as exc:
-        raise E2EError(f"GitHub API not reachable ({type(exc).__name__})") from exc
-    if response.status_code != 200:
-        raise E2EError(f"GitHub API answered HTTP {response.status_code}")
-    try:
-        return response.json()
-    except ValueError as exc:
-        raise E2EError("GitHub API answered something that is not JSON") from exc
+        reset = int(headers["x-ratelimit-reset"])
+    except (KeyError, TypeError, ValueError):
+        return Refused(message, FAILURE_SECONDS)
+    left = headers.get("x-ratelimit-remaining")
+    limit = headers.get("x-ratelimit-limit")
+    if left is not None and limit is not None:
+        message += f": {left} of {limit} requests left"
+    message += f", resets at {datetime.fromtimestamp(reset, timezone.utc):%H:%M} UTC"
+    low, high = REFUSED_SECONDS
+    return Refused(message, max(low, min(high, int(reset - time.time()))))
+
+
+class _Reader:
+    """The requests of one read: within BUDGET_SECONDS, and at most MAX_REQUESTS of them."""
+
+    def __init__(self, site):
+        self.site, self.deadline, self.made = site, time.monotonic() + BUDGET_SECONDS, 0
+
+    def get(self, path, **params):
+        if self.made >= MAX_REQUESTS:
+            raise E2EError(f"finding the newest test of {self.site} needs more than {MAX_REQUESTS} GitHub API requests: "
+                           "not read, to stay within GitHub's 60 an hour")
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise E2EError(f"GitHub API did not answer every request within {BUDGET_SECONDS} s")
+        self.made += 1
+        try:
+            response = requests.get(f"{API}{path}", params=params, timeout=min(TIMEOUT, left),
+                                    headers={"Accept": "application/vnd.github+json"})
+        except requests.RequestException as exc:
+            raise E2EError(f"GitHub API not reachable ({type(exc).__name__})") from exc
+        if response.status_code in (403, 429):
+            raise _refused(response)
+        if response.status_code != 200:
+            raise E2EError(f"GitHub API answered HTTP {response.status_code}")
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise E2EError("GitHub API answered something that is not JSON") from exc
+
+
+def _hours(delta):
+    return f"{delta.total_seconds() / 3600:g} h"
+
+
+def _checks(reader, sha, site):
+    """{check suite id: the newest check run named "shared (<site>)"} on one commit."""
+    answer = reader.get(f"/repos/{REPO}/commits/{sha}/check-runs", check_name=JOB.format(site=site), filter="all",
+                        per_page=100)
+    found = answer["check_runs"]
+    if answer["total_count"] > len(found):
+        raise E2EError(f"GitHub API has {answer['total_count']} check runs of {JOB.format(site=site)} on commit "
+                       f"{sha[:7]}, more than one page ({len(found)}): the newest cannot be told for certain")
+    newest = {}
+    for check in found:
+        suite = check["check_suite"]["id"]
+        if suite not in newest or check["id"] > newest[suite]["id"]:
+            newest[suite] = check
+    return newest
 
 
 def _fetch(site):
-    deadline = time.monotonic() + BUDGET_SECONDS
-    runs = _get(deadline, f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs", per_page=RUNS_LOOKED_AT)
+    reader = _Reader(site)
+    window = STALE_AFTER + LOOK_BACK
+    since = (datetime.now(timezone.utc) - window).strftime("%Y-%m-%dT%H:%M:%SZ")
+    checked, read, page = {}, 0, 1  # checked: commit -> its check runs by suite
     try:
-        for run in runs["workflow_runs"]:
-            for job in _get(deadline, f"/repos/{REPO}/actions/runs/{run['id']}/jobs", per_page=100)["jobs"]:
-                if job["name"] == JOB.format(site=site) and job["status"] == "completed" \
-                        and job["conclusion"] in RESULTS:
-                    return {"result": _result(job, site), "completed_at": job["completed_at"],
-                            "url": job["html_url"]}
+        while True:
+            runs = reader.get(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs", created=f">={since}",
+                              per_page=RUNS_PER_PAGE, page=page)
+            for run in runs["workflow_runs"]:
+                sha = run["head_sha"]
+                if sha not in checked:
+                    checked[sha] = _checks(reader, sha, site)
+                check = checked[sha].get(run["check_suite_id"])
+                if check is not None and check["status"] == "completed" and check["conclusion"] in RESULTS:
+                    return {"result": _result(reader, check, site), "completed_at": check["completed_at"],
+                            "url": check["html_url"]}
+            read += len(runs["workflow_runs"])
+            if not runs["workflow_runs"] or read >= runs["total_count"]:
+                break
+            page += 1
     except (KeyError, TypeError) as exc:
         raise E2EError(f"GitHub API answered a run list in a shape this page does not know ({exc!r})") from exc
-    raise E2EError(f"no completed e2e run for {site} among the newest {RUNS_LOOKED_AT}")
+    raise NoTest(f"no e2e run tested {site} in the last {_hours(window)} ({read} run{'' if read == 1 else 's'} read)")
 
 
 def _steps(job):
@@ -117,12 +209,14 @@ def _steps(job):
     return found
 
 
-def _result(job, site):
+def _result(reader, check, site):
     """The job's result as the row says it: "passed", "failed", or "not observed" on e2e-tests' sign (the module's
-    doc). A passed job is passed whatever its steps."""
-    result = RESULTS[job["conclusion"]]
-    if job["conclusion"] != "failure":
+    doc), from its check run, and for a failed one its job's steps (the job has the check run's id). A passed job is
+    passed whatever its steps."""
+    result = RESULTS[check["conclusion"]]
+    if check["conclusion"] != "failure":
         return result
+    job = reader.get(f"/repos/{REPO}/actions/jobs/{check['id']}")
     steps = _steps(job)
     if "failure" in steps.get(NOTHING_OBSERVED_STEP, ()) and "success" in steps.get(SUITE_STEP.format(site=site), ()):
         return NOT_OBSERVED
@@ -136,7 +230,11 @@ def latest(site):
     hit = cache.get(key)
     if hit is None:
         hit = _read(cache, key, site) if cache.add(f"{key}-lock", 1, LOCK_SECONDS) else _wait(cache, key)
-    if "error" in hit:
+    if "error" in hit:  # the failure as read, of its own kind (a cached refusal needs no time of its own)
+        if hit.get("kind") == "refused":
+            raise Refused(hit["error"], 0)
+        if hit.get("kind") == "no test":
+            raise NoTest(hit["error"])
         raise E2EError(hit["error"])
     return {**hit["run"], "completed_at": datetime.fromisoformat(hit["run"]["completed_at"])}
 
@@ -150,6 +248,10 @@ def _read(cache, key, site):
         try:
             hit, seconds = {"run": _fetch(site)}, CACHE_SECONDS
             cache.set(f"{key}-last", hit, LAST_SECONDS)
+        except Refused as exc:
+            hit, seconds = {"error": str(exc), "kind": "refused"}, exc.seconds
+        except NoTest as exc:
+            hit, seconds = {"error": str(exc), "kind": "no test"}, FAILURE_SECONDS
         except E2EError as exc:
             hit, seconds = {"error": str(exc)}, FAILURE_SECONDS
         cache.set(key, hit, seconds)

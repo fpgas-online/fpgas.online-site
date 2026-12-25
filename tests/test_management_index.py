@@ -395,7 +395,7 @@ def test_a_browser_test_older_than_a_day_is_a_failure(switches, monkeypatch):
         {1: [job("shared (welland)", "success", at=ago_z(hours=24, minutes=20))]}))
     row = find(table(), area="Browser test")
     assert (row["state"], row["value"]) == ("needs attention", "⊘")
-    assert row["title"].startswith("stopped: no completed run for 24 h") and row["title"].endswith("(the last passed)")
+    assert row["title"] == "stopped: no completed run for 1 d (the last passed)"
     assert row["href"] == "https://github.com/fpgas-online/fpgas.online-e2e-tests/actions/workflows/e2e.yml"
 
 
@@ -411,7 +411,8 @@ def test_a_browser_test_ten_hours_old_is_no_alarm_a_stretch_of_dropped_slots_is_
 def test_no_run_that_tested_in_the_window_is_a_stopped_row_not_cannot_be_read(switches, monkeypatch):
     switches([as_inventory_says(1)])
     monkeypatch.setattr("management.e2e.requests.get", Github(
-        {2: [job("shared", "skipped")], 1: [job("shared (welland)", "success", at=ago_z(hours=30))]}))
+        {2: [job("shared", "skipped")], 1: [job("shared (welland)", "success", at=ago_z(hours=30))]},
+        created={2: ago_z(minutes=30), 1: ago_z(hours=30, minutes=10)}))  # run 1 is older than the time read
     row = find(table(), area="Browser test")
     assert (row["state"], row["value"]) == ("needs attention", "⊘")
     assert row["title"] == "stopped: no e2e run tested welland in the last 25 h (1 run read)"
@@ -456,10 +457,10 @@ def test_a_browser_test_that_observed_nothing_is_a_not_observed_row_not_passed_a
 def test_an_old_browser_test_that_observed_nothing_is_stopped_and_says_so(switches, monkeypatch):
     switches([as_inventory_says(1)])
     monkeypatch.setattr("management.e2e.requests.get", Github(
-        {1: [job("shared (welland)", "failure", at=ago_z(hours=8), steps=job_steps("success", "failure"))]}))
+        {1: [job("shared (welland)", "failure", at=ago_z(hours=24, minutes=20), steps=job_steps("success", "failure"))]}))
     row = find(table(), area="Browser test")
     assert (row["state"], row["value"], row["title"]) == (
-        "needs attention", "⊘", "stopped: no completed run for 8 h (the last not observed)")
+        "needs attention", "⊘", "stopped: no completed run for 1 d (the last not observed)")
 
 
 @pytest.mark.django_db

@@ -11,7 +11,7 @@ page that shows the detail. The areas:
   does not answer is a failure row;
 * Boot checks: the newest check across the fleet (a Pi whose check failed is a Boards row);
 * Browser test: the newest completed run of the e2e workflow for this site (management.e2e); one older than
-  e2e.STALE_AFTER is a failure: the test stopped running. A run that observed nothing (every live test skipped,
+  e2e.STALE_AFTER, or none in the time read (e2e.NoTest), is a failure: the test stopped running. A run that observed nothing (every live test skipped,
   e2e.NOT_OBSERVED) is a failure row marked ⊘ "not observed": not a pass, and not "failed" (site issue 275).
 
 Fail loud: a value the code does not know (a condition, a check name, a boot check result, a time in the future) is an
@@ -321,6 +321,8 @@ def _browser_test(request, now):
     item = f"{site} shared job of {e2e.WORKFLOW}"  # which job and site the row reads (the coordinator, 11 Oct)
     try:
         run = e2e.latest(site)
+    except e2e.NoTest as exc:  # it read fine, and no run tested this site in that time: the test stopped running
+        return [_row(E2E_FAILED, FAILING, "Browser test", item, states.NOT_RUN, e2e.WORKFLOW_URL, f"stopped: {exc}")]
     except e2e.E2EError as exc:
         return [_row(E2E_FAILED, FAILING, "Browser test", item, states.FAILED, e2e.WORKFLOW_URL,
                      f"cannot be read: {exc}")]

@@ -48,7 +48,7 @@ class Github:
     """A fake `requests.get` answering the three reads of management.e2e: the runs of e2e.yml created since a time
     (newest first, in pages), the check runs of one name on one commit, and one job with its steps. `runs` is
     {run id: [jobs]}, newest first; `shas` and `created` give a run's commit and creation time (by default SHA, and
-    10 minutes before its first job completed, else 30 minutes ago); `conclusions` a run's own conclusion. A check run
+    30 minutes ago: within the time read); `conclusions` a run's own conclusion. A check run
     is made of each job, as GitHub makes one: its id finds the job again. `calls` records each request's URL, and
     `asked` its URL and parameters."""
 
@@ -64,13 +64,7 @@ class Github:
                 self.jobs[run_id * 1000 + n] = (run_id, found)
 
     def _created(self, run_id):
-        if run_id in self.created:
-            return self.created[run_id]
-        done = [j["completed_at"] for j in self.runs[run_id] if j.get("completed_at")]
-        if not done:
-            return ago(minutes=30)
-        first = datetime.fromisoformat(min(done).replace("Z", "+00:00"))
-        return (first - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return self.created.get(run_id) or ago(minutes=30)
 
     def _answer(self, status, body):
         return SimpleNamespace(status_code=status, json=lambda: body, headers=self.headers)
