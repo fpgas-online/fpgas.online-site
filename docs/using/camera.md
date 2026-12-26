@@ -12,9 +12,10 @@ at. It is for a visitor watching a design run. It does not cover how a host send
 
 ## The two views
 
-Where the browser can take it, the page first shows a low-latency view, under a second behind the camera. On 26 Dec 2026 (UTC) it measured 0.25 to
-0.42 s, viewed over the internet with a 0.26 s network round trip. That figure includes the network, and reads the clock drawn in
-the picture, so the camera's own capture time is not in it. A **rewind**
+Where the browser can take it, the page first shows a low-latency view, under a second behind the camera. On 26 Dec 2026 (UTC) the view ran 0.25 to
+0.42 s behind the camera, if the delay held steady over the measured minute. That was one page load on one board, viewed
+over the internet with a 0.26 s network round trip. The figure includes the network but not the camera's own capture time,
+because the measurement read the clock drawn in the picture. A **rewind**
 button swaps it for a slower stream with a window you can scroll back through, about 4 s behind (steady over ten minutes, measured at welland on 24 Dec 2026). A **live** button
 swaps back. If the low-latency view never gives a picture, the slower stream stays. The page tries the fast view about ten times in a row, then stops; reload the page to try again.
 
