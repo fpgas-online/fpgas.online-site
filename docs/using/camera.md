@@ -16,7 +16,8 @@ Where the browser can take it, the page first shows a low-latency view, under a 
 0.42 s behind the camera, if the delay held steady over the 80 s measured. That was one page load on one board, viewed
 over the internet with a 0.26 s network round trip. The figure includes the network but not the camera's own capture time,
 because the measurement read the clock drawn in the picture. A **rewind**
-button swaps it for a slower stream with a window you can scroll back through, about 4 s behind (steady over ten minutes, measured at welland on 24 Dec 2026). A **live** button
+button swaps the low-latency view for a slower stream with a window you can scroll back through. That stream is about 4 s
+behind, steady over ten minutes, measured at welland on 24 Dec 2026. A **live** button
 swaps back. If the low-latency view never gives a picture, the slower stream stays. The page tries the fast view about ten times in a row, then stops; reload the page to try again.
 
 When the low-latency view has shown a picture and then loses it, for example when the board's power is cut by
