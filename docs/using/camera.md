@@ -12,7 +12,7 @@ at. It is for a visitor watching a design run. It does not cover how a host send
 
 ## The two views
 
-Where the browser can take it, the page first shows a low-latency view, about 0.3 s behind the camera. A **rewind**
+Where the browser can take it, the page first shows a low-latency view, under a second behind the camera. A **rewind**
 button swaps it for a slower stream with a window you can scroll back through, about 4 s behind (steady over ten minutes, measured at welland on 24 Dec 2026). A **live** button
 swaps back. If the low-latency view never gives a picture, the slower stream stays. The page tries the fast view about ten times in a row, then stops; reload the page to try again.
 
