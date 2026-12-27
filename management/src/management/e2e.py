@@ -1,8 +1,11 @@
 """The newest browser test of this site: a run of the e2e workflow of fpgas-online/fpgas.online-e2e-tests.
 
-That workflow (e2e.yml) runs for both sites at once: its `shared` job is a matrix over the site, so a run has a job
-named "shared (welland)" and one named "shared (ps1)", each with its own result (the run's own conclusion is the worst
-of the two, and a scheduled run that was not due has no matrix jobs at all, only a skipped "shared"). So the newest
+That workflow (e2e.yml) tests each site in its own job: its `shared` job is a matrix over the sites the run tests, so a
+run that tests both has a job named "shared (welland)" and one named "shared (ps1)", each with its own result (the run's
+own conclusion is the worst of its jobs). Each site has its own clock (e2e-tests PR 138): a scheduled run tests only the
+sites that are due, so it may have one site's job and not the other's, and a scheduled run that tests no site has no
+matrix jobs at all, only a skipped "shared". A dispatch tests the site it names, or both; a run leaves out a site that a
+deploy holds, or whose hold cannot be read, unless it is a dispatch asked to ignore deploy holds. So the newest
 completed run for this site is the newest run that has a completed "shared (<site>)" job with a result of success or
 failure; its job is what the row reports and links to.
 
@@ -68,8 +71,9 @@ REFUSED_SECONDS = (60, 3600)  # a refusal is kept until GitHub's reset time, at 
 LOCK_SECONDS = BUDGET_SECONDS + 5  # outlives the read it guards
 LAST_SECONDS = 86400  # the last answer, shown while another request reads a new one
 WAIT_STEP = 0.25  # seconds between looks at the cache while waiting for another request's read
-# e2e-tests runs four schedule slots an hour, and a run tests only when no scheduled run that tested started in the
-# last 4 h 30 min (e2e-tests PR 119), so a test comes about every 4 h 30 min to 5 h when GitHub starts its slots.
+# e2e-tests runs four schedule slots an hour, and a run tests a site only when no scheduled run that tested that site
+# started in the last 4 h 30 min (e2e-tests PR 138: each site has its own clock), so a test of a site comes about every
+# 4 h 30 min to 5 h when GitHub starts its slots.
 # GitHub drops slots in stretches (gaps of 8.9 h on 24 to 25 Dec 2026, a median of 8 h at the old two-hourly cron,
 # and 34.8 h once). A newest completed run older than a day is a failure: the test has stopped running, and an old
 # pass says nothing about the site now. A day, as e2e-tests' own alarms (run_alarm.py STALE_AFTER and
