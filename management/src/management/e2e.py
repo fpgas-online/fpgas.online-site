@@ -4,9 +4,10 @@ That workflow (e2e.yml) tests each site in its own job: its `shared` job is a ma
 run that tests both has a job named "shared (welland)" and one named "shared (ps1)", each with its own result (the run's
 own conclusion is the worst of its jobs). Each site has its own clock (e2e-tests PR 138): a scheduled run tests only the
 sites that are due, so it may have one site's job and not the other's, and a scheduled run that tests no site has no
-matrix jobs at all, only a skipped "shared". A dispatch tests the site it names, or both; any run leaves out a site that
-a deploy holds, or whose hold cannot be read. So the newest completed run for this site is the newest run that has a
-completed "shared (<site>)" job with a result of success or failure; its job is what the row reports and links to.
+matrix jobs at all, only a skipped "shared". A dispatch tests the site it names, or both; a run leaves out a site that a
+deploy holds, or whose hold cannot be read, unless it is a dispatch asked to ignore deploy holds. So the newest
+completed run for this site is the newest run that has a completed "shared (<site>)" job with a result of success or
+failure; its job is what the row reports and links to.
 
 The runs are read by time, not by count (site issue 344): e2e-tests runs four schedule slots an hour and most of those
 runs test nothing (not due), so the newest 10 runs could all be such runs for hours. The runs created in the last
