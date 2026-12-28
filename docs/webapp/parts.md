@@ -143,24 +143,25 @@ covers the Pi's side.
 ## If something fails
 
 `HOST` is the Pi's hostname and `ADDRESS` its address. The commands run on the gateway, except where the row says
-otherwise. Errors of nginx are in `/var/log/nginx/pib-error.log` for the site's own name, and in
+otherwise. On the gateway, `journalctl` needs `sudo`: without it, it prints "No entries" (runs on the welland gateway:
+[the RTMP server](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-8142521076), [the other services](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-8142869311)). Errors of nginx are in `/var/log/nginx/pib-error.log` for the site's own name, and in
 `/var/log/nginx/tinytapeout.fpgas.online-error.log` for the Tiny Tapeout site.
 
 | What the visitor sees | What carries it | Where to look |
 |---|---|---|
-| No page opens at all | nginx | `journalctl -u nginx` |
-| Every page is "502 Bad Gateway" | gunicorn | `journalctl -u gunicorn.socket -u gunicorn` |
-| The list is empty | mosquitto, then `fleet-consumer` | `journalctl -u mosquitto -u fleet-consumer` |
+| No page opens at all | nginx | `sudo journalctl -u nginx` |
+| Every page is "502 Bad Gateway" | gunicorn | `sudo journalctl -u gunicorn.socket -u gunicorn` |
+| The list is empty | mosquitto, then `fleet-consumer` | `sudo journalctl -u mosquitto -u fleet-consumer` |
 | One board is missing from the list | its Pi | `/fleet/`, as [above](#how-a-board-gets-onto-the-site) |
-| The status log repeats "socket closed, reconnecting" | daphne, and redis behind it | `journalctl -u daphne -u redis-server` |
+| The status log repeats "socket closed, reconnecting" | daphne, and redis behind it | `sudo journalctl -u daphne -u redis-server` |
 | The status log says "reset failed" and a number | gunicorn, then the switch | [what the number means](urls.md#requests-to-snmp) |
-| The terminal box shows "502 Bad Gateway" | webssh | `journalctl -u wssh` |
+| The terminal box shows "502 Bad Gateway" | webssh | `sudo journalctl -u wssh` |
 | The terminal box opens and has no prompt | the Pi's ssh server | `timeout 3 bash -c 'echo > /dev/tcp/ADDRESS/22' && echo answers`; when it answers, press "Reconnect the terminal" on the page |
 | "No camera picture from this board right now" | the camera and its service on the Pi | on the Pi: `journalctl -u fpgas-cam` |
-| The video is black, with a rewind button | the low-latency view, which is connected and gets no picture | press rewind for the slower view: when that moves, `journalctl -u mediamtx`; when it does not, the next row |
-| The slower view stands still | the stream from the Pi to the RTMP server | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on; `sudo journalctl -u nginx-rtmp` (without `sudo` it prints "No entries": [run on the welland gateway](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-8142521076)) |
+| The video is black, with a rewind button | the low-latency view, which is connected and gets no picture | press rewind for the slower view: when that moves, `sudo journalctl -u mediamtx`; when it does not, the next row |
+| The slower view stands still | the stream from the Pi to the RTMP server | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on; `sudo journalctl -u nginx-rtmp` |
 | The slower view stands still while that file's time moves on | nginx to the browser, HLS | open `/live/HOST.m3u8` on the site; the nginx error log |
-| Only the slower view, with no rewind button | mediamtx, or port 8189 between it and the browser | `journalctl -u mediamtx`; whether port 8189 is open, UDP and TCP. Then press the page's video button, or reload the page: it stops trying after ten errors. At ps1 this is normal. |
+| Only the slower view, with no rewind button | mediamtx, or port 8189 between it and the browser | `sudo journalctl -u mediamtx`; whether port 8189 is open, UDP and TCP. Then press the page's video button, or reload the page: it stops trying after ten errors. At ps1 this is normal. |
 
 While a Pi boots, its status log shows how far it got. A stage that does not come names the part to look at:
 
