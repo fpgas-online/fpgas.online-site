@@ -89,8 +89,9 @@ inventory's value on every run. Any other line stays, so a setting added by hand
 | the same file, from `site` | `FLEET_MQTT`: the broker's address, the login of the gateway's own services (`username`, `password`), and the fleet consumer's client id. The switch poller reads it too | `fleet_broker` is true |
 | `/etc/fpgas-mqtt/` | The gateway services' broker login, from `mqtt_credentials`: the password, made once and readable by root only, and the options files `mosquitto_pub` and `mosquitto_sub` read it from. The broker sends an anonymous client, as every Pi is, nothing, and takes from it only Pi records (issue 258) | `fleet_broker` is true |
 | `/etc/fpgas-online-fleet-consumer-id` | The source of `FLEET_MQTT`'s client id: made once on the gateway, readable by root only, and never changed by the role. The consumer does not start without one (issue 258) | `fleet_broker` is true |
-| the same file, from `site` | `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` | `fleet_broker` is true and `switches` is defined |
-| the same file, from `site` | `SNMP_SWITCH_OWED_ON_FINISHER`: `True` where the inventory's `site_snmp_switch_owed_on_finisher` says a Reset may leave its power-on to the switch poller, otherwise `False`. A value that is neither `true` nor `false`, or `true` on a host where the poller does not run, stops the run with an error that names the variable. That run writes none of `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` and this line | `fleet_broker` is true and `switches` is defined |
+| `/srv/www/pib/pib/local_settings.py`, from `site` | `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` | `fleet_broker` is true and `switches` is defined |
+| `/srv/www/pib/pib/local_settings.py`, from `site` | `SNMP_SWITCH_OWED_ON_FINISHER`: `True` where the inventory's `site_snmp_switch_owed_on_finisher` says a Reset may leave its power-on to the switch poller, otherwise `False`. A value that is neither `true` nor `false`, or `true` on a host where the poller does not run, stops the run with an error that names the variable. That run writes none of `SWITCH_POLLER_SITE`, `SNMP_SWITCH_LEASE_RELEASE` and this line | `fleet_broker` is true and `switches` is defined |
+| `/srv/www/pib/pib/local_settings.py`, from `site` | `FLEET_WATCHDOG_CONFIG`: where the fleet watchdog's own configuration file is. The site reads it to say whether a deploy is in progress, at `/fleet/deploy-hold.json`. Empty in `pib/settings.py`, and that page is then 404. | `switches` is defined; otherwise the line is taken out |
 | the same file, from `ttsite` | `TTSITE_HOST`, `TTSITE_COMMANDER_VERSION`, `TTSITE_COMMANDER_LEGACY_VERSION`, `TTSITE_LIBRARY_BASE_URL` | `tt_boards` is defined |
 | `/srv/www/pib/.secret_key` | The source of `SECRET_KEY`: made once on the gateway, and never changed by the role | always |
 | `/etc/environment` | `FPGAS_NETCONSOLE_DIR` | always |
@@ -117,7 +118,8 @@ The `ttsite` role runs after `site`, on a gateway that defines `tt_boards`. It i
 | uvicorn | Restarts it with gunicorn. `uvicorn.service` runs the same project on port 8084, and nginx sends nothing there. |
 | `fleet-consumer` and `switch-poller` | Restarts them when a package or one of their settings changed, where they are installed |
 | nginx | Reloads it when one of its files changed: open connections and video go on. Restarts it when its Debian packages are installed. |
-| webssh | Restarts `wssh.socket`, and `wssh.service` with it, when the service's unit changed. Open terminals close. |
+| nginx-rtmp | Restarts `nginx-rtmp.service`, the RTMP server, an nginx of its own, when its configuration, its unit or the nginx packages changed. It is never reloaded. The Pis send their camera streams again within seconds. |
+| webssh | Restarts `wssh.service` when its unit changed. Open terminals close. |
 | mediamtx | Restarts it when its version, its configuration or its unit changed |
 | mosquitto | Restarts it when its configuration changed |
 | redis | Does not restart it |

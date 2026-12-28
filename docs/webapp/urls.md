@@ -32,7 +32,7 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 | `/fpgas/tt.html` | `pibfpgas` | Redirects to `/fpgas/` |
 | `/pibup/upload?host=HOST` | `pibup` | The upload form; a POST copies the file, at most 64 MB, into `Uploads` on the Pi. It answers a redirect to the next row, or [JSON](#answers-of-pibupupload) |
 | `/pibup/success?host=HOST` | `pibup` | The page shown after an upload from a browser without JavaScript: the board's page sends the file itself and stays open |
-| `/pistat/ping/HOST` | `pistat` | Pings the Pi three times and writes each reply into the status box; 404 for a Pi that is not offered |
+| `/pistat/ping/HOST` | `pistat` | Pings the Pi three times and writes each reply into the status log; 404 for a Pi that is not offered |
 | `/snmp/status` | `snmp_switch` | Reads whether the port's power is on |
 | `/snmp/toggle` | `snmp_switch` | Switches the port's power off and on again |
 | `/snmp/power` | `snmp_switch` | Switches the port's power on or off |
@@ -48,7 +48,7 @@ This is the `domain_name` of the gateway, for example `welland.fpgas.online`.
 | `/management/fpgas/` | `management` | Redirects to `/fleet/` |
 | `/management/switches/` | `management` | Every switch and every port |
 | `/management/switches.json` | `management` | The same ports, for programs |
-| `/ws/pistat/HOST/` | daphne, `pistat` | WebSocket: the lines of the status box. A visitor's line goes to every open page of that board, with "visitor:" before it, cut to 200 characters. A power cycle's lines carry what happened to the power, as fpgas.online-poe sends it (`power`). A page's heartbeat, `{"heartbeat": n}`, is answered with the same `n` to that page only, and kept nowhere |
+| `/ws/pistat/HOST/` | daphne, `pistat` | WebSocket: the lines of the status log. A visitor's line goes to every open page of that board, with "visitor:" before it, cut to 200 characters. A power cycle's lines carry what happened to the power, as fpgas.online-poe sends it (`power`). A page's heartbeat, `{"heartbeat": n}`, is answered with the same `n` to that page only, and kept nowhere |
 | `/ws/switches/` | daphne, `pistat` | WebSocket: the link changes of the switch ports |
 | `/wssh/` | webssh | The terminal of the board page |
 | `/live/HOST.m3u8` | nginx | The camera's HLS stream |
@@ -82,8 +82,8 @@ the catalogue names the board, its page redirects to the first form.
 | `/pibup/upload?host=HOST`, `/pibup/success?host=HOST` | `pibup` | As under the site's own name, but an upload is at most 1 MB |
 | `/snmp/status`, `/snmp/toggle`, `/snmp/power`, `/snmp/link` | `snmp_switch` | As under the site's own name |
 | `/admin/` | Django | Django's own admin site, behind a login |
-| `/ws/pistat/HOST/` | daphne, `pistat` | WebSocket: the lines of the status box. A visitor's line goes to every open page of that board, with "visitor:" before it, cut to 200 characters. A power cycle's lines carry what happened to the power, as fpgas.online-poe sends it (`power`). A page's heartbeat, `{"heartbeat": n}`, is answered with the same `n` to that page only, and kept nowhere |
-| `/ws/switches/` | nothing | 404: nginx does not pass it to daphne under this name, so the switch page here shows a change at its next refresh, within 15 seconds |
+| `/ws/pistat/HOST/` | daphne, `pistat` | WebSocket: the lines of the status log. A visitor's line goes to every open page of that board, with "visitor:" before it, cut to 200 characters. A power cycle's lines carry what happened to the power, as fpgas.online-poe sends it (`power`). A page's heartbeat, `{"heartbeat": n}`, is answered with the same `n` to that page only, and kept nowhere |
+| `/ws/switches/` | daphne, `pistat` | WebSocket: the link changes of the switch ports, as under the site's own name |
 | `/live/HOST.m3u8` | nginx | The camera's HLS stream |
 | `/cam/HOST/whep` | mediamtx | As under the site's own name |
 | `/static/` | nginx | The static files, with the Commander under `/static/tt-commander/` |

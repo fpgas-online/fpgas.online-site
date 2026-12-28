@@ -1,8 +1,10 @@
 # What fpgas-verify sends to the site
 
-As of 2026-10-03.
+As of 2026-10-03. Four points were corrected on 2026-12-28 against current main: the number of kinds of boot event,
+the two function names in the table of what the site reads, and `pcie-other` in the titles. The rest stands as of
+2026-10-03.
 
-On every boot, `fpgas-verify` on each Pi sends seven kinds of boot event to
+On every boot, `fpgas-verify` on each Pi sends eight kinds of boot event to
 the site over MQTT. Each carries a flat `detail` of string key/value pairs:
 the check starting, each board it found (`board` + `variant`), who each board
 is, each test, and a final `pass` / `fail` / `missing` / `changed` / `error`.
@@ -88,7 +90,7 @@ site reads".) Only the Acorn sends
 
 `fpgas-verify`'s own status script (`scripts/collect_verify_status.py`
 `BOARD_TITLES`) titles the `board` key: acorn → Acorn, arty → Arty A7,
-netv2 → NeTV2, tt → TT FPGA, fomu → Fomu EVT.
+netv2 → NeTV2, tt → TT FPGA, fomu → Fomu EVT, pcie-other → Unrecognised PCIe FPGA.
 
 ## fpga-board-identified
 
@@ -131,8 +133,8 @@ its FPGA check passed in the boot it is running now.
 | Site code | Reads | Uses it for |
 | --- | --- | --- |
 | `fleet/services.py` `machine_hosts()`, `checked_in()` | the registration's hostname (and the [stamp](#messages-stamped-with-their-switch-port), when there is one); the status beat's `online` and arrival time | Which machine is on each port, and whether it is there now |
-| `fleet/services.py` `fpga_states()`, `offered_hosts()` | `fpga-verifying`, `fpga-verified` `result`, current boot only | Which Pis `/fpgas/` lists and serves pages and uploads for |
-| `fleet/services.py` `verified_boards()` | `fpga-verified` `board<i>` and `board<i>_identity_*`, current boot only | The board name on `/fpgas/` and each board page, and which boards are shown: a Tiny Tapeout board only when its variant is `tt-fpga` (`pibfpgas/pis.py` `listed()`) |
+| `fleet/services.py` `offered_checks()` | `fpga-verifying`, `fpga-verified` `result`, current boot only | Which Pis `/fpgas/` lists and serves pages and uploads for |
+| `fleet/services.py` `fpga_checks()` | `fpga-verified` `board<i>` and `board<i>_identity_*`, current boot only | The board name on `/fpgas/` and each board page, and which boards are shown: a Tiny Tapeout board only when its variant is `tt-fpga` (`pibfpgas/pis.py` `listed()`) |
 | `management/fpga.py` `board_tests()` and the functions beside it | `fpga-verified` `board<i>_tests`, `board<i>_reason` and the other `board<i>_*` fields about its tests | Each board's checks on the management pages |
 | `ttsite/boards.py` `why_no_controls` | `fpga-verified` `board<i>_tests`, `board<i>_reason`, current boot only | What a Tiny Tapeout board's page says when the board is not offered |
 | `fleet/services.py` `found_boards()` | `fpga-board-found` `board`, `variant`, `where`, current boot only | Nothing on the board pages any more; the events are still stored and shown on `/fleet/<serial>/` |
