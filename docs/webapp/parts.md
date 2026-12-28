@@ -158,7 +158,7 @@ otherwise. Errors of nginx are in `/var/log/nginx/pib-error.log` for the site's 
 | The terminal box opens and has no prompt | the Pi's ssh server | `timeout 3 bash -c 'echo > /dev/tcp/ADDRESS/22' && echo answers`; when it answers, press "Reconnect the terminal" on the page |
 | "No camera picture from this board right now" | the camera and its service on the Pi | on the Pi: `journalctl -u fpgas-cam` |
 | The video is black, with a rewind button | the low-latency view, which is connected and gets no picture | press rewind for the slower view: when that moves, `journalctl -u mediamtx`; when it does not, the next row |
-| The slower view stands still | the stream from the Pi to the RTMP server | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on; `journalctl -u nginx-rtmp` |
+| The slower view stands still | the stream from the Pi to the RTMP server | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on; `sudo journalctl -u nginx-rtmp` (without `sudo` it prints "No entries": [run on the welland gateway](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-8142521076)) |
 | The slower view stands still while that file's time moves on | nginx to the browser, HLS | open `/live/HOST.m3u8` on the site; the nginx error log |
 | Only the slower view, with no rewind button | mediamtx, or port 8189 between it and the browser | `journalctl -u mediamtx`; whether port 8189 is open, UDP and TCP. Then press the page's video button, or reload the page: it stops trying after ten errors. At ps1 this is normal. |
 
