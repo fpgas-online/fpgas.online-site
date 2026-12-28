@@ -13,7 +13,8 @@ at. It is for a visitor watching a design run. It does not cover how a host send
 ## The two views
 
 Where the browser can take it, the page first shows a low-latency view, under a second behind the camera. On 26 Dec 2026 (UTC) the view ran 0.25 to
-0.42 s behind the camera, if the delay held steady over the 80 s measured. That was one page load on one board, viewed
+0.42 s behind the camera, if the delay held steady over the 80 s measured
+([the record](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-8138059400)). That was one page load on one board, viewed
 over the internet with a 0.26 s network round trip. The figure includes the network but not the camera's own capture time,
 because the measurement read the clock drawn in the picture. A **rewind**
 button swaps the low-latency view for a slower stream with a window you can scroll back through. That stream is about 4 s
