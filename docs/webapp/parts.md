@@ -24,17 +24,18 @@ The web server, nginx, takes every request, decrypts it and chooses a program by
 | webssh | A terminal in a web page | `wssh.service` | port 8888 | The board page's terminal, `/wssh/`: an ssh session to the Pi, as `pi` |
 | mediamtx | A video server | `mediamtx.service` | port 8889 | The low-latency video, `/cam/`, where the site has it |
 
-Three more programs on the gateway work behind these:
+Four more programs on the gateway work behind these:
 
 | Program | What it is | systemd unit | What it does here |
 |---|---|---|---|
 | mosquitto | A broker for MQTT, a protocol for short messages | `mosquitto.service` | Takes the messages the Pis send about themselves |
 | `fleet_consumer` | A command of the web application | `fleet-consumer.service` | Reads those messages, stores them, and passes the boot stages to the open pages. It also [power cycles a Pi's port by itself](#a-power-cycle-by-the-site-itself) in one case |
 | redis | A store in memory | `redis-server.service` | Holds what several processes share |
+| nginx-rtmp | The RTMP server: an nginx of its own, apart from the web server | `nginx-rtmp.service` | Takes the camera streams the Pis send and writes the slower view's files. mediamtx takes a stream from it while someone watches |
 
 gunicorn and daphne are separate processes, so they pass messages to each other through redis. An example is Reset on a
 board's page. A gunicorn process switches the port and hands a line for that board to redis. Through daphne the line
-reaches every browser with the page open. There it appears in the status box: the text box below the camera and the
+reaches every browser with the page open. There it appears in the status log: the text box below the camera and the
 terminal.
 
 ## The Django apps
@@ -42,10 +43,10 @@ terminal.
 | App | What it does | What it stores |
 |---|---|---|
 | `pibfpgas` | The board list and the board pages under `/fpgas/`. It also decides which switch ports can be switched. | nothing |
-| `pistat` | The status box of a board page. It sends a Pi's boot stages, the answers to a ping and the visitors' lines to the open pages. | nothing |
+| `pistat` | The status log of a board page. It sends a Pi's boot stages, the answers to a ping and the visitors' lines to the open pages. | nothing |
 | `pibup` | The upload form. It copies the file to the Pi over ssh, into `Uploads`. | nothing |
 | `ttsite` | The whole Tiny Tapeout site, and the calls it passes to the `fpgas-tt` daemon on a Pi. | the Tiny Tapeout catalogue |
-| `fleet` | The registry of Pis: what each one registered, and what its boot check reported. It also serves the label files. | the Pis, their boot events, the gateway's port, lease and netboot records, and the power cycles the site has done by itself |
+| `fleet` | The registry of Pis: what each one registered, and what its boot check reported. It also serves the label files. | the Pis, the hardware each one reported, their boot events, the gateway's port, lease and netboot records, the power cycles the site has done by itself, and the boards held from visitors |
 | `management` | The management pages, `/management/`, and the pages of the Pis, `/fleet/`. | nothing |
 | `snmp_switch` | Power and link of a switch port, `/snmp/`, and the poller that reports link changes. | nothing |
 
@@ -58,7 +59,7 @@ to the open pages, the holds on switch ports, and the lock on a library load.
 ## A power cycle by the site itself
 
 An Acorn's FPGA can keep its old design when its Pi restarts. The Pi's boot check then fails its `power-cycle` test, and
-`fleet_consumer` power cycles the Pi's switch port, once. It does so again only after that test has passed. The page of
+`fleet_consumer` power cycles the Pi's switch port once, or up to three times when the switch does not confirm it. It does so again only after that test has passed. The page of
 the Pi under `/fleet/` says when it was done and why.
 
 Only the first check of a boot counts, and only in the 15 minutes after the Pi started. A check that a visitor runs later
@@ -93,7 +94,7 @@ No file lists the boards. Each Pi registers itself at boot and sends its message
 ```text
 Pi ──MQTT──> mosquitto ──> fleet-consumer ──> database ──> gunicorn ──> the list and the pages
                                  │
-                                 └──> redis ──> daphne ──> the status box of an open page
+                                 └──> redis ──> daphne ──> the status log of an open page
 ```
 
 A Pi's hostname says where it is. The site reads two forms: `pi-sw2-p46` is switch 2, port 46, and `pi9` is port 9 of a
@@ -124,15 +125,15 @@ and what the catalogue adds.
 
 ## The video
 
-Video never passes through Django. A Pi sends its camera's stream to nginx on port 1935, over RTMP, a protocol for
+Video never passes through Django. A Pi sends its camera's stream to the RTMP server, `nginx-rtmp.service`, on port 1935, over RTMP, a protocol for
 sending live video. The gateway takes a stream only from its own network of Pis.
 
 The slower view is HLS: short files of video and a playlist that names them. Both are in `/srv/streams/hls/source`, a
-plain directory on disk. The web server writes them there and serves them at `/live/`. The playlist covers the last ten
+plain directory on disk. The RTMP server writes them there, and the web server serves them at `/live/`. The playlist covers the last ten
 minutes, which is what lets a visitor rewind. The files on disk cover about twice that, up to about 300 MB a camera.
 
 The low-latency view is WebRTC, a browser's own way to play live video. mediamtx offers it where the gateway defines
-`webrtc_additional_hosts`. It takes the stream from nginx only while someone watches. The browser sets the connection up
+`webrtc_additional_hosts`. It takes the stream from the RTMP server only while someone watches. The browser sets the connection up
 through `/cam/`, and the video then goes straight from mediamtx to the browser, on port 8189.
 
 Django only writes the two addresses into the page. The page starts with the slower view and swaps to the low-latency
@@ -151,26 +152,26 @@ otherwise. Errors of nginx are in `/var/log/nginx/pib-error.log` for the site's 
 | Every page is "502 Bad Gateway" | gunicorn | `journalctl -u gunicorn.socket -u gunicorn` |
 | The list is empty | mosquitto, then `fleet-consumer` | `journalctl -u mosquitto -u fleet-consumer` |
 | One board is missing from the list | its Pi | `/fleet/`, as [above](#how-a-board-gets-onto-the-site) |
-| The status box repeats "socket closed, reconnecting" | daphne, and redis behind it | `journalctl -u daphne -u redis-server` |
-| The status box says "reset failed" and a number | gunicorn, then the switch | [what the number means](urls.md#requests-to-snmp) |
+| The status log repeats "socket closed, reconnecting" | daphne, and redis behind it | `journalctl -u daphne -u redis-server` |
+| The status log says "reset failed" and a number | gunicorn, then the switch | [what the number means](urls.md#requests-to-snmp) |
 | The terminal box shows "502 Bad Gateway" | webssh | `journalctl -u wssh` |
 | The terminal box opens and has no prompt | the Pi's ssh server | `timeout 3 bash -c 'echo > /dev/tcp/ADDRESS/22' && echo answers`; when it answers, press "Reconnect the terminal" on the page |
 | "No camera picture from this board right now" | the camera and its service on the Pi | on the Pi: `journalctl -u fpgas-cam` |
 | The video is black, with a rewind button | the low-latency view, which is connected and gets no picture | press rewind for the slower view: when that moves, `journalctl -u mediamtx`; when it does not, the next row |
-| The slower view stands still | the stream from the Pi to nginx, RTMP | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on |
+| The slower view stands still | the stream from the Pi to the RTMP server | `stat -c %y /srv/streams/hls/source/HOST.m3u8`, twice, 30 seconds apart: the time must move on; `journalctl -u nginx-rtmp` |
 | The slower view stands still while that file's time moves on | nginx to the browser, HLS | open `/live/HOST.m3u8` on the site; the nginx error log |
 | Only the slower view, with no rewind button | mediamtx, or port 8189 between it and the browser | `journalctl -u mediamtx`; whether port 8189 is open, UDP and TCP. Then press the page's video button, or reload the page: it stops trying after ten errors. At ps1 this is normal. |
 
-While a Pi boots, its status box shows how far it got. A stage that does not come names the part to look at:
+While a Pi boots, its status log shows how far it got. A stage that does not come names the part to look at:
 
-| Line in the status box | What has happened |
+| Line in the status log | What has happened |
 |---|---|
 | `switch: link up`, `dhcp:` and an address | The switch port has a link, and the gateway has given the Pi its address |
 | `piview: online` | The Pi has checked in. It does so again as long as it runs |
 | `piview: network-online` | Its network is up |
 | `piview: time-synced` | Its clock is set |
 | `piview: ssh-up` | Its ssh server has started. The terminal of every open page connects again; on a Tiny Tapeout page, only a shell that was opened |
-| `piview: cam-streaming` | Every open page starts its video again, the low-latency view and the slower one. The line says nothing about the camera: a Pi with no camera sends it too |
+| `piview: cam-streaming` | Every open page starts its video again, the low-latency view and the slower one. |
 | `piview: tt-daemon-up` | The `fpgas-tt` daemon for Tiny Tapeout boards has started |
 | `piview: network-state` | The state of its network link has changed. The Pi's page under `/fleet/` has the details |
 | `piview: fpga-verifying` | The check of its FPGA board has started |
