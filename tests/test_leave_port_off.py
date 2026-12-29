@@ -1,6 +1,7 @@
 """manage.py leave_port_off: a test tool for the switch poller's power-on after a Reset, guarded by the site's own
-records of the machine on the port. fpgas.online-poe's functions are stand-ins here: what is tested is what the site
-checks, and what it passes on and prints."""
+records of the machine on the port. Most tests use stand-ins for fpgas.online-poe's functions: what is tested there is
+what the site checks, and what it passes on and prints. The last ones run the real pinned poe against a switch inside
+the test process, so that the keys the command reads from poe's answers are checked against poe itself (issue 299)."""
 
 import datetime
 import types
@@ -275,3 +276,86 @@ def test_the_stand_ins_have_the_names_of_the_pinned_poe():
     assert isinstance(owed.FINISH_AFTER, (int, float))
     for name in ("PoeNotABoardPort", "PoeRequestError", "PoeConfigError"):
         assert hasattr(switches, name), name
+
+
+# --- the real pinned fpgas.online-poe, with a switch that records what it is told (site issue 299) ----------------
+# The stand-ins above fix what poe answers. Here the command runs the pinned poe's own leave_off, owed_on and switch_on
+# against the site's test cache and a switch inside this process, so a key the command reads from poe's answers that
+# poe renamed fails here (a KeyError) instead of on a gateway. Nothing leaves the test process: the lease release and
+# the board page's line are recorded, not run or sent. The port numbers are fixture data.
+
+
+@pytest.fixture
+def real_poe(tmp_path, monkeypatch, settings):
+    from snmp_switch import owed, release, switches, views
+    from snmp_switch.switches import requested_port
+
+    from .test_poe_policy import SWITCHES
+
+    told = {"switch": [], "page": [], "release": []}
+    powered = {}
+
+    class RecordingSwitch:
+        def __init__(self, model, host, **kwargs):
+            self.host = host
+
+        def get_poe(self):
+            return [types.SimpleNamespace(port=port, admin_enabled=powered.get((self.host, port), True))
+                    for port in range(1, 53)]
+
+        def set_poe(self, port, on):
+            told["switch"].append((self.host, port, on))
+            powered[self.host, port] = on
+
+    import os
+    for key in list(os.environ):
+        if key.startswith(("SNMP_SWITCH_", "FPGAS_SWITCH")):
+            monkeypatch.delenv(key)
+    cfg = tmp_path / "switches.yml"
+    cfg.write_text(SWITCHES)
+    monkeypatch.setenv("FPGAS_SWITCHES_CONFIG", str(cfg))
+    monkeypatch.setenv("FPGAS_SWITCH_COMMUNITY", "not-a-real-community")
+    monkeypatch.setattr(switches, "SyncSwitch", RecordingSwitch)
+    settings.SNMP_SWITCH_LEASE_RELEASE = True
+
+    def lease(switch, port, cause):
+        told["release"].append((switch, port, cause))
+        return release.Release(release.Released.RELEASED, "released (recorded by the test)")
+
+    monkeypatch.setattr(release, "release_port_lease", lease)
+    monkeypatch.setattr(views, "tell_board_page", lambda ref, line, **kw: told["page"].append(line))
+    monkeypatch.setattr(leave_port_off, "pi_label", lambda m: f"Pi 5 1 GB {m.serial}")
+    owed.stamp_poller([requested_port({"port": 38, "switch": 2})])  # a switch poller that has just polled port 38
+    return types.SimpleNamespace(told=told, owed=owed, ref=requested_port({"port": 38, "switch": 2}))
+
+
+def test_the_real_poe_leaves_the_port_off_and_the_command_prints_its_answer(real_poe):
+    machine("80ba29ff33528664", "pi-sw2-p38")
+    said = leave_off()
+    assert real_poe.told["switch"] == [("192.0.2.2", 38, False)]
+    assert real_poe.told["release"] == [(2, 38, "power-cycle")]
+    record = real_poe.owed.owed(real_poe.ref)
+    assert f"owed-on record {record['id']} (by {leave_port_off.WHY})." in said
+    assert f"on due at {leave_port_off.clock(record['due'])};" in said
+    assert "power off at " in said and "switches it on at about " in said
+
+
+def test_the_real_poe_switches_the_left_port_on_and_the_command_prints_its_answer(real_poe):
+    machine("80ba29ff33528664", "pi-sw2-p38")
+    leave_off()
+    record = real_poe.owed.owed(real_poe.ref)
+    from snmp_switch.policy import release_toggle_claim
+    release_toggle_claim(real_poe.ref)  # leave_off gave its claim back already; nothing holds the port
+    said = run("--switch", "2", "--port", "38", "--switch-on")
+    assert f"owed-on record {record['id']}" in said
+    assert "switched on at " in said and "and the switch poller's owed on removed" in said
+    assert real_poe.told["switch"] == [("192.0.2.2", 38, False), ("192.0.2.2", 38, True)]
+    assert real_poe.owed.owed(real_poe.ref) is None
+
+
+def test_the_real_poe_switches_on_without_a_record_and_the_command_says_none_was_owed(real_poe):
+    machine("80ba29ff33528664", "pi-sw2-p38")
+    said = run("--switch", "2", "--port", "38", "--switch-on", "--even-without-record",
+               "--label", "Pi 5 1 GB 80ba29ff33528664")
+    assert "(no owed on was recorded)" in said
+    assert real_poe.told["switch"] == [("192.0.2.2", 38, True)]
