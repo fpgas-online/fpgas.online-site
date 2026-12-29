@@ -24,6 +24,14 @@ the job is queued, so at most one job per port waits. A job still queued when th
 "started" though nothing was sent: at the next start finish_interrupted() switches its port on (it is on: a known state)
 and records it FAILED. It counts as one of MAX_ATTEMPTS, so it errs towards fewer cycles, never more. Without the worker
 (any other caller, and the tests of the rules) a cycle runs where it is decided, as before.
+
+New with the worker: anything that ends the consumer's main thread ends the process with a cycle perhaps in its off
+(the worker is a daemon thread). The port then stays off until the first of: the consumer's restart (the unit's
+RestartSec, fpgas.online-infra roles/site/templates/fleet-consumer.service.j2), whose start runs finish_interrupted()
+before the worker starts; or poe's switch poller finishing the on that the cycle recorded before its off (owed.record;
+owed.FINISH_AFTER past its due time, polled every SWITCH_POLL_SECONDS). Longer only with a switch that does not answer
+(finish_interrupted()'s retries; the poller until owed.GIVE_UP_AFTER). A start sooner than RestartSec, a restart by
+hand or by a deploy, switches the port on at once.
 """
 
 import datetime
