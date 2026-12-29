@@ -26,12 +26,12 @@ and records it FAILED. It counts as one of MAX_ATTEMPTS, so it errs towards fewe
 (any other caller, and the tests of the rules) a cycle runs where it is decided, as before.
 
 New with the worker: anything that ends the consumer's main thread ends the process with a cycle perhaps in its off
-(the worker is a daemon thread). The port then stays off until the first of: the consumer's next start, which systemd
-makes RestartSec=10 s later (fpgas.online-infra, roles/site/templates/fleet-consumer.service.j2) and which runs
-finish_interrupted() before anything else; or poe's switch poller, which switches on the on that the cycle recorded
-before its off (snmp_switch.views._cycle, owed.record), owed.FINISH_AFTER (15 s) after it was due, polling every
-SWITCH_POLL_SECONDS (2 s): with the off of SNMP_SWITCH_ON_AFTER_OFF (10 s) about 25 to 27 s after the off. A switch that
-does not answer keeps it off longer: finish_interrupted() tries every RETRY_SECONDS, the poller until GIVE_UP_AFTER.
+(the worker is a daemon thread). The port then stays off until the first of: the consumer's restart (the unit's
+RestartSec, fpgas.online-infra roles/site/templates/fleet-consumer.service.j2), whose start runs finish_interrupted()
+before the worker starts; or poe's switch poller finishing the on that the cycle recorded before its off (owed.record;
+owed.FINISH_AFTER past its due time, polled every SWITCH_POLL_SECONDS). Longer only with a switch that does not answer
+(finish_interrupted()'s retries; the poller until owed.GIVE_UP_AFTER). A start sooner than RestartSec, a restart by
+hand or by a deploy, switches the port on at once.
 """
 
 import datetime
