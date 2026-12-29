@@ -162,11 +162,12 @@ def power_cycle_once(event):
                   switch, port, RESTART_SEEN_WITHIN)
         return None
 
-    record = SitePowerCycle.objects.create(machine=machine, event=event, switch=int(m["switch"]), port=int(m["port"]),
-                                           reason=WHY, at=timezone.now())
-    if _worker is not None:
-        _worker.submit(record.pk)
-        return record
+    with _queueing:  # written and queued as one step, to finish_interrupted()
+        record = SitePowerCycle.objects.create(machine=machine, event=event, switch=int(m["switch"]),
+                                               port=int(m["port"]), reason=WHY, at=timezone.now())
+        if _worker is not None:
+            _worker.submit(record.pk)
+            return record
     return _cycle(record)
 
 
@@ -202,6 +203,9 @@ def _cycle(record):
 
 _worker = None  # the consumer's Worker, once start_worker() has run
 _pending = set()  # ids of the SitePowerCycle records whose jobs wait or run in this process's worker
+# Held while power_cycle_once() writes a record and queues its job, and while finish_interrupted() reads the records
+# still "started": so it never takes one that is written but not yet queued for one a stop cut short.
+_queueing = threading.Lock()
 
 
 class Worker:
@@ -278,8 +282,10 @@ def finish_interrupted():
     from snmp_switch.switches import open_port, requested_port
 
     # a record whose job waits or runs in this process's worker is not one that was cut short
-    for record in SitePowerCycle.objects.filter(result=SitePowerCycle.STARTED).exclude(pk__in=set(_pending)) \
-            .select_related("machine"):
+    with _queueing:
+        records = list(SitePowerCycle.objects.filter(result=SitePowerCycle.STARTED).exclude(pk__in=set(_pending))
+                       .select_related("machine"))
+    for record in records:
         what = f"{record.machine.serial!r:.100} (switch {record.switch} port {record.port})"
         if timezone.now() - record.at > TOO_OLD:
             log.error("%s: the power cycle of %s was never finished; its port is left as it is", what, record.at)

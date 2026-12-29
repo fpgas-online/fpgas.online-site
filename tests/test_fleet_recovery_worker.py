@@ -50,6 +50,9 @@ def worker(monkeypatch):
     switch.worker = w
     yield switch
     switch.gate.set()
+    w.stop()  # its own, even where the test has put recovery._worker aside (a restart)
+    w.thread.join(WAIT)
+    assert not w.thread.is_alive(), "the worker did not stop"
 
 
 def idle(w):
@@ -149,7 +152,7 @@ def test_the_consumer_leaves_finishing_to_the_worker_while_it_runs(worker, monke
     assert asked == []
 
 
-def test_a_job_that_raises_is_logged_and_the_next_one_runs(worker, monkeypatch, caplog):
+def test_a_cycle_whose_switch_raises_stays_started_as_before_and_the_next_one_runs(worker, monkeypatch, caplog):
     first, second = machine("a1", "pi-sw2-p42"), machine("a2", "pi-sw2-p43")
     works = poe.cycle_port
 
@@ -159,7 +162,8 @@ def test_a_job_that_raises_is_logged_and_the_next_one_runs(worker, monkeypatch, 
 
     monkeypatch.setattr(poe, "cycle_port", broken)
     report(first, KEPT)
-    report(second, KEPT)
+    idle(worker.worker)  # the test database (sqlite in memory, shared cache) fails two writers at once instead of
+    report(second, KEPT)  # making one wait as a file does: the reports are not written while the worker writes
     idle(worker.worker)
     assert "the switch library broke" in caplog.text
     assert results(first) == ["started"]  # the port may be off: finish_interrupted() switches it on, as before
@@ -212,3 +216,25 @@ def test_trouble_outside_a_cycle_is_logged_and_the_worker_goes_on(worker, monkey
     report(second, KEPT)
     idle(worker.worker)
     assert results(second) == ["done"] and worker.cycled == [(2, 42), (2, 43)]
+
+
+def test_a_record_is_never_finished_in_the_moment_between_its_writing_and_its_queueing(worker, monkeypatch):
+    """finish_interrupted() in the worker must not take a record the consumer has just written but not yet queued for
+    a cut short one: the writing and the queueing are one step to it."""
+    m = machine("a1", "pi-sw2-p42")
+    port = Port("on")
+    monkeypatch.setattr(switches, "requested_port", port.asked.append)
+    monkeypatch.setattr(switches, "open_port", lambda ref: port)
+    real, finisher = worker.worker.submit, []
+
+    def submit(record_id):  # the worker's own 60 s turn comes in exactly then
+        finisher.append(threading.Thread(target=recovery.finish_interrupted))
+        finisher[0].start()
+        finisher[0].join(0.5)
+        real(record_id)
+
+    monkeypatch.setattr(worker.worker, "submit", submit)
+    report(m, KEPT)
+    finisher[0].join(WAIT)
+    idle(worker.worker)
+    assert port.sent == [] and results(m) == ["done"]
