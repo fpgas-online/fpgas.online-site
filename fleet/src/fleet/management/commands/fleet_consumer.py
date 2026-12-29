@@ -51,11 +51,17 @@ STAMPED_TOPICS = tuple((f"port/+/{topic}", qos) for topic, qos in TOPICS)
 
 
 def on_message(client, userdata, msg):
-    """One message to fleet.consumer.dispatch, with its retain flag (a stored copy replayed at subscribe)."""
-    try:
-        recovery.finish_interrupted()
-    except Exception:
-        log.exception("finishing an interrupted power cycle failed")
+    """One message to fleet.consumer.dispatch, with its retain flag (a stored copy replayed at subscribe). A power
+    cycle's switch work, and finishing one cut short, are the worker's (fleet.recovery.Worker); a worker that has
+    stopped stops the consumer, loudly: systemd starts it again, and finish_interrupted() at its start sees to the
+    ports."""
+    if recovery.worker_died():
+        raise SystemExit("the site's power cycle worker has stopped: the consumer stops too (see the log above)")
+    if not recovery.worker_runs():
+        try:
+            recovery.finish_interrupted()
+        except Exception:
+            log.exception("finishing an interrupted power cycle failed")
     try:
         handled = consumer.dispatch(msg.topic, msg.payload, retained=bool(msg.retain))
         log.debug("%.100r -> %s", msg.topic, handled)
@@ -75,6 +81,7 @@ class Command(BaseCommand):
                     f"roles/mqtt_credentials, infra pull request 388); {why} (issue 258)"
                 )
         recovery.finish_interrupted()
+        recovery.start_worker()
         topics = TOPICS + STAMPED_TOPICS if ports.port_prefix_on() else TOPICS
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=cfg["client_id"], clean_session=False)
         client.username_pw_set(cfg["username"], cfg["password"])

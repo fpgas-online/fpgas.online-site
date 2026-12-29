@@ -45,3 +45,17 @@ def _no_github(monkeypatch):
         raise requests.ConnectionError("tests do not reach the network")
 
     monkeypatch.setattr("management.e2e.requests.get", blocked)
+
+
+@pytest.fixture(autouse=True)
+def _no_recovery_worker(monkeypatch):
+    """Without the consumer's worker (fleet.recovery.Worker) a site power cycle runs where it is decided; a test that
+    starts one (tests/test_fleet_recovery_worker.py, or manage.py fleet_consumer) has it stopped at its end."""
+    from fleet import recovery
+
+    monkeypatch.setattr(recovery, "_worker", None)
+    monkeypatch.setattr(recovery, "_pending", set())
+    yield
+    if recovery._worker is not None:
+        recovery._worker.stop()
+        recovery._worker.thread.join(10)

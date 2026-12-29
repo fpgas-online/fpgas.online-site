@@ -12,15 +12,30 @@ nothing asks again when the hold ends, so the board stays failed until somebody 
 
 Each one is kept as a SitePowerCycle, written before the port is touched. That record, not the Pi's reports, says
 whether it was done already.
+
+In the consumer (manage.py fleet_consumer) the switch work runs in a thread of its own, the Worker (site issue 297): a
+cycle's off lasts SNMP_SWITCH_ON_AFTER_OFF where poe's finisher runs, and the consumer handles no message while it
+waits. Only where the cycle runs changes. Everything that decides it, and the record, stays in the consumer thread and
+in the order it had. The worker runs its jobs one at a time, so two cycles never run at once, and it also runs
+finish_interrupted(), so that never switches on a port in the middle of a cycle's off. Just before the cut the worker
+checks the switch-off file and the holds again: a person who puts either down while a job waits sees no cut after it.
+What bounds its queue is the rule of one site power cycle per port in RESTART_SEEN_WITHIN: the record is written before
+the job is queued, so at most one job per port waits. A job still queued when the consumer stops has a record that says
+"started" though nothing was sent: at the next start finish_interrupted() switches its port on (it is on: a known state)
+and records it FAILED. It counts as one of MAX_ATTEMPTS, so it errs towards fewer cycles, never more. Without the worker
+(any other caller, and the tests of the rules) a cycle runs where it is decided, as before.
 """
 
 import datetime
 import logging
 import os
+import queue
 import re
+import threading
 import time
 
 from django.conf import settings
+from django.db import close_old_connections
 from django.utils import timezone
 
 from . import services
@@ -147,12 +162,33 @@ def power_cycle_once(event):
                   switch, port, RESTART_SEEN_WITHIN)
         return None
 
+    record = SitePowerCycle.objects.create(machine=machine, event=event, switch=int(m["switch"]), port=int(m["port"]),
+                                           reason=WHY, at=timezone.now())
+    if _worker is not None:
+        _worker.submit(record.pk)
+        return record
+    return _cycle(record)
+
+
+def _cycle(record):
+    """The switch work of a power cycle that was decided and recorded: in the worker, or where it was decided."""
+    machine = record.machine
+    who = f"{machine.serial!r:.100} ({machine.hostname!r:.100})"  # as the messages gave them
+    # Again, at the cut: a job may have waited behind other cycles (in the worker), and a person who put the file
+    # down, or held a board, meanwhile means it. Where it was decided a moment ago these find what they found then.
+    if switched_off():
+        log.error("%s: %s, but %s was put down while it waited: nothing was sent to its switch", who, WHY,
+                  settings.FLEET_NO_POWER_CYCLE_FILE)
+        return _finish(record, SitePowerCycle.NOT_SENT)
+    hold = next(filter(None, services.held([machine.pk]).get(machine.pk, ())), None)
+    if hold is not None:
+        log.error("%s: %s, but its board was held while it waited: nothing was sent to its switch: %s", who, WHY, hold)
+        return _finish(record, SitePowerCycle.NOT_SENT)
+
     # the fpgas-online-poe package (pibfpgas.checks E002)
     from snmp_switch.switches import PoeConfigError, PoeNotABoardPort, PoeRequestError
     from snmp_switch.views import CycleHeld, cycle_port
 
-    record = SitePowerCycle.objects.create(machine=machine, event=event, switch=int(m["switch"]), port=int(m["port"]),
-                                           reason=WHY, at=timezone.now())
     try:
         cycle_port(record.switch, record.port, WHY)
     except (CycleHeld, PoeConfigError, PoeNotABoardPort, PoeRequestError):
@@ -162,6 +198,70 @@ def power_cycle_once(event):
         log.exception("%s: %s, and the power cycle failed", who, WHY)
         return record
     return _finish(record, SitePowerCycle.DONE)
+
+
+_worker = None  # the consumer's Worker, once start_worker() has run
+_pending = set()  # ids of the SitePowerCycle records whose jobs wait or run in this process's worker
+
+
+class Worker:
+    """One thread that runs the switch work of the site's power cycles, one job at a time, and finish_interrupted()
+    between them and at least once every RETRY_SECONDS. A job that raises is logged and the next one runs. Anything
+    that ends the thread itself stops the consumer (fleet_consumer.on_message asks alive())."""
+
+    _STOP = object()
+
+    def __init__(self):
+        self.jobs = queue.Queue()
+        self.thread = threading.Thread(target=self._run, name="fleet-recovery", daemon=True)
+
+    def submit(self, record_id):
+        _pending.add(record_id)
+        self.jobs.put(record_id)
+
+    def stop(self):
+        self.jobs.put(self._STOP)
+
+    def alive(self):
+        return self.thread.is_alive()
+
+    def _run(self):
+        while True:
+            try:
+                job = self.jobs.get(timeout=RETRY_SECONDS)
+            except queue.Empty:
+                job = None
+            try:
+                if job is self._STOP:
+                    return
+                if job is not None:
+                    try:
+                        _cycle(SitePowerCycle.objects.select_related("machine").get(pk=job))
+                    finally:
+                        _pending.discard(job)
+                finish_interrupted()
+            except Exception:
+                log.exception("the site's power cycle worker: a job failed; it goes on with the next one")
+            finally:
+                close_old_connections()  # its connection is its own: a broken one is not kept for the next job
+                if job is not None:
+                    self.jobs.task_done()
+
+
+def start_worker():
+    """Start the consumer's Worker: from then on power_cycle_once() queues the switch work for it."""
+    global _worker
+    _worker = Worker()
+    _worker.thread.start()
+    return _worker
+
+
+def worker_runs():
+    return _worker is not None
+
+
+def worker_died():
+    return _worker is not None and not _worker.alive()
 
 
 _next_try = 0.0  # time.monotonic()
@@ -177,7 +277,9 @@ def finish_interrupted():
     _next_try = time.monotonic() + RETRY_SECONDS
     from snmp_switch.switches import open_port, requested_port
 
-    for record in SitePowerCycle.objects.filter(result=SitePowerCycle.STARTED).select_related("machine"):
+    # a record whose job waits or runs in this process's worker is not one that was cut short
+    for record in SitePowerCycle.objects.filter(result=SitePowerCycle.STARTED).exclude(pk__in=set(_pending)) \
+            .select_related("machine"):
         what = f"{record.machine.serial!r:.100} (switch {record.switch} port {record.port})"
         if timezone.now() - record.at > TOO_OLD:
             log.error("%s: the power cycle of %s was never finished; its port is left as it is", what, record.at)
