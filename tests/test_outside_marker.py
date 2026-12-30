@@ -30,6 +30,16 @@ def test_the_older_name_lookups_are_refused_too(_no_outside_fetch):
     assert socket.gethostbyname("localhost")  # allowed
 
 
+def test_a_reverse_lookup_of_another_address_is_refused_too(_no_outside_fetch):
+    """socket.gethostbyaddr asks a name server about an address: another host, unless the address is this machine's
+    (site issue 376)."""
+    with pytest.raises(OutsideFetch):
+        socket.gethostbyaddr("192.0.2.1")
+    assert _no_outside_fetch == ["192.0.2.1"]
+    _no_outside_fetch.clear()
+    assert socket.gethostbyaddr("127.0.0.1")  # allowed
+
+
 def test_a_connection_to_another_address_is_refused_and_recorded(_no_outside_fetch):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -56,6 +66,14 @@ def test_this_machine_is_not_another_host():
     for host in ("example.org", "tinytapeout.com", "docs.fpgas.online", "192.0.2.1", "10.21.2.21"):
         assert not is_local(host), host
     socket.getaddrinfo("localhost", 80)  # allowed: no refusal
+
+
+def test_this_machines_own_name_is_this_machine(_no_outside_fetch):
+    """socket.getfqdn() reverse-looks-up this machine's own name (the switch page's _gateway_names calls it): that
+    name is this machine, not another host (site issue 376)."""
+    assert is_local(socket.gethostname()) and is_local(socket.gethostname().upper())
+    socket.getfqdn()  # allowed: no refusal
+    assert _no_outside_fetch == []
 
 
 @pytest.mark.parametrize("path, name", [

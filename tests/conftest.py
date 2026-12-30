@@ -9,11 +9,18 @@ class OutsideFetch(AssertionError):
     """A test without @pytest.mark.outside tried to reach another host (site issue 366)."""
 
 
+# This machine's own host name, read before any test runs (gethostname asks the kernel, not a name server).
+OWN_NAME = socket.gethostname().lower()
+
+
 def is_local(host):
-    """Whether a name or address is this machine's own: a test may reach it without the marker."""
+    """Whether a name or address is this machine's own: a test may reach it without the marker. Its own host name is
+    one: socket.getfqdn() reverse-looks it up (site issue 376)."""
     if isinstance(host, bytes):
         host = host.decode()
     if host in (None, "", "localhost") or str(host).endswith(".localhost"):
+        return True
+    if str(host).lower() == OWN_NAME:
         return True
     try:
         return ipaddress.ip_address(str(host).split("%")[0]).is_loopback
@@ -35,17 +42,19 @@ def _no_outside_fetch(request, monkeypatch):
     at its end if it tried (tests/test_outside_marker.py). A marked test is left alone: it runs only in the
     outside-links workflow.
 
-    What it sees: socket.getaddrinfo (so urllib, requests and asyncio lookups), socket.gethostbyname and
-    gethostbyname_ex, and connect/connect_ex of an IPv4 or IPv6 socket (so a connection to an address with no lookup).
-    What it does not see: UDP sendto, a name bound with `from socket import getaddrinfo` before this fixture runs,
-    a subprocess (curl, ping, uv), and anything done at collection or in a module- or session-scoped fixture
-    (tests/test_packaging.py's uv build is one: see its wheel_names)."""
+    What it sees: socket.getaddrinfo (so urllib, requests and asyncio lookups), socket.gethostbyname,
+    gethostbyname_ex and gethostbyaddr, and connect/connect_ex of an IPv4 or IPv6 socket (so a connection to an address
+    with no lookup).
+    What it does not see (site issue 376): UDP sendto, a name bound with `from socket import getaddrinfo` before this
+    fixture runs, a raw `_socket.socket`, a subprocess (curl, ping, uv), and anything done at collection or in a
+    module- or session-scoped fixture (tests/test_packaging.py's uv build is one: see its wheel_names). A test that
+    reaches another host one of these ways is not failed by this fixture."""
     tried = []
     if request.node.get_closest_marker("outside"):
         yield tried
         return
     real_getaddrinfo, real_connect, real_connect_ex = socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex
-    real_byname, real_byname_ex = socket.gethostbyname, socket.gethostbyname_ex
+    real_byname, real_byname_ex, real_byaddr = socket.gethostbyname, socket.gethostbyname_ex, socket.gethostbyaddr
 
     def refuse(host):
         tried.append(host if not isinstance(host, bytes) else host.decode())
@@ -73,6 +82,7 @@ def _no_outside_fetch(request, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     monkeypatch.setattr(socket, "gethostbyname", byname(real_byname))
     monkeypatch.setattr(socket, "gethostbyname_ex", byname(real_byname_ex))
+    monkeypatch.setattr(socket, "gethostbyaddr", byname(real_byaddr))
     monkeypatch.setattr(socket.socket, "connect", checked(real_connect))
     monkeypatch.setattr(socket.socket, "connect_ex", checked(real_connect_ex))
     yield tried
