@@ -38,8 +38,8 @@ def wheel_names(tmp_path_factory):
     downloaded wheels from the cache it keeps. The suite's guard against other hosts
     (tests/conftest.py) cannot see this, as the build runs in a subprocess.
 
-    It stays in every pull request's test job all the same (site issue 376). That job's `uv sync` needs the
-    same two hosts before any test runs, so moving the build out would not free the job from them. And a
+    It stays in every pull request's test job all the same (site issue 376). That job's `uv sync` downloads
+    from the same package index before any test runs, so moving the build out would not free the job from it. And a
     broken package discovery config would ship a wheel without an app: a pull request is where that should
     fail."""
     if shutil.which("uv") is None:  # pragma: no cover - uv is how the suite is run
