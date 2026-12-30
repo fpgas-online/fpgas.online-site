@@ -21,8 +21,11 @@ def place(request):
 
 
 # The management section's pages, in the navigation's order, each by the first of its url names this host has: the
-# Pis are /fleet/ where the host has the fleet pages, else /management/fpgas/ (tinytapeout.fpgas.online).
-NAV = (("Management", ("management-index",)), ("Raspberry Pis", ("fleet-list", "management-fpgas")),
+# Pis are /fleet/ where the host has the fleet pages, else /management/fpgas/ (tinytapeout.fpgas.online). First, the way
+# back to the boards' list (site issue 252), where the host has /fpgas/: tinytapeout.fpgas.online's own header has its
+# "Boards" already, so it is left out there.
+NAV = (("Boards", ("fpgas-index",)), ("Management", ("management-index",)),
+       ("Raspberry Pis", ("fleet-list", "management-fpgas")),
        ("Switch ports", ("management-switches",)), ("Visitor stats", ("management-stats",)))
 
 
@@ -37,9 +40,10 @@ def _url(request, names):
 
 def nav(request):
     """`management_nav`: [(title, url, current)] of the management pages this host has (site #131: one navigation,
-    the same names everywhere). A page is current when it is the one asked for, or a page below it (a Pi's own page
-    /fleet/<serial>/ is under Raspberry Pis); the landing only for itself."""
+    the same names everywhere). The current page is the link with the longest address that the page's address
+    begins with: the page asked for, or the one it is below (a Pi's own page /fleet/<serial>/ is under Raspberry Pis,
+    /management/switches/ is not under Management)."""
     links = [(title, url) for title, names in NAV if (url := _url(request, names))]
     path = request.path
-    return {"management_nav": [(title, url, path == url or (url != links[0][1] and path.startswith(url)))
-                               for title, url in links] if links else []}
+    current = max((url for _, url in links if path.startswith(url)), key=len, default=None)
+    return {"management_nav": [(title, url, url == current) for title, url in links]}
