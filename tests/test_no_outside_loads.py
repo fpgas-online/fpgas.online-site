@@ -6,7 +6,7 @@ reads every template and style sheet the site ships and fails on any load from a
 href> that is not an ordinary link, an <iframe src>, an image's or a media element's src, srcset or poster, an <object
 data>, an @import or a url(), quoted or not; and an address a data attribute gives one of our scripts to load. It
 reads our own scripts too, for an outside address written into an import(), a fetch(), a WebSocket or the like, or set
-as an element's src (site issue 265). A link a visitor follows (<a href>) is not a load. A URL on the site's own name
+as an element's src, in a script file or a template's inline <script> (site issue 265). A link a visitor follows (<a href>) is not a load. A URL on the site's own name
 ({{ domain_name }}) is ours. What a script builds while it runs (an address it reads from a reply) is not seen here."""
 
 import base64
@@ -18,30 +18,32 @@ ROOT = Path(__file__).resolve().parent.parent
 VIDEOJS = ROOT / "pibfpgas/src/pibfpgas/static/videojs/8.4.0"
 # A URL with a host: http://x, https://x or //x, then the host. A host ends at a quote, a space, ")" or ">".
 HOSTED = r"(?:https?:)?//(?P<host>[^/\"'\s)>]+)"
+EQ = r"\s*=\s*"  # an attribute's "=", with or without spaces (the review of site PR 373)
 Q = r"[\"']?"  # an attribute's value, quoted or not (site issue 265)
 # The URL a srcset names, among the candidates "url width, url width": any of them.
 IN_SRCSET = r"[\"']?(?:[^\"'>]*?[\s,])?"
 LOADS = [
-    re.compile(r"<script\b[^>]*\bsrc=" + Q + HOSTED, re.I),
-    re.compile(r"<iframe\b[^>]*\bsrc=" + Q + HOSTED, re.I),
-    re.compile(r"<(?:img|source|video|audio|embed|track|input)\b[^>]*\bsrc=" + Q + HOSTED, re.I),
-    re.compile(r"<(?:img|source)\b[^>]*\bsrcset=" + IN_SRCSET + HOSTED, re.I),
-    re.compile(r"<video\b[^>]*\bposter=" + Q + HOSTED, re.I),
-    re.compile(r"<object\b[^>]*\bdata=" + Q + HOSTED, re.I),
-    re.compile(r"<link\b(?![^>]*\brel=[\"']?(?:canonical|alternate)\b)[^>]*\bhref=" + Q + HOSTED, re.I),
+    re.compile(r"<script\b[^>]*\bsrc" + EQ + Q + HOSTED, re.I),
+    re.compile(r"<iframe\b[^>]*\bsrc" + EQ + Q + HOSTED, re.I),
+    re.compile(r"<(?:img|source|video|audio|embed|track|input)\b[^>]*\bsrc" + EQ + Q + HOSTED, re.I),
+    re.compile(r"<(?:img|source)\b[^>]*\bsrcset" + EQ + IN_SRCSET + HOSTED, re.I),
+    re.compile(r"<video\b[^>]*\bposter" + EQ + Q + HOSTED, re.I),
+    re.compile(r"<object\b[^>]*\bdata" + EQ + Q + HOSTED, re.I),
+    re.compile(r"<link\b(?![^>]*\brel\s*=\s*[\"']?(?:canonical|alternate)\b)[^>]*\bhref" + EQ + Q + HOSTED, re.I),
     re.compile(r"@import\s+(?:url\()?[\"']?" + HOSTED, re.I),
     re.compile(r"url\(\s*[\"']?" + HOSTED, re.I),
     # an address the page gives one of our scripts, which fetches, imports or frames it (board.js, whep-live.js ...)
-    re.compile(r"\bdata-[\w-]*(?:js|src|url|base)=" + Q + HOSTED, re.I),
+    re.compile(r"\bdata-[\w-]*(?:js|src|url|base)" + EQ + Q + HOSTED, re.I),
 ]
 # Our scripts: an outside address written where it loads something. An address the script is given (a data
-# attribute, a variable) is checked where the page writes it. The vendored player is pinned by its hash instead.
+# attribute, a variable) is checked where the page writes it. The vendored video.js is pinned by its hash
+# instead; videojs-contrib-media-sources.js, vendored and loaded by no page, is read like ours.
 JS_HOSTED = r"(?:https?:|wss?:)?//(?P<host>[^/\"'`\s)>]+)"
 JS_Q = r"[\"'`]"
 SCRIPT_LOADS = [
-    re.compile(r"\b(?:import|fetch|WebSocket|EventSource|Worker|SharedWorker|sendBeacon)\s*\(\s*" + JS_Q + JS_HOSTED),
-    re.compile(r"\.(?:src|srcset|poster|data)\s*=\s*" + JS_Q + JS_HOSTED),
-    re.compile(r"\bsetAttribute\(\s*" + JS_Q + r"(?:src|srcset|poster|data|href)" + JS_Q + r"\s*,\s*" + JS_Q + JS_HOSTED),
+    re.compile(r"\b(?:import|fetch|WebSocket|EventSource|Worker|SharedWorker|sendBeacon)\s*\(\s*" + JS_Q + JS_HOSTED, re.I),
+    re.compile(r"\.(?:src|srcset|poster|data)\s*=\s*" + JS_Q + JS_HOSTED, re.I),
+    re.compile(r"\bsetAttribute\(\s*" + JS_Q + r"(?:src|srcset|poster|data|href)" + JS_Q + r"\s*,\s*" + JS_Q + JS_HOSTED, re.I),
 ]
 
 def shipped():
@@ -52,10 +54,15 @@ def shipped():
 
 
 def scripts():
-    """Every script of every app that is ours: not the vendored video.js."""
+    """Every script file of every app but the vendored video.js. A template's inline scripts: inline_scripts()."""
     files = [p for p in ROOT.glob("*/src/*/static/**/*.js") if VIDEOJS not in p.parents]
     assert len(files) > 10, files  # the glob must find the apps' scripts, else this test checks nothing
     return files
+
+
+def inline_scripts(html):
+    """The text of every <script> block a template carries in itself (not one it names with src)."""
+    return re.findall(r"<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>", html, re.I | re.S)
 
 
 def script_loads(text):
@@ -87,7 +94,10 @@ def test_the_check_sees_each_kind_of_load():
                  '<input type="image" src="https://x.example/b.png">',
                  # the addresses our scripts load from, given them by the page
                  '<div data-commander-js="https://x.example/c.js">', '<div data-whep-url=//x.example/whep>',
-                 '<div data-api-base="https://x.example/api">', '<div data-src="https://x.example/shell">'):
+                 '<div data-api-base="https://x.example/api">', '<div data-src="https://x.example/shell">',
+                 # spaces around "=" (the review of site PR 373)
+                 '<img src = "https://x.example/a.png">', '<script src ="https://x.example/a.js"></script>',
+                 '<link rel="stylesheet" href= "//x.example/a.css">', '<img srcset = "https://x.example/a.png 2x">'):
         assert outside_loads(line), line
     for line in ('<a href="https://github.com/fpgas-online">GitHub</a>', '<script src="/static/js/a.js"></script>',
                  '<iframe src="https://{{ domain_name }}/wssh/"></iframe>', 'src: url("fonts/r.woff2");',
@@ -104,7 +114,7 @@ def test_the_check_sees_each_load_our_javascript_makes():
                  'new WebSocket("wss://x.example/ws")', 'new EventSource("https://x.example/e")',
                  'new Worker("https://x.example/w.js")', 'navigator.sendBeacon("https://x.example/b", d)',
                  's.src = "https://x.example/a.js"', "img.src='//x.example/a.png'",
-                 'el.setAttribute("src", "https://x.example/a.js")'):
+                 'el.setAttribute("src", "https://x.example/a.js")', 'el.src="HTTPS://x.example/a.js"'):
         assert script_loads(line), line
     for line in ('import(d.commanderJs)', "fetch('/snmp/toggle', {})", 'fetch(api + "/designs")',
                  'new WebSocket(url)', 'frame.src = shellPanel.dataset.src', 'img.src = poster',
@@ -115,6 +125,19 @@ def test_the_check_sees_each_load_our_javascript_makes():
 def test_no_script_of_ours_loads_from_another_host():
     found = {str(p.relative_to(ROOT)): loads for p in scripts() if (loads := script_loads(p.read_text()))}
     assert found == {}
+
+
+def test_no_inline_script_in_a_template_loads_from_another_host():
+    """The <script> blocks a template carries are our scripts too (the review of site PR 373)."""
+    found = {str(p.relative_to(ROOT)): loads for p in shipped() if p.suffix == ".html"
+             if (loads := [x for block in inline_scripts(p.read_text()) for x in script_loads(block)])}
+    assert found == {}
+
+
+def test_the_check_reads_a_templates_inline_scripts():
+    page = '<p>x</p><script>\n  fetch("https://x.example/y")\n</script><script src="/static/a.js"></script>'
+    assert [x for block in inline_scripts(page) for x in script_loads(block)]
+    assert not [x for block in inline_scripts('<script>fetch("/y")</script>') for x in script_loads(block)]
 
 
 def sri(path):
