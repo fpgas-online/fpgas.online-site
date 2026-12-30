@@ -27,13 +27,15 @@ def decide(result, open_issue):
 
 
 def gh(*args):
+    # stdout only: gh's stderr (why it failed) goes to the job's log
     return subprocess.run(["gh", *args, "--repo", os.environ["GITHUB_REPOSITORY"]], check=True,
-                          capture_output=True, text=True).stdout
+                          stdout=subprocess.PIPE, text=True).stdout
 
 
 def open_issue():
-    found = json.loads(gh("issue", "list", "--state", "open", "--search", f'in:title "{TITLE}"',
-                          "--json", "number,title", "--limit", "100"))
+    # the plain list, not --search: the search index lags, and a second run soon after the first would miss the issue
+    # the first opened, and open another
+    found = json.loads(gh("issue", "list", "--state", "open", "--json", "number,title", "--limit", "1000"))
     numbers = [issue["number"] for issue in found if issue["title"] == TITLE]
     if len(numbers) > 1:
         raise SystemExit(f"more than one open alarm issue: {numbers}: close all but one by hand")

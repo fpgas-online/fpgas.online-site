@@ -20,6 +20,16 @@ def test_a_name_lookup_for_another_host_is_refused_and_recorded(_no_outside_fetc
     _no_outside_fetch.clear()  # the refusal was this test's point: its own teardown is not to fail it
 
 
+def test_the_older_name_lookups_are_refused_too(_no_outside_fetch):
+    with pytest.raises(OutsideFetch):
+        socket.gethostbyname("example.org")
+    with pytest.raises(OutsideFetch):
+        socket.gethostbyname_ex("example.org")
+    assert _no_outside_fetch == ["example.org", "example.org"]
+    _no_outside_fetch.clear()
+    assert socket.gethostbyname("localhost")  # allowed
+
+
 def test_a_connection_to_another_address_is_refused_and_recorded(_no_outside_fetch):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:

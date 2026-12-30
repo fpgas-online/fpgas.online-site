@@ -22,9 +22,11 @@ on:
       - management/src/management/check_docs.py
       - management/src/management/check_groups.py
       - management/src/management/templates/**
+      - management/src/management/views/**
       - tests/test_tt_links.py
       - tests/test_board_page_links.py
       - tests/test_management_check_docs.py
+      - tests/test_management_fpgas.py
       - tests/conftest.py
       - pyproject.toml
       - .github/outside_alarm.py

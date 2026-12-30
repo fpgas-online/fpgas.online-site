@@ -33,12 +33,18 @@ def fail_on_outside(tried):
 def _no_outside_fetch(request, monkeypatch):
     """Every test without @pytest.mark.outside has name lookups and connections to other hosts refused, and is failed
     at its end if it tried (tests/test_outside_marker.py). A marked test is left alone: it runs only in the
-    outside-links workflow."""
+    outside-links workflow.
+
+    What it sees: socket.getaddrinfo (so urllib, requests and asyncio lookups), socket.gethostbyname and
+    gethostbyname_ex, and connect/connect_ex of an IPv4 or IPv6 socket (so a connection to an address with no lookup).
+    What it does not see: UDP sendto, a name bound with `from socket import getaddrinfo` before this fixture runs,
+    a subprocess (curl, ping, uv), and anything done at collection or in a module- or session-scoped fixture."""
     tried = []
     if request.node.get_closest_marker("outside"):
         yield tried
         return
     real_getaddrinfo, real_connect, real_connect_ex = socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex
+    real_byname, real_byname_ex = socket.gethostbyname, socket.gethostbyname_ex
 
     def refuse(host):
         tried.append(host if not isinstance(host, bytes) else host.decode())
@@ -49,6 +55,13 @@ def _no_outside_fetch(request, monkeypatch):
             refuse(host)
         return real_getaddrinfo(host, *args, **kwargs)
 
+    def byname(real):
+        def lookup(host):
+            if not is_local(host):
+                refuse(host)
+            return real(host)
+        return lookup
+
     def checked(real):
         def connect(sock, address):
             if sock.family in (socket.AF_INET, socket.AF_INET6) and not is_local(address[0]):
@@ -57,6 +70,8 @@ def _no_outside_fetch(request, monkeypatch):
         return connect
 
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket, "gethostbyname", byname(real_byname))
+    monkeypatch.setattr(socket, "gethostbyname_ex", byname(real_byname_ex))
     monkeypatch.setattr(socket.socket, "connect", checked(real_connect))
     monkeypatch.setattr(socket.socket, "connect_ex", checked(real_connect_ex))
     yield tried
