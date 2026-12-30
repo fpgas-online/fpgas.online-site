@@ -38,7 +38,8 @@ def _no_outside_fetch(request, monkeypatch):
     What it sees: socket.getaddrinfo (so urllib, requests and asyncio lookups), socket.gethostbyname and
     gethostbyname_ex, and connect/connect_ex of an IPv4 or IPv6 socket (so a connection to an address with no lookup).
     What it does not see: UDP sendto, a name bound with `from socket import getaddrinfo` before this fixture runs,
-    a subprocess (curl, ping, uv), and anything done at collection or in a module- or session-scoped fixture."""
+    a subprocess (curl, ping, uv), and anything done at collection or in a module- or session-scoped fixture
+    (tests/test_packaging.py's uv build is one: see its wheel_names)."""
     tried = []
     if request.node.get_closest_marker("outside"):
         yield tried
