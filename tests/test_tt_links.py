@@ -16,6 +16,7 @@ LINKED = {link["url"] for section in SECTIONS for link in section["links"]} | {
 PAGES = sorted(url for url in LINKED if url.startswith(("https://tinytapeout.com/", DOCS)))
 
 
+@pytest.mark.outside
 @pytest.mark.parametrize("url", PAGES)
 def test_every_documentation_page_linked_exists(url):
     request = urllib.request.Request(url, headers={"User-Agent": "fpgas.online-site tests"})

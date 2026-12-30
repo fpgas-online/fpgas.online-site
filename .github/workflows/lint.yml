@@ -28,4 +28,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       # --locked: stop when uv.lock is not up to date, rather than test versions that no file names
       - run: uv sync --locked --group dev
-      - run: uv run pytest -v
+      # Not the tests that read pages of other hosts: a slow or flaky outside site would fail any PR, whatever it
+      # changes (site issue 366). The outside-links workflow runs those; a test that reaches another host without
+      # the marker fails here (tests/conftest.py).
+      - run: uv run pytest -v -m "not outside"
