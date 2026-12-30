@@ -15,6 +15,12 @@ What this asks of every page with a player:
 
 The players take their source from data-setup, never a ``<source>`` child (tests/test_hls_source.py): a ``<video>`` with
 nothing to select gives Chrome's native HLS nothing to take before the later video.js sets the source itself.
+
+The last check reads text, not code: a script that names ``videojs`` and also ``DOMContentLoaded`` passes, wherever its
+call is; and a script that reads a player (``el.player``, ``videojs.getPlayer``) without naming ``videojs`` is not
+looked at. The players themselves now exist a little later than before: video.js sets them up from a timer it arms when
+it runs, so after the other deferred scripts. Every script of ours reads a player lazily (from DOMContentLoaded, an
+event or a click) and copes with none; a new one that reads it at its top level must not rely on it being there.
 """
 
 import pathlib
