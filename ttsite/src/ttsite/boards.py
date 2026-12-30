@@ -117,9 +117,8 @@ def _ago(moment):
 
 
 def kind_of(board):
-    """(kind, reason) of a board a boot check reported: what its `chip` says. The variant is not asked: the
-    check gives every Raspberry Pi USB device the variant `tt-fpga` before it has read anything
-    (fpgas.online-test-designs issue #124)."""
+    """(kind, reason) of a board a boot check reported: what its `chip` says, the board's own word. The variant is
+    not asked: what the page offers follows the board's `chip`."""
     identity = board.get("identity", {})
     chip = _said(identity, "chip").lower()
     if chip == FPGA:
