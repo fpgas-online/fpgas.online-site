@@ -12,8 +12,13 @@
  *    behind it is measured, on a test pipeline, by the "latency" job of
  *    fpgas.online-cam's CI), HLS player hidden and paused. A "rewind"
  *    button swaps to...
- *  - rewind: the video.js liveui player with its seekable DVR window
- *    (~5 s behind live). A "live" button swaps back.
+ *  - rewind: the video.js liveui player, which can seek back within the
+ *    HLS playlist (as long as the stream server's hls_playlist_length,
+ *    fpgas.online-infra roles/stream_server pib.conf.j2) and plays further
+ *    behind the camera than the live view: video.js starts three target
+ *    durations behind the newest fragment (pib.conf.j2 says why its
+ *    hls_fragment is what it is), and the same "latency" job measures this
+ *    leg too, on a test pipeline. A "live" button swaps back.
  *
  * If WHEP never delivers a track (mediamtx not deployed, UDP+TCP media
  * port unreachable, codec unsupported) the HLS player simply stays -- the
