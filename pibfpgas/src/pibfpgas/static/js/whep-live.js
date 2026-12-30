@@ -9,7 +9,7 @@
  * video.js HLS player:
  *
  *  - live (default): WHEP video visible (at the camera's live edge; how far
- *    behind the camera it is, is measured by the "latency" job of
+ *    behind it is measured, on a test pipeline, by the "latency" job of
  *    fpgas.online-cam's CI), HLS player hidden and paused. A "rewind"
  *    button swaps to...
  *  - rewind: the video.js liveui player with its seekable DVR window
