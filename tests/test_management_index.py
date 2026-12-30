@@ -94,7 +94,10 @@ def test_every_management_page_extends_one_base_that_owns_the_header():
 
 
 
-NAV = [("/management/", "Management"), ("/fleet/", "Raspberry Pis"), ("/management/switches/", "Switch ports")]
+# The boards' list first (site issue 252: "The full results" and "Details of its Raspberry Pi" lead here from a board's
+# page, and the navigation had no way back). tinytapeout.fpgas.online's own header has its "Boards" already.
+NAV = [("/fpgas/", "Boards"), ("/management/", "Management"), ("/fleet/", "Raspberry Pis"),
+       ("/management/switches/", "Switch ports")]
 
 
 def _navs(html):
