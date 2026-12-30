@@ -31,6 +31,7 @@ def test_every_link_a_page_shows_has_a_text_and_an_https_address(settings, kind,
     assert any("tinytapeout.fpgas.online" in url for _, url in shown) == (kind == "tt" and tt_host != "")
 
 
+@pytest.mark.outside
 @pytest.mark.parametrize("url", DOCS_PAGES)
 def test_every_docs_page_linked_is_served(url):
     # Read the Docs refuses Python's default user agent (403): name this test

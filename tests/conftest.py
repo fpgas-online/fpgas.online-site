@@ -1,5 +1,66 @@
+import ipaddress
+import socket
+
 import pytest
 from django.core.cache import caches
+
+
+class OutsideFetch(AssertionError):
+    """A test without @pytest.mark.outside tried to reach another host (site issue 366)."""
+
+
+def is_local(host):
+    """Whether a name or address is this machine's own: a test may reach it without the marker."""
+    if isinstance(host, bytes):
+        host = host.decode()
+    if host in (None, "", "localhost") or str(host).endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(str(host).split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def fail_on_outside(tried):
+    """Fail a test that tried to reach another host, whatever the code it ran did with the refusal."""
+    if tried:
+        pytest.fail(f"this test reached for {', '.join(tried)} without @pytest.mark.outside: mark it, so that it runs "
+                    "in the outside-links workflow and not in the pull request's test job (site issue 366)",
+                    pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_outside_fetch(request, monkeypatch):
+    """Every test without @pytest.mark.outside has name lookups and connections to other hosts refused, and is failed
+    at its end if it tried (tests/test_outside_marker.py). A marked test is left alone: it runs only in the
+    outside-links workflow."""
+    tried = []
+    if request.node.get_closest_marker("outside"):
+        yield tried
+        return
+    real_getaddrinfo, real_connect, real_connect_ex = socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex
+
+    def refuse(host):
+        tried.append(host if not isinstance(host, bytes) else host.decode())
+        raise OutsideFetch(f"{host}: tests without @pytest.mark.outside do not reach other hosts (site issue 366)")
+
+    def getaddrinfo(host, *args, **kwargs):
+        if not is_local(host):
+            refuse(host)
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    def checked(real):
+        def connect(sock, address):
+            if sock.family in (socket.AF_INET, socket.AF_INET6) and not is_local(address[0]):
+                refuse(address[0])
+            return real(sock, address)
+        return connect
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket.socket, "connect", checked(real_connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", checked(real_connect_ex))
+    yield tried
+    fail_on_outside(tried)
 
 
 @pytest.fixture(autouse=True)

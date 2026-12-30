@@ -1,0 +1,70 @@
+name: outside links
+
+# The tests that read pages of other hosts the site links (marked `outside`: tinytapeout.com and docs.fpgas.online
+# today), out of the pull request's test job (lint.yml) so that a slow or flaky outside site does not fail a PR that
+# changed nothing it reads (site issue 366). They run here: on each push to main, once a day, and on a pull request
+# that changes what they read. The same requests as before, once per run: no retries, and the client name the tests
+# themselves send.
+#
+# A failed run on main (push or schedule) opens one issue in this repository, comments on it while it stays open, and
+# closes it when a run passes (.github/outside_alarm.py). A pull request's run only shows on the pull request. Nothing
+# is filed or sent anywhere else.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 19 * * *"
+  pull_request:
+    paths:
+      - ttsite/src/ttsite/docs_links.py
+      - pibfpgas/src/pibfpgas/pis.py
+      - management/src/management/check_docs.py
+      - management/src/management/check_groups.py
+      - management/src/management/templates/**
+      - tests/test_tt_links.py
+      - tests/test_board_page_links.py
+      - tests/test_management_check_docs.py
+      - tests/conftest.py
+      - pyproject.toml
+      - .github/outside_alarm.py
+      - .github/workflows/outside-links.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -v -m outside
+
+  alarm:
+    needs: links
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      # two runs at once could each open the issue
+      group: outside-links-alarm
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+      - name: Open, comment on or close the alarm issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.links.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: uv run --no-project python .github/outside_alarm.py "$RESULT" "$RUN_URL"

@@ -62,3 +62,7 @@ namespaces = false
 DJANGO_SETTINGS_MODULE = "pib.settings"
 testpaths = ["tests"]
 pythonpath = ["."]
+# outside: the test reads a page of another host. The pull request's test job leaves these out (lint.yml); the
+# outside-links workflow runs only them (site issue 366). A test that reaches another host without it fails
+# (tests/conftest.py, _no_outside_fetch).
+markers = ["outside: reads a page of another host; run by the outside-links workflow, not the PR test job"]

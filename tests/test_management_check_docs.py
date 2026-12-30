@@ -30,6 +30,7 @@ def shown_names():
     names |= {name for checks in check_groups.PLANNED.values() for name in checks[0]}
     return names | set(check_groups.COMMON)
 
+@pytest.mark.outside
 def test_every_check_name_the_site_shows_has_its_section_on_the_served_page():
     ids = served_ids()
     missing = sorted(n for n in shown_names() if check_docs.anchor(n) not in ids)
@@ -43,6 +44,7 @@ def test_an_anchor_is_the_heading_as_the_docs_make_it():
     assert check_docs.url("jtag") == "https://docs.fpgas.online/en/latest/verify/checks.html#jtag"
 
 @pytest.mark.django_db
+@pytest.mark.outside
 def test_every_docs_link_the_pages_emit_lands_on_a_section_of_the_served_page():
     """The links the pages actually carry, not a list: /fleet/ and the device page of every Pi in welland's 4 Oct
     reports (the review of #150: the Boot checks table's marks had no link and a name-list test could not see it)."""
