@@ -191,7 +191,11 @@
     <fieldset>
       <legend>The board</legend>
       <input id="reset{{pi.port}}" type="submit" value="Reset" >
-      cuts its power and restores it: it starts again and is checked before it can be used, in one and a half to three minutes, by board
+      cuts its power and restores it: it starts again and is checked before it can be used, in one and a half to three minutes, by board.
+      {% comment %}Site issue 279. Here, by the button, and not in the state line (#boot-check) above:
+        fpgas.online-e2e-tests e2e/pagestate.py:31-34 reads that line with re.fullmatch, so a sentence added to it
+        fails the daily run.{% endcomment %}
+      The board may have been changed since its boot check; Reset puts it back.
       <span id="reset-answer" class="answer" aria-live="polite"></span>
     </fieldset>
     <fieldset>
