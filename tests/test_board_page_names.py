@@ -88,6 +88,22 @@ def test_each_button_says_what_it_acts_on(c):
 
 
 @pytest.mark.django_db
+def test_the_reset_says_the_board_may_have_changed_since_its_check(c):
+    """Site issue 279: the boot check passed when the Pi started, and a visitor may have changed the board since. The
+    sentence is in the Reset's group and NOT in the state line (#boot-check): fpgas.online-e2e-tests e2e/pagestate.py
+    reads that line with re.fullmatch (PASSED, lines 31-34; read_state_line), so a sentence added there fails the daily
+    run's "the board page's state line says the board passed its boot check" (e2e/journeys.py:229). It says the board
+    MAY have changed: nothing records that it was used."""
+    verified_pi("pi-sw2-p9", ("acorn", "cle-215+"))
+    html = c.get("/fpgas/pi-sw2-p9.html").content.decode()
+    sentence = "The board may have been changed since its boot check; Reset puts it back."
+    board = html.split("<legend>The board</legend>")[1].split("</fieldset>")[0]
+    assert "by board. " + sentence in " ".join(board.split())
+    line = html.split('<p id="boot-check">')[1].split("</p>")[0]
+    assert "may have been changed" not in line and html.count("may have been changed") == 1
+
+
+@pytest.mark.django_db
 def test_the_list_and_the_boards_pages_lead_on(c, settings):
     """Issue #217. The Tiny Tapeout site is named only at a site that has its pages (tests/test_board_away.py: one that
     has none)."""
